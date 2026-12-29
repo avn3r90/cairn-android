@@ -116,6 +116,7 @@ fun MapScreen(
 
     var selectedNode by remember { mutableStateOf<ContactEntity?>(null) }
     var showSourceSheet by remember { mutableStateOf(false) }
+    var showLabels by remember { mutableStateOf(false) }
 
     val geoContacts = remember(contacts, prefs.mapShowOnlyFavorites) {
         contacts.filter {
@@ -172,7 +173,7 @@ fun MapScreen(
     }
 
     // Redraw overlays when nodes, routes, or theme colors change
-    LaunchedEffect(geoContacts, selfInfo, prefs.mapShowRoutes, highlightedRoute, c.themeId) {
+    LaunchedEffect(geoContacts, selfInfo, prefs.mapShowRoutes, highlightedRoute, showLabels, c.themeId) {
         mapView.overlays.clear()
 
         val selfPoint = if (selfInfo != null && (selfInfo.latitude != 0.0 || selfInfo.longitude != 0.0)) {
@@ -240,13 +241,22 @@ fun MapScreen(
                 position = selfPoint
                 title = selfInfo?.nodeName ?: "Mój węzeł"
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                icon = createCairnNodeDrawable(
-                    context = context,
-                    label = selfInfo?.nodeName ?: "JA",
-                    bgColor = c.surface.toArgb(),
-                    borderColor = c.accent.toArgb(),
-                    textColor = c.accent.toArgb()
-                )
+                icon = if (showLabels) {
+                    createCairnNodeDrawable(
+                        context = context,
+                        label = selfInfo?.nodeName ?: "JA",
+                        bgColor = c.surface.toArgb(),
+                        borderColor = c.accent.toArgb(),
+                        textColor = c.accent.toArgb()
+                    )
+                } else {
+                    createCairnDotDrawable(
+                        context = context,
+                        fillColor = c.accent.toArgb(),
+                        borderColor = c.surface.toArgb(),
+                        sizeDp = 18f
+                    )
+                }
             }
             mapView.overlays.add(selfMarker)
         }
@@ -263,13 +273,22 @@ fun MapScreen(
                 position = GeoPoint(node.latitude!!, node.longitude!!)
                 title = node.name
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                icon = createCairnNodeDrawable(
-                    context = context,
-                    label = node.name.take(12),
-                    bgColor = c.surface.toArgb(),
-                    borderColor = badgeColor.toArgb(),
-                    textColor = c.textPrimary.toArgb()
-                )
+                icon = if (showLabels) {
+                    createCairnNodeDrawable(
+                        context = context,
+                        label = node.name.take(12),
+                        bgColor = c.surface.toArgb(),
+                        borderColor = badgeColor.toArgb(),
+                        textColor = c.textPrimary.toArgb()
+                    )
+                } else {
+                    createCairnDotDrawable(
+                        context = context,
+                        fillColor = badgeColor.toArgb(),
+                        borderColor = c.surface.toArgb(),
+                        sizeDp = 14f
+                    )
+                }
                 setOnMarkerClickListener { _, _ ->
                     selectedNode = node
                     true
@@ -330,6 +349,12 @@ fun MapScreen(
                 active = prefs.mapShowRoutes,
                 activeColor = c.accent,
                 onClick = { onToggleRoutes(!prefs.mapShowRoutes) }
+            )
+            MapFloatingButton(
+                label = if (isPolish) "Nazwy" else "Labels",
+                active = showLabels,
+                activeColor = c.tabNodes,
+                onClick = { showLabels = !showLabels }
             )
             MapFloatingButton(
                 label = "★",
@@ -653,5 +678,29 @@ private fun createCairnNodeDrawable(
     canvas.drawRoundRect(rect, 5f * density, 5f * density, bgPaint)
     canvas.drawRoundRect(rect, 5f * density, 5f * density, borderPaint)
     canvas.drawText(label, (w - textW) / 2f, h / 2f + 4f * density, textPaint)
+    return BitmapDrawable(context.resources, bmp)
+}
+
+private fun createCairnDotDrawable(
+    context: Context,
+    fillColor: Int,
+    borderColor: Int,
+    sizeDp: Float
+): BitmapDrawable {
+    val density = context.resources.displayMetrics.density
+    val px = (sizeDp * density).toInt().coerceAtLeast(16)
+    val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+    val cx = px / 2f
+    val cy = px / 2f
+    val r = px / 2f - 2f * density
+    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fillColor }
+    val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = borderColor
+        style = Paint.Style.STROKE
+        strokeWidth = 2.5f * density
+    }
+    canvas.drawCircle(cx, cy, r, fillPaint)
+    canvas.drawCircle(cx, cy, r, strokePaint)
     return BitmapDrawable(context.resources, bmp)
 }

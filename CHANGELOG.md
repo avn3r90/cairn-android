@@ -2,6 +2,10 @@
 
 Wszystkie istotne zmiany w projekcie **CAIRN MeshCore Android** są dokumentowane w tym pliku.
 
+## [0.0.12] - 2026-12-29
+### Zmieniono
+- Na ekranie **Mapa** (`MapScreen`) węzły są teraz domyślnie wyświetlane jako kolorowe kropki (z możliwością włączenia etykiet nazw przyciskiem `Nazwy`).
+
 ## [0.0.11] - 2026-12-29
 ### Zmieniono
 - Usunięto duży zegar i datę z górnej części ekranu głównego (`HomeScreen`).

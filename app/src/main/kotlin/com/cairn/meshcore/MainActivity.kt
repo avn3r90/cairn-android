@@ -13,8 +13,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
@@ -208,6 +211,34 @@ private fun CairnRootContent(
     var subRoute by remember { mutableStateOf(SubRoute.NONE) }
     var showQuickPanel by remember { mutableStateOf(false) }
     var showBatterySettingsDialog by remember { mutableStateOf(false) }
+    var showWhatsNewDialog by remember { mutableStateOf(false) }
+    var whatsNewText by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        val initial = app.settingsDataStore.preferences.first()
+        if (initial.lastSeenVersionCode < BuildConfig.VERSION_CODE) {
+            val raw = runCatching {
+                app.assets.open("CHANGELOG.md").bufferedReader().use { it.readText() }
+            }.getOrDefault("")
+            val lines = raw.lines()
+            val startIdx = lines.indexOfFirst { it.startsWith("## [") }
+            val section = if (startIdx >= 0) {
+                val endIdx = lines.drop(startIdx + 1).indexOfFirst { it.startsWith("## [") }
+                    .let { if (it < 0) lines.size else startIdx + 1 + it }
+                lines.subList(startIdx + 1, endIdx)
+                    .joinToString("\n")
+                    .trim()
+            } else {
+                ""
+            }
+            if (section.isNotBlank()) {
+                whatsNewText = section
+                showWhatsNewDialog = true
+            } else {
+                app.settingsDataStore.setLastSeenVersionCode(BuildConfig.VERSION_CODE)
+            }
+        }
+    }
     var showZeroHopSheet by remember { mutableStateOf(false) }
     var activeConversationKey by remember { mutableStateOf<String?>(null) }
     var pendingConversation by remember { mutableStateOf<ConversationSummary?>(null) }
@@ -1033,6 +1064,46 @@ private fun CairnRootContent(
                     app.settingsDataStore.setBatteryConfig(bType, capMah, notifyLow, threshPct)
                 }
                 showBatterySettingsDialog = false
+            }
+        )
+    }
+
+    if (showWhatsNewDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = {
+                showWhatsNewDialog = false
+                scope.launch { app.settingsDataStore.setLastSeenVersionCode(BuildConfig.VERSION_CODE) }
+            },
+            containerColor = c.surface,
+            title = {
+                androidx.compose.material3.Text(
+                    text = if (isPolish) "Co nowego w v${BuildConfig.VERSION_NAME}" else "What's new in v${BuildConfig.VERSION_NAME}",
+                    style = com.cairn.meshcore.ui.theme.LocalCairnTypography.current.titlePage,
+                    color = c.accent
+                )
+            },
+            text = {
+                androidx.compose.foundation.layout.Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    androidx.compose.material3.Text(
+                        text = whatsNewText,
+                        style = com.cairn.meshcore.ui.theme.LocalCairnTypography.current.bodySmall,
+                        color = c.textPrimary
+                    )
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        showWhatsNewDialog = false
+                        scope.launch { app.settingsDataStore.setLastSeenVersionCode(BuildConfig.VERSION_CODE) }
+                    }
+                ) {
+                    androidx.compose.material3.Text("OK", color = c.accent)
+                }
             }
         )
     }

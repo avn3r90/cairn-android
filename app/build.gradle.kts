@@ -13,8 +13,8 @@ android {
         applicationId = "com.cairn.meshcore"
         minSdk = 26
         targetSdk = 34
-        versionCode = 37
-        versionName = "0.0.37"
+        versionCode = 38
+        versionName = "0.0.38"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -49,6 +49,14 @@ android {
         }
     }
 }
+
+val changelogAssetDir = layout.buildDirectory.dir("generated/changelog_assets")
+val copyChangelogAsset by tasks.registering(Copy::class) {
+    from(rootProject.file("CHANGELOG.md"))
+    into(changelogAssetDir)
+}
+android.sourceSets["main"].assets.srcDir(changelogAssetDir)
+tasks.named("preBuild").configure { dependsOn(copyChangelogAsset) }
 
 dependencies {
     implementation(project(":protocol"))

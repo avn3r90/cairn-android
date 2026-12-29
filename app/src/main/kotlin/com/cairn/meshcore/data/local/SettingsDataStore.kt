@@ -56,7 +56,8 @@ data class AppPreferences(
     val channelSortMode: String = "LATEST",
     val channelManualOrderRaw: String = "",
     val favoriteChannelIndicesRaw: String = "",
-    val savedCompanionsRaw: String = ""
+    val savedCompanionsRaw: String = "",
+    val lastSeenVersionCode: Int = 0
 ) {
     fun parsedSavedCompanions(): List<SavedCompanionEntry> = savedCompanionsRaw
         .split("\n")
@@ -112,6 +113,7 @@ class SettingsDataStore(private val context: Context) {
         val CHANNEL_MANUAL_ORDER = stringPreferencesKey("channel_manual_order")
         val FAVORITE_CHANNELS = stringPreferencesKey("favorite_channels")
         val SAVED_COMPANIONS = stringPreferencesKey("saved_companions")
+        val LAST_SEEN_VERSION_CODE = intPreferencesKey("last_seen_version_code")
     }
 
     val preferences: Flow<AppPreferences> = context.dataStore.data.map { p ->
@@ -149,7 +151,8 @@ class SettingsDataStore(private val context: Context) {
             channelSortMode = p[Keys.CHANNEL_SORT_MODE] ?: "LATEST",
             channelManualOrderRaw = p[Keys.CHANNEL_MANUAL_ORDER] ?: "",
             favoriteChannelIndicesRaw = p[Keys.FAVORITE_CHANNELS] ?: "",
-            savedCompanionsRaw = p[Keys.SAVED_COMPANIONS] ?: ""
+            savedCompanionsRaw = p[Keys.SAVED_COMPANIONS] ?: "",
+            lastSeenVersionCode = p[Keys.LAST_SEEN_VERSION_CODE] ?: 0
         )
     }
 
@@ -401,5 +404,9 @@ class SettingsDataStore(private val context: Context) {
                     "${e.id}|${e.name}|${e.transportType}|${e.addressOrHost}|${e.port}|${e.lastConnectedMs}"
                 }
         }
+    }
+
+    suspend fun setLastSeenVersionCode(code: Int) {
+        context.dataStore.edit { it[Keys.LAST_SEEN_VERSION_CODE] = code }
     }
 }

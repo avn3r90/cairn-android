@@ -2,6 +2,10 @@
 
 Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
 
+## [0.0.38] - 2026-12-29
+### Dodano
+- Okno **Co nowego** wyświetlane automatycznie przy pierwszym uruchomieniu nowej wersji aplikacji po aktualizacji (pobierające aktualną sekcję z `CHANGELOG.md`).
+
 ## [0.0.37] - 2026-12-29
 ### Naprawiono
 - Wyczyszczono błędnie przypisane regiony przychodzących wiadomości sprzed v0.0.36 (`AppDatabase` v6, `MIGRATION_5_6`).

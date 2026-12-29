@@ -70,6 +70,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -263,16 +265,24 @@ fun ChatThreadScreen(
                         }
                     }
 
+                    val myNick = selfName?.trim().orEmpty()
+                    val mentionsMe = !msg.isOutgoing && myNick.isNotEmpty() && (
+                        msg.text.contains("@[$myNick]", ignoreCase = true) ||
+                            msg.text.contains("@$myNick", ignoreCase = true)
+                        )
                     val bubbleBg = when {
                         msg.isOutgoing && msg.deliveryStatus == 3 -> Color(0xFF2D0D0B)
                         msg.isOutgoing -> c.accentSoft
+                        mentionsMe -> c.warn.copy(alpha = if (!msg.isRead) 0.18f else 0.11f)
                         else -> c.surfaceAlt
                     }
                     val bubbleBorder = when {
                         msg.isOutgoing && msg.deliveryStatus == 3 -> c.danger
                         msg.isOutgoing -> c.accent.copy(alpha = 0.55f)
+                        mentionsMe -> if (!msg.isRead) c.warn else c.warn.copy(alpha = 0.65f)
                         else -> c.border
                     }
+                    val borderWidth = if (mentionsMe && !msg.isRead) 1.5.dp else 1.dp
                     val reactions = ChatHelpers.parseReactions(msg.reactionsJson)
                     val swipeOffset = remember(msg.id) { Animatable(0f) }
 
@@ -286,7 +296,7 @@ fun ChatThreadScreen(
                                 .widthIn(max = 310.dp)
                                 .clip(RoundedCornerShape(CairnRadii.md))
                                 .background(bubbleBg)
-                                .border(1.dp, bubbleBorder, RoundedCornerShape(CairnRadii.md))
+                                .border(borderWidth, bubbleBorder, RoundedCornerShape(CairnRadii.md))
                                 .pointerInput(msg.id) {
                                     detectHorizontalDragGestures(
                                         onDragEnd = {
@@ -319,7 +329,32 @@ fun ChatThreadScreen(
                                 Spacer(Modifier.height(2.dp))
                             }
 
-                            Text(text = msg.text, style = t.body, color = c.textPrimary)
+                            val renderedText = remember(msg.text, myNick, c.warn) {
+                                if (myNick.isEmpty()) {
+                                    AnnotatedString(msg.text)
+                                } else {
+                                    buildAnnotatedString {
+                                        append(msg.text)
+                                        val patterns = listOf("@[$myNick]", "@$myNick")
+                                        patterns.forEach { pat ->
+                                            var idxMatch = msg.text.indexOf(pat, ignoreCase = true)
+                                            while (idxMatch >= 0) {
+                                                addStyle(
+                                                    style = SpanStyle(
+                                                        color = c.warn,
+                                                        background = c.warn.copy(alpha = 0.28f),
+                                                        fontWeight = FontWeight.Bold
+                                                    ),
+                                                    start = idxMatch,
+                                                    end = idxMatch + pat.length
+                                                )
+                                                idxMatch = msg.text.indexOf(pat, startIndex = idxMatch + pat.length, ignoreCase = true)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Text(text = renderedText, style = t.body, color = c.textPrimary)
                         }
 
                         val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault())

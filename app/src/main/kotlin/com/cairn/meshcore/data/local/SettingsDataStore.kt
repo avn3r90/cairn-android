@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.cairn.meshcore.protocol.MeshCoreConstants
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore(name = "cairn_settings")
@@ -32,7 +33,13 @@ data class AppPreferences(
     val mapShowOnlyFavorites: Boolean = false,
     val pathHashMode: Int = 0,
     val autoSyncClock: Boolean = true,
-    val savedRegionsRaw: String = ""
+    val savedRegionsRaw: String = "",
+    val activeProfileId: String = "",
+    val activeProfileName: String = "",
+    val notifyDm: Boolean = true,
+    val notifyChannel: Boolean = true,
+    val notifyMentions: Boolean = true,
+    val notifyAdverts: Boolean = false
 )
 
 class SettingsDataStore(private val context: Context) {
@@ -57,6 +64,12 @@ class SettingsDataStore(private val context: Context) {
         val PATH_HASH_MODE = intPreferencesKey("path_hash_mode")
         val AUTO_SYNC_CLOCK = booleanPreferencesKey("auto_sync_clock")
         val SAVED_REGIONS = stringPreferencesKey("saved_regions")
+        val ACTIVE_PROFILE_ID = stringPreferencesKey("active_profile_id")
+        val ACTIVE_PROFILE_NAME = stringPreferencesKey("active_profile_name")
+        val NOTIFY_DM = booleanPreferencesKey("notify_dm")
+        val NOTIFY_CHANNEL = booleanPreferencesKey("notify_channel")
+        val NOTIFY_MENTIONS = booleanPreferencesKey("notify_mentions")
+        val NOTIFY_ADVERTS = booleanPreferencesKey("notify_adverts")
     }
 
     val preferences: Flow<AppPreferences> = context.dataStore.data.map { p ->
@@ -80,7 +93,13 @@ class SettingsDataStore(private val context: Context) {
             mapShowOnlyFavorites = p[Keys.MAP_SHOW_ONLY_FAVS] ?: false,
             pathHashMode = (p[Keys.PATH_HASH_MODE] ?: 0).coerceIn(0, 2),
             autoSyncClock = p[Keys.AUTO_SYNC_CLOCK] ?: true,
-            savedRegionsRaw = p[Keys.SAVED_REGIONS] ?: ""
+            savedRegionsRaw = p[Keys.SAVED_REGIONS] ?: "",
+            activeProfileId = p[Keys.ACTIVE_PROFILE_ID] ?: "",
+            activeProfileName = p[Keys.ACTIVE_PROFILE_NAME] ?: "",
+            notifyDm = p[Keys.NOTIFY_DM] ?: true,
+            notifyChannel = p[Keys.NOTIFY_CHANNEL] ?: true,
+            notifyMentions = p[Keys.NOTIFY_MENTIONS] ?: true,
+            notifyAdverts = p[Keys.NOTIFY_ADVERTS] ?: false
         )
     }
 
@@ -97,7 +116,11 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun setAutoRetry(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.AUTO_RETRY] = enabled }
+        context.dataStore.edit {
+            it[Keys.AUTO_RETRY] = enabled
+            val pid = it[Keys.ACTIVE_PROFILE_ID] ?: ""
+            if (pid.isNotEmpty()) it[booleanPreferencesKey("prof_${pid}_auto_retry")] = enabled
+        }
     }
 
     suspend fun setBackgroundService(enabled: Boolean) {
@@ -113,7 +136,11 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun setDefaultFloodScope(region: String) {
-        context.dataStore.edit { it[Keys.DEFAULT_SCOPE] = region }
+        context.dataStore.edit {
+            it[Keys.DEFAULT_SCOPE] = region
+            val pid = it[Keys.ACTIVE_PROFILE_ID] ?: ""
+            if (pid.isNotEmpty()) it[stringPreferencesKey("prof_${pid}_default_scope")] = region
+        }
     }
 
     suspend fun setMapTileSource(source: String) {
@@ -133,17 +160,101 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun setPathHashMode(mode: Int) {
-        context.dataStore.edit { it[Keys.PATH_HASH_MODE] = mode.coerceIn(0, 2) }
+        val m = mode.coerceIn(0, 2)
+        context.dataStore.edit {
+            it[Keys.PATH_HASH_MODE] = m
+            val pid = it[Keys.ACTIVE_PROFILE_ID] ?: ""
+            if (pid.isNotEmpty()) it[intPreferencesKey("prof_${pid}_path_hash")] = m
+        }
     }
 
     suspend fun setAutoSyncClock(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.AUTO_SYNC_CLOCK] = enabled }
+        context.dataStore.edit {
+            it[Keys.AUTO_SYNC_CLOCK] = enabled
+            val pid = it[Keys.ACTIVE_PROFILE_ID] ?: ""
+            if (pid.isNotEmpty()) it[booleanPreferencesKey("prof_${pid}_auto_sync")] = enabled
+        }
+    }
+
+    suspend fun setNotifyDm(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.NOTIFY_DM] = enabled }
+    }
+
+    suspend fun setNotifyChannel(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.NOTIFY_CHANNEL] = enabled }
+    }
+
+    suspend fun setNotifyMentions(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.NOTIFY_MENTIONS] = enabled }
+    }
+
+    suspend fun setNotifyAdverts(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.NOTIFY_ADVERTS] = enabled }
     }
 
     suspend fun setSavedRegions(regions: List<String>) {
+        val encoded = regions.map { r -> r.trim() }.filter { r -> r.isNotEmpty() }.distinct().joinToString("\n")
         context.dataStore.edit {
-            it[Keys.SAVED_REGIONS] = regions.map { r -> r.trim() }.filter { r -> r.isNotEmpty() }.distinct().joinToString("\n")
+            it[Keys.SAVED_REGIONS] = encoded
+            val pid = it[Keys.ACTIVE_PROFILE_ID] ?: ""
+            if (pid.isNotEmpty()) it[stringPreferencesKey("prof_${pid}_regions")] = encoded
         }
+    }
+
+    suspend fun switchProfile(profileId: String, nodeName: String) {
+        if (profileId.isBlank()) return
+        context.dataStore.edit { p ->
+            val seenKey = booleanPreferencesKey("prof_${profileId}_seen")
+            val isKnown = p[seenKey] == true
+            p[Keys.ACTIVE_PROFILE_ID] = profileId
+            p[Keys.ACTIVE_PROFILE_NAME] = nodeName
+            if (isKnown) {
+                p[Keys.PATH_HASH_MODE] = (p[intPreferencesKey("prof_${profileId}_path_hash")] ?: 0).coerceIn(0, 2)
+                p[Keys.DEFAULT_SCOPE] = p[stringPreferencesKey("prof_${profileId}_default_scope")] ?: ""
+                p[Keys.SAVED_REGIONS] = p[stringPreferencesKey("prof_${profileId}_regions")] ?: ""
+                p[Keys.AUTO_SYNC_CLOCK] = p[booleanPreferencesKey("prof_${profileId}_auto_sync")] ?: true
+                p[Keys.AUTO_RETRY] = p[booleanPreferencesKey("prof_${profileId}_auto_retry")] ?: false
+            } else {
+                p[seenKey] = true
+                p[intPreferencesKey("prof_${profileId}_path_hash")] = 0
+                p[stringPreferencesKey("prof_${profileId}_default_scope")] = ""
+                p[stringPreferencesKey("prof_${profileId}_regions")] = ""
+                p[booleanPreferencesKey("prof_${profileId}_auto_sync")] = true
+                p[booleanPreferencesKey("prof_${profileId}_auto_retry")] = false
+                p[Keys.PATH_HASH_MODE] = 0
+                p[Keys.DEFAULT_SCOPE] = ""
+                p[Keys.SAVED_REGIONS] = ""
+                p[Keys.AUTO_SYNC_CLOCK] = true
+                p[Keys.AUTO_RETRY] = false
+            }
+        }
+    }
+
+    suspend fun saveChannelScope(profileId: String, channelIndex: Int, scope: String?) {
+        if (profileId.isBlank()) return
+        context.dataStore.edit { p ->
+            val key = stringPreferencesKey("prof_${profileId}_ch_scope_$channelIndex")
+            if (scope.isNullOrBlank()) p.remove(key) else p[key] = scope
+        }
+    }
+
+    suspend fun getChannelScope(profileId: String, channelIndex: Int): String? {
+        if (profileId.isBlank()) return null
+        val prefs = context.dataStore.data.map { p -> p[stringPreferencesKey("prof_${profileId}_ch_scope_$channelIndex")] }
+        return prefs.firstOrNull()
+    }
+
+    suspend fun saveChannelMuted(profileId: String, channelIndex: Int, muted: Boolean) {
+        if (profileId.isBlank()) return
+        context.dataStore.edit { p ->
+            p[booleanPreferencesKey("prof_${profileId}_ch_muted_$channelIndex")] = muted
+        }
+    }
+
+    suspend fun getChannelMuted(profileId: String, channelIndex: Int): Boolean? {
+        if (profileId.isBlank()) return null
+        val prefs = context.dataStore.data.map { p -> p[booleanPreferencesKey("prof_${profileId}_ch_muted_$channelIndex")] }
+        return prefs.firstOrNull()
     }
 
     suspend fun saveLastBle(address: String, name: String) {

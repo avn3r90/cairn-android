@@ -1029,6 +1029,8 @@ class RadioSessionManager(
         when (frame) {
             is MeshCoreFrame.SelfInfoFrame -> {
                 _state.update { it.copy(selfInfo = frame.selfInfo) }
+                val profileId = frame.selfInfo.publicKey.toHex().take(16)
+                settings.switchProfile(profileId, frame.selfInfo.nodeName)
             }
             is MeshCoreFrame.DeviceInfoFrame -> {
                 _state.update { it.copy(deviceInfo = frame.deviceInfo) }
@@ -1057,14 +1059,17 @@ class RadioSessionManager(
             }
             is MeshCoreFrame.ChannelInfoFrame -> {
                 if (!frame.channel.isEmpty) {
+                    val pid = _state.value.selfInfo?.publicKey?.toHex()?.take(16).orEmpty()
                     val existing = db.channelDao().observeAll().first().firstOrNull { it.index == frame.channel.index }
+                    val profScope = settings.getChannelScope(pid, frame.channel.index)
+                    val profMuted = settings.getChannelMuted(pid, frame.channel.index)
                     db.channelDao().upsert(
                         ChannelEntity(
                             index = frame.channel.index,
                             name = frame.channel.name,
                             secretHex = frame.channel.secret.toHex(),
-                            isMuted = existing?.isMuted ?: false,
-                            scopeRegion = existing?.scopeRegion
+                            isMuted = profMuted ?: existing?.isMuted ?: false,
+                            scopeRegion = profScope ?: existing?.scopeRegion
                         )
                     )
                 }
@@ -1124,7 +1129,9 @@ class RadioSessionManager(
                 )
                 val senderLabel = contact?.name ?: prefixHex.take(8)
                 showNotice("Nowa wiadomość od $senderLabel")
-                notifyIncomingMessage(senderLabel, body)
+                if (prefs.notifyDm) {
+                    notifyIncomingMessage(senderLabel, body)
+                }
             }
             is MeshCoreFrame.ChannelMsgRecv -> {
                 val m = frame.message
@@ -1167,8 +1174,16 @@ class RadioSessionManager(
                     )
                 )
                 val ch = db.channelDao().observeAll().first().firstOrNull { it.index == m.channelIndex }
-                if (ch?.isMuted != true) {
-                    val title = ch?.name ?: "#Kanał ${m.channelIndex}"
+                val selfNick = _state.value.selfInfo?.nodeName?.trim().orEmpty()
+                val isMention = selfNick.isNotEmpty() && (
+                    body.contains("@[$selfNick]", ignoreCase = true) ||
+                        body.contains("@$selfNick", ignoreCase = true)
+                    )
+                val title = ch?.name ?: "#Kanał ${m.channelIndex}"
+                if (isMention && prefs.notifyMentions) {
+                    showNotice("Wzmianka od ${sender ?: "?"} ($title)")
+                    notifyIncomingMessage("Wzmianka · $title", "${sender ?: "?"}: $body")
+                } else if (prefs.notifyChannel && ch?.isMuted != true) {
                     notifyIncomingMessage(title, "${sender ?: "?"}: $body")
                 }
             }
@@ -1216,6 +1231,10 @@ class RadioSessionManager(
                         )
                     )
                 )
+                val prefs = settings.preferences.first()
+                if (prefs.notifyAdverts) {
+                    notifyIncomingMessage("Advert · ${c.type.name}", c.name)
+                }
             }
             is MeshCoreFrame.PushLogRxData -> {
                 val pkt = RawPacket.tryParse(frame.rawPacketBytes)

@@ -2,6 +2,12 @@
 
 Wszystkie istotne zmiany w projekcie **CAIRN MeshCore Android** są dokumentowane w tym pliku.
 
+## [0.0.15] - 2026-12-29
+### Dodano
+- Profile ustawień per podłączony Companion (`SettingsDataStore.switchProfile` po kluczu publicznym radia — osobne `pathHashMode`, regiony, przypisania kanałów, wyciszenia i ustawienia dla każdego radia).
+- Niezależne przełączniki powiadomień w Ustawieniach: wiadomości prywatne (DM), wiadomości na kanałach, wzmianki (`@nick`) oraz nowe adverty węzłów.
+- Wyróżnienie wiadomości zawierających Twój nick (bursztynowe tło i mocniejsza ramka dla nieprzeczytanych + podświetlone tło `@[TwójNick]` w treści wiadomości).
+
 ## [0.0.14] - 2026-12-29
 ### Dodano
 - Stały licznik znaków i bajtów UTF-8 podczas pisania wiadomości zgodnie z limitami protokołu MeshCore.

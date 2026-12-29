@@ -51,7 +51,11 @@ fun SettingsScreen(
     onToggleAutoReconnect: (Boolean) -> Unit,
     onToggleBackgroundService: (Boolean) -> Unit,
     onToggleAutoRetry: (Boolean) -> Unit,
-    onToggleAutoSyncClock: (Boolean) -> Unit = {}
+    onToggleAutoSyncClock: (Boolean) -> Unit = {},
+    onToggleNotifyDm: (Boolean) -> Unit = {},
+    onToggleNotifyChannel: (Boolean) -> Unit = {},
+    onToggleNotifyMentions: (Boolean) -> Unit = {},
+    onToggleNotifyAdverts: (Boolean) -> Unit = {}
 ) {
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
@@ -67,10 +71,16 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
+            val profileLabel = if (prefs.activeProfileId.isNotEmpty()) {
+                val name = prefs.activeProfileName.ifBlank { "Companion" }
+                if (isPolish) "PROFIL: $name (${prefs.activeProfileId.take(8).uppercase()})" else "PROFILE: $name (${prefs.activeProfileId.take(8).uppercase()})"
+            } else {
+                if (isPolish) "POŁĄCZENIE I RADIO" else "CONNECTION & RADIO"
+            }
             Text(
-                text = if (isPolish) "POŁĄCZENIE I RADIO" else "CONNECTION & RADIO",
+                text = profileLabel,
                 style = t.labelCaps,
-                color = c.textSecondary,
+                color = if (prefs.activeProfileId.isNotEmpty()) c.accent else c.textSecondary,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
             )
         }
@@ -181,6 +191,48 @@ fun SettingsScreen(
                 title = if (isPolish) "Auto-synchronizacja zegara radia" else "Auto-sync radio clock",
                 checked = prefs.autoSyncClock,
                 onCheckedChange = onToggleAutoSyncClock
+            )
+        }
+
+        item {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (isPolish) "POWIADOMIENIA" else "NOTIFICATIONS",
+                style = t.labelCaps,
+                color = c.textSecondary,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+            )
+        }
+
+        item {
+            SettingsToggleRow(
+                title = if (isPolish) "Wiadomości prywatne (DM)" else "Direct messages (DM)",
+                checked = prefs.notifyDm,
+                onCheckedChange = onToggleNotifyDm
+            )
+        }
+
+        item {
+            SettingsToggleRow(
+                title = if (isPolish) "Wiadomości na kanałach" else "Channel messages",
+                checked = prefs.notifyChannel,
+                onCheckedChange = onToggleNotifyChannel
+            )
+        }
+
+        item {
+            SettingsToggleRow(
+                title = if (isPolish) "Wzmianki (@nick)" else "Mentions (@nick)",
+                checked = prefs.notifyMentions,
+                onCheckedChange = onToggleNotifyMentions
+            )
+        }
+
+        item {
+            SettingsToggleRow(
+                title = if (isPolish) "Nowe adverty węzłów" else "New node adverts",
+                checked = prefs.notifyAdverts,
+                onCheckedChange = onToggleNotifyAdverts
             )
         }
 

@@ -419,6 +419,7 @@ private fun CairnRootContent(
                             onAssignChannelRegion = { chIdx, region ->
                                 scope.launch {
                                     app.database.channelDao().setScope(chIdx, region)
+                                    app.settingsDataStore.saveChannelScope(prefs.activeProfileId, chIdx, region)
                                 }
                             }
                         )
@@ -460,7 +461,10 @@ private fun CairnRootContent(
                                         scope.launch { app.database.messageDao().markAllRead() }
                                     },
                                     onToggleMuteChannel = { idx, muted ->
-                                        scope.launch { app.database.channelDao().setMuted(idx, muted) }
+                                        scope.launch {
+                                            app.database.channelDao().setMuted(idx, muted)
+                                            app.settingsDataStore.saveChannelMuted(prefs.activeProfileId, idx, muted)
+                                        }
                                     },
                                     onLeaveChannel = { idx ->
                                         scope.launch { app.sessionManager.leaveChannel(idx) }
@@ -549,7 +553,10 @@ private fun CairnRootContent(
                                     },
                                     onSetChannelScope = { scopeName ->
                                         val chIdx = currentConv.channel?.index ?: return@ChatThreadScreen
-                                        scope.launch { app.database.channelDao().setScope(chIdx, scopeName) }
+                                        scope.launch {
+                                            app.database.channelDao().setScope(chIdx, scopeName)
+                                            app.settingsDataStore.saveChannelScope(prefs.activeProfileId, chIdx, scopeName)
+                                        }
                                     }
                                 )
                             }
@@ -695,6 +702,18 @@ private fun CairnRootContent(
                                         app.sessionManager.syncDeviceClock()
                                     }
                                 }
+                            },
+                            onToggleNotifyDm = { en ->
+                                scope.launch { app.settingsDataStore.setNotifyDm(en) }
+                            },
+                            onToggleNotifyChannel = { en ->
+                                scope.launch { app.settingsDataStore.setNotifyChannel(en) }
+                            },
+                            onToggleNotifyMentions = { en ->
+                                scope.launch { app.settingsDataStore.setNotifyMentions(en) }
+                            },
+                            onToggleNotifyAdverts = { en ->
+                                scope.launch { app.settingsDataStore.setNotifyAdverts(en) }
                             }
                         )
                     }

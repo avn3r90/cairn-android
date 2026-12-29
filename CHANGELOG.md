@@ -2,6 +2,14 @@
 
 Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
 
+## [0.0.30] - 2026-12-29
+### Zmieniono
+- Ostrzegawcze kolory czcionki, licznika i ramki przy kończącym się limicie znaków (`≤ 20` stonowany bursztynowy, `≤ 5` czerwony), dostosowane do motywów ciemnych i jasnych.
+- Podświetlanie tła wiersza na liście czatów wyłącznie przy nieprzeczytanej wzmiance do mnie (`unreadMentionCount > 0`).
+
+### Naprawiono
+- Deduplikacja przychodzących wiadomości w Room (`findIncomingDuplicate`) z zachowaniem statusu `isRead`, aby wcześniej odczytane wiadomości nie wracały jako nieprzeczytane po ponownym uruchomieniu lub synchronizacji radia.
+
 ## [0.0.29] - 2026-12-29
 ### Dodano
 - Kopia zapasowa i przywracanie w **Ustawieniach** (`BackupCodec` + `BackupDialog`): pełna zgodność z oficjalnym formatem MeshCore JSON oraz formatem `meshcore-open` (w tym szyfrowaniem `AES-256-GCM` + `PBKDF2-HMAC-SHA256`, 310 000 iteracji). Obsługuje eksport i przywracanie tożsamości i klucza prywatnego (`CMD_EXPORT_PRIVATE_KEY` / `CMD_IMPORT_PRIVATE_KEY`), ustawień radia, pozycji GPS, kanałów i kontaktów.

@@ -1255,30 +1255,36 @@ class RadioSessionManager(
                 val hopCnt = if (m.pathLen == 0xFF) 0 else m.pathLen and 63
                 val prefs = settings.preferences.first()
                 val hashWidth = rxPkt?.pathHashWidth ?: (prefs.pathHashMode + 1).coerceIn(1, 3)
+                val senderName = contact?.name ?: prefixHex.take(8)
+                val existingDup = db.messageDao().findIncomingDuplicate(prefixHex, m.timestampSeconds, body)
+                val inSameChat = isAppInForeground && activeConversationKey == prefixHex
                 db.messageDao().upsert(
                     MessageEntity(
-                        id = UUID.randomUUID().toString(),
+                        id = existingDup?.id ?: UUID.randomUUID().toString(),
                         conversationKey = prefixHex,
                         isChannel = false,
-                        senderName = contact?.name ?: prefixHex.take(8),
+                        senderName = senderName,
                         text = body,
                         replyToText = replyQuote,
+                        reactionsJson = existingDup?.reactionsJson ?: "",
                         timestampSeconds = m.timestampSeconds,
                         isOutgoing = false,
                         deliveryStatus = 2,
                         expectedAckHash = null,
-                        packetHashHex = rxPkt?.packetHashHex,
-                        pathHex = rxPkt?.pathBytes?.toHex() ?: "",
+                        packetHashHex = rxPkt?.packetHashHex ?: existingDup?.packetHashHex,
+                        pathHex = rxPkt?.pathBytes?.toHex() ?: existingDup?.pathHex ?: "",
                         scopeRegion = prefs.defaultFloodScope.ifBlank { null },
                         pathHashBytes = hashWidth,
                         heardCount = rxPkt?.hopCount ?: hopCnt,
+                        altPathsCount = existingDup?.altPathsCount ?: 0,
+                        altPathsJson = existingDup?.altPathsJson ?: "",
                         snrDb = m.snrDb,
                         hopCount = hopCnt,
-                        isRead = false
+                        isRead = (existingDup?.isRead == true) || inSameChat
                     )
                 )
-                val senderLabel = contact?.name ?: prefixHex.take(8)
-                val inSameChat = isAppInForeground && activeConversationKey == prefixHex
+                if (existingDup != null) return
+                val senderLabel = senderName
                 if (!inSameChat) {
                     showNotice("Nowa wiadomość od $senderLabel")
                 }
@@ -1304,28 +1310,34 @@ class RadioSessionManager(
                 val channel = db.channelDao().observeAll().first().firstOrNull { it.index == m.channelIndex }
                 val scopeRegion = channel?.scopeRegion?.takeIf { it.isNotBlank() } ?: prefs.defaultFloodScope.ifBlank { null }
                 val hashWidth = rxPkt?.pathHashWidth ?: (prefs.pathHashMode + 1).coerceIn(1, 3)
+                val existingDup = db.messageDao().findIncomingDuplicate(convKey, m.timestampSeconds, body)
+                val inSameChat = isAppInForeground && activeConversationKey == convKey
                 db.messageDao().upsert(
                     MessageEntity(
-                        id = UUID.randomUUID().toString(),
+                        id = existingDup?.id ?: UUID.randomUUID().toString(),
                         conversationKey = convKey,
                         isChannel = true,
                         senderName = sender,
                         text = body,
                         replyToText = replyQuote,
+                        reactionsJson = existingDup?.reactionsJson ?: "",
                         timestampSeconds = m.timestampSeconds,
                         isOutgoing = false,
                         deliveryStatus = 2,
                         expectedAckHash = null,
-                        packetHashHex = rxPkt?.packetHashHex,
-                        pathHex = rxPkt?.pathBytes?.toHex() ?: "",
+                        packetHashHex = rxPkt?.packetHashHex ?: existingDup?.packetHashHex,
+                        pathHex = rxPkt?.pathBytes?.toHex() ?: existingDup?.pathHex ?: "",
                         scopeRegion = scopeRegion,
                         pathHashBytes = hashWidth,
                         heardCount = rxPkt?.hopCount ?: hopCnt,
+                        altPathsCount = existingDup?.altPathsCount ?: 0,
+                        altPathsJson = existingDup?.altPathsJson ?: "",
                         snrDb = m.snrDb,
                         hopCount = hopCnt,
-                        isRead = false
+                        isRead = (existingDup?.isRead == true) || inSameChat
                     )
                 )
+                if (existingDup != null) return
                 val ch = db.channelDao().observeAll().first().firstOrNull { it.index == m.channelIndex }
                 val selfNick = _state.value.selfInfo?.nodeName?.trim().orEmpty()
                 val isMention = selfNick.isNotEmpty() && (
@@ -1333,7 +1345,6 @@ class RadioSessionManager(
                         body.contains("@$selfNick", ignoreCase = true)
                     )
                 val title = ch?.name ?: "#Kanał ${m.channelIndex}"
-                val inSameChat = isAppInForeground && activeConversationKey == convKey
                 if (isMention && prefs.notifyMentions) {
                     if (!inSameChat) {
                         showNotice("Wzmianka od ${sender ?: "?"} ($title)")

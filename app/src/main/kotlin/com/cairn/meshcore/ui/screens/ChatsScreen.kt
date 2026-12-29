@@ -360,16 +360,8 @@ fun ChatsScreen(
                     SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(it.timestampSeconds * 1000L))
                 } ?: ""
 
-                val rowBg = when {
-                    item.unreadMentionCount > 0 -> c.warn.copy(alpha = 0.14f)
-                    item.unreadCount > 0 -> c.accentSoft
-                    else -> Color.Transparent
-                }
-                val rowBorder = when {
-                    item.unreadMentionCount > 0 -> c.warn.copy(alpha = 0.65f)
-                    item.unreadCount > 0 -> c.accent.copy(alpha = 0.55f)
-                    else -> Color.Transparent
-                }
+                val rowBg = if (item.unreadMentionCount > 0) c.warn.copy(alpha = 0.14f) else Color.Transparent
+                val rowBorder = if (item.unreadMentionCount > 0) c.warn.copy(alpha = 0.65f) else Color.Transparent
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

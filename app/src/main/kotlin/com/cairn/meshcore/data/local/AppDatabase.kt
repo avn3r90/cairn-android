@@ -150,6 +150,17 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE packetHashHex = :packetHashHex LIMIT 1")
     suspend fun findByPacketHash(packetHashHex: String): MessageEntity?
 
+    @Query(
+        "SELECT * FROM messages WHERE conversationKey = :conversationKey " +
+            "AND isOutgoing = 0 AND timestampSeconds = :timestampSeconds " +
+            "AND text = :text LIMIT 1"
+    )
+    suspend fun findIncomingDuplicate(
+        conversationKey: String,
+        timestampSeconds: Long,
+        text: String
+    ): MessageEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(message: MessageEntity)
 

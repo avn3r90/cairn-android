@@ -717,6 +717,14 @@ fun ChatThreadScreen(
         }
 
         // Composer bar
+        val softWarnColor = if (c.isLight) Color(0xFF9A5B00) else Color(0xFFD9A64A)
+        val softDangerColor = if (c.isLight) Color(0xFFB71C1C) else Color(0xFFE57373)
+        val limitColor = when {
+            remainingBytes <= 5 -> softDangerColor
+            remainingBytes <= 20 -> softWarnColor
+            else -> null
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -725,11 +733,7 @@ fun ChatThreadScreen(
                 .padding(horizontal = 8.dp, vertical = 6.dp)
         ) {
             if (draft.text.isNotEmpty()) {
-                val counterColor = when {
-                    remainingBytes < 0 -> c.danger
-                    remainingBytes <= 20 -> c.warn
-                    else -> c.textSecondary
-                }
+                val counterColor = limitColor ?: c.textSecondary
                 Text(
                     text = if (isPolish) {
                         "${draft.text.length} zn. · $draftBytes/$maxBytes B (pozostało $remainingBytes B)"
@@ -783,7 +787,7 @@ fun ChatThreadScreen(
                         .background(c.surfaceAlt)
                         .border(
                             1.dp,
-                            if (draft.text.isNotEmpty()) c.accent else c.border,
+                            limitColor ?: if (draft.text.isNotEmpty()) c.accent else c.border,
                             RoundedCornerShape(CairnRadii.md)
                         )
                         .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -799,8 +803,8 @@ fun ChatThreadScreen(
                     BasicTextField(
                         value = draft,
                         onValueChange = { draft = it },
-                        textStyle = t.body.copy(color = c.textPrimary),
-                        cursorBrush = SolidColor(c.accent),
+                        textStyle = t.body.copy(color = limitColor ?: c.textPrimary),
+                        cursorBrush = SolidColor(limitColor ?: c.accent),
                         maxLines = 3,
                         modifier = Modifier
                             .fillMaxWidth()

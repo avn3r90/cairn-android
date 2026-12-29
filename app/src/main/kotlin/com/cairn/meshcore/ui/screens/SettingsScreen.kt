@@ -1,5 +1,7 @@
 package com.cairn.meshcore.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -33,11 +37,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.cairn.meshcore.data.backup.BackupCodec
+import com.cairn.meshcore.data.backup.BackupItemKind
+import com.cairn.meshcore.data.backup.ParsedBackup
 import com.cairn.meshcore.data.local.AppPreferences
+import kotlinx.coroutines.launch
 import com.cairn.meshcore.data.session.RadioSessionState
 import com.cairn.meshcore.ui.components.CairnCard
 import com.cairn.meshcore.ui.components.CairnIcons
@@ -66,7 +77,9 @@ fun SettingsScreen(
     onToggleNotifyChannel: (Boolean) -> Unit = {},
     onToggleNotifyMentions: (Boolean) -> Unit = {},
     onToggleNotifyAdverts: (Boolean) -> Unit = {},
-    onSaveBatteryConfig: (type: String, capacityMah: Int, notifyLow: Boolean, thresholdPct: Int) -> Unit = { _, _, _, _ -> }
+    onSaveBatteryConfig: (type: String, capacityMah: Int, notifyLow: Boolean, thresholdPct: Int) -> Unit = { _, _, _, _ -> },
+    onExportBackup: suspend (Set<BackupItemKind>, String) -> String? = { _, _ -> null },
+    onRestoreBackup: suspend (ParsedBackup, Set<BackupItemKind>) -> Boolean = { _, _ -> false }
 ) {
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
@@ -74,6 +87,7 @@ fun SettingsScreen(
     val isPolish = prefs.languageTag.startsWith("pl")
     val nextLang = if (isPolish) "en" else "pl"
     var showBatteryDialog by remember { mutableStateOf(false) }
+    var showBackupDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -133,6 +147,21 @@ fun SettingsScreen(
         }
 
         item {
+            SettingsMenuRow(
+                icon = CairnIcons.Radio,
+                iconTint = c.accent,
+                title = if (isPolish) "Kopia zapasowa (Backup)" else "Backup & Restore",
+                subtitle = if (isPolish) {
+                    "Eksport i przywracanie (MeshCore / meshcore-open)"
+                } else {
+                    "Export & restore (MeshCore / meshcore-open)"
+                },
+                subtitleColor = c.accent,
+                onClick = { showBackupDialog = true }
+            )
+        }
+
+        item {
             Spacer(Modifier.height(4.dp))
             Text(
                 text = if (isPolish) "WYGLĄD I JĘZYK" else "APPEARANCE & LANGUAGE",
@@ -161,6 +190,21 @@ fun SettingsScreen(
                 subtitle = if (isPolish) "Polski (PL)" else "English (EN)",
                 subtitleColor = c.accent,
                 onClick = { onToggleLanguage(nextLang) }
+            )
+        }
+
+        item {
+            SettingsMenuRow(
+                icon = CairnIcons.Radio,
+                iconTint = c.accent,
+                title = if (isPolish) "Kopia zapasowa (Backup)" else "Backup & Restore",
+                subtitle = if (isPolish) {
+                    "Eksport i przywracanie (MeshCore / meshcore-open)"
+                } else {
+                    "Export & restore (MeshCore / meshcore-open)"
+                },
+                subtitleColor = c.accent,
+                onClick = { showBackupDialog = true }
             )
         }
 
@@ -203,6 +247,21 @@ fun SettingsScreen(
                 title = if (isPolish) "Auto-synchronizacja zegara radia" else "Auto-sync radio clock",
                 checked = prefs.autoSyncClock,
                 onCheckedChange = onToggleAutoSyncClock
+            )
+        }
+
+        item {
+            SettingsMenuRow(
+                icon = CairnIcons.Radio,
+                iconTint = c.accent,
+                title = if (isPolish) "Kopia zapasowa (Backup)" else "Backup & Restore",
+                subtitle = if (isPolish) {
+                    "Eksport i przywracanie (MeshCore / meshcore-open)"
+                } else {
+                    "Export & restore (MeshCore / meshcore-open)"
+                },
+                subtitleColor = c.accent,
+                onClick = { showBackupDialog = true }
             )
         }
 
@@ -262,6 +321,21 @@ fun SettingsScreen(
                 subtitle = "$typeLabel · ${prefs.batteryCapacityMah} mAh · $alertLabel",
                 subtitleColor = c.ok,
                 onClick = { showBatteryDialog = true }
+            )
+        }
+
+        item {
+            SettingsMenuRow(
+                icon = CairnIcons.Radio,
+                iconTint = c.accent,
+                title = if (isPolish) "Kopia zapasowa (Backup)" else "Backup & Restore",
+                subtitle = if (isPolish) {
+                    "Eksport i przywracanie (MeshCore / meshcore-open)"
+                } else {
+                    "Export & restore (MeshCore / meshcore-open)"
+                },
+                subtitleColor = c.accent,
+                onClick = { showBackupDialog = true }
             )
         }
 
@@ -387,6 +461,305 @@ fun SettingsScreen(
             }
         )
     }
+
+    if (showBackupDialog) {
+        BackupDialog(
+            isConnected = session.isConnected,
+            isPolish = isPolish,
+            onDismiss = { showBackupDialog = false },
+            onExportBackup = onExportBackup,
+            onRestoreBackup = onRestoreBackup
+        )
+    }
+}
+
+@Composable
+private fun BackupDialog(
+    isConnected: Boolean,
+    isPolish: Boolean,
+    onDismiss: () -> Unit,
+    onExportBackup: suspend (Set<BackupItemKind>, String) -> String?,
+    onRestoreBackup: suspend (ParsedBackup, Set<BackupItemKind>) -> Boolean
+) {
+    val c = LocalCairnColors.current
+    val t = LocalCairnTypography.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var selectedExportKinds by remember { mutableStateOf(BackupItemKind.entries.toSet()) }
+    var exportPassword by remember { mutableStateOf("") }
+    var pendingExportJson by remember { mutableStateOf<String?>(null) }
+
+    var importRaw by remember { mutableStateOf<String?>(null) }
+    var importEncrypted by remember { mutableStateOf(false) }
+    var importPassword by remember { mutableStateOf("") }
+    var parsedImport by remember { mutableStateOf<ParsedBackup?>(null) }
+    var selectedRestoreKinds by remember { mutableStateOf<Set<BackupItemKind>>(emptySet()) }
+    var statusText by remember { mutableStateOf<String?>(null) }
+    var isError by remember { mutableStateOf(false) }
+
+    val saveLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val json = pendingExportJson
+        if (uri != null && json != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { os ->
+                    os.write(json.toByteArray(Charsets.UTF_8))
+                }
+            }.onSuccess {
+                statusText = if (isPolish) "Zapisano kopię zapasową" else "Backup saved"
+                isError = false
+            }.onFailure { err ->
+                statusText = err.message ?: "Export error"
+                isError = true
+            }
+        }
+        pendingExportJson = null
+    }
+
+    val openLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.readText()
+                    ?: error("Cannot read file")
+            }.onSuccess { raw ->
+                importRaw = raw
+                importEncrypted = BackupCodec.isEncryptedBackup(raw)
+                importPassword = ""
+                if (importEncrypted) {
+                    parsedImport = null
+                    statusText = if (isPolish) "Plik zaszyfrowany — podaj hasło" else "Encrypted file — enter password"
+                    isError = false
+                } else {
+                    runCatching { BackupCodec.parseBackup(raw) }
+                        .onSuccess { parsed ->
+                            parsedImport = parsed
+                            selectedRestoreKinds = parsed.availableKinds
+                            statusText = null
+                            isError = false
+                        }
+                        .onFailure { err ->
+                            parsedImport = null
+                            statusText = err.message ?: "Invalid backup"
+                            isError = true
+                        }
+                }
+            }.onFailure { err ->
+                statusText = err.message ?: "Read error"
+                isError = true
+            }
+        }
+    }
+
+    fun kindLabel(kind: BackupItemKind): String = when (kind) {
+        BackupItemKind.IDENTITY_AND_KEY -> if (isPolish) "Tożsamość i klucz prywatny" else "Identity & private key"
+        BackupItemKind.RADIO_SETTINGS -> if (isPolish) "Ustawienia radia LoRa" else "LoRa radio settings"
+        BackupItemKind.LOCATION -> if (isPolish) "Pozycja GPS" else "GPS location"
+        BackupItemKind.CHANNELS -> if (isPolish) "Kanały" else "Channels"
+        BackupItemKind.CONTACTS -> if (isPolish) "Kontakty" else "Contacts"
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.surface,
+        title = {
+            Text(
+                text = if (isPolish) "Kopia zapasowa (MeshCore)" else "MeshCore Backup",
+                style = t.titleCard,
+                color = c.textPrimary
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (parsedImport == null && !importEncrypted) {
+                    Text(
+                        text = if (isPolish) {
+                            "Bez hasła: oficjalny format MeshCore JSON. Z hasłem: szyfrowany format meshcore-open (AES-256-GCM)."
+                        } else {
+                            "No password: official MeshCore JSON. With password: encrypted meshcore-open (AES-256-GCM)."
+                        },
+                        style = t.bodySmall,
+                        color = c.textSecondary
+                    )
+                    BackupItemKind.entries.forEach { kind ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    selectedExportKinds = if (kind in selectedExportKinds) {
+                                        selectedExportKinds - kind
+                                    } else {
+                                        selectedExportKinds + kind
+                                    }
+                                }
+                        ) {
+                            Checkbox(
+                                checked = kind in selectedExportKinds,
+                                onCheckedChange = { checked ->
+                                    selectedExportKinds = if (checked) {
+                                        selectedExportKinds + kind
+                                    } else {
+                                        selectedExportKinds - kind
+                                    }
+                                },
+                                colors = CheckboxDefaults.colors(checkedColor = c.accent)
+                            )
+                            Text(kindLabel(kind), style = t.bodySmall, color = c.textPrimary)
+                        }
+                    }
+                    OutlinedTextField(
+                        value = exportPassword,
+                        onValueChange = { exportPassword = it },
+                        label = { Text(if (isPolish) "Hasło (opcjonalne)" else "Password (optional)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = c.accent,
+                            unfocusedBorderColor = c.border,
+                            focusedTextColor = c.textPrimary,
+                            unfocusedTextColor = c.textPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    val json = onExportBackup(selectedExportKinds, exportPassword)
+                                    if (json != null) {
+                                        pendingExportJson = json
+                                        saveLauncher.launch("cairn-backup.json")
+                                    } else {
+                                        statusText = if (isPolish) "Brak połączonego radia" else "Radio not connected"
+                                        isError = true
+                                    }
+                                }
+                            },
+                            enabled = isConnected && selectedExportKinds.isNotEmpty(),
+                            colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isPolish) "Eksportuj" else "Export")
+                        }
+                        Button(
+                            onClick = { openLauncher.launch(arrayOf("application/json", "*/*")) },
+                            colors = ButtonDefaults.buttonColors(containerColor = c.surfaceAlt, contentColor = c.textPrimary),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isPolish) "Wczytaj plik" else "Open file")
+                        }
+                    }
+                } else if (importEncrypted && parsedImport == null) {
+                    OutlinedTextField(
+                        value = importPassword,
+                        onValueChange = { importPassword = it },
+                        label = { Text(if (isPolish) "Hasło kopii" else "Backup password") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = c.accent,
+                            unfocusedBorderColor = c.border,
+                            focusedTextColor = c.textPrimary,
+                            unfocusedTextColor = c.textPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(
+                        onClick = {
+                            val raw = importRaw ?: return@Button
+                            runCatching { BackupCodec.parseBackup(raw, importPassword) }
+                                .onSuccess { parsed ->
+                                    parsedImport = parsed
+                                    selectedRestoreKinds = parsed.availableKinds
+                                    statusText = null
+                                    isError = false
+                                }
+                                .onFailure { err ->
+                                    statusText = err.message ?: "Wrong password"
+                                    isError = true
+                                }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (isPolish) "Odszyfruj" else "Decrypt")
+                    }
+                } else {
+                    val parsed = parsedImport!!
+                    Text(
+                        text = buildString {
+                            append(if (parsed.isOfficialFormat) "Format: MeshCore JSON" else "Format: meshcore-open")
+                            parsed.nodeName?.let { append(" · $it") }
+                            append("\nKanały: ${parsed.channels.size} · Kontakty: ${parsed.contacts.size}")
+                        },
+                        style = t.monoData,
+                        color = c.accent
+                    )
+                    parsed.availableKinds.forEach { kind ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    selectedRestoreKinds = if (kind in selectedRestoreKinds) {
+                                        selectedRestoreKinds - kind
+                                    } else {
+                                        selectedRestoreKinds + kind
+                                    }
+                                }
+                        ) {
+                            Checkbox(
+                                checked = kind in selectedRestoreKinds,
+                                onCheckedChange = { checked ->
+                                    selectedRestoreKinds = if (checked) {
+                                        selectedRestoreKinds + kind
+                                    } else {
+                                        selectedRestoreKinds - kind
+                                    }
+                                },
+                                colors = CheckboxDefaults.colors(checkedColor = c.accent)
+                            )
+                            Text(kindLabel(kind), style = t.bodySmall, color = c.textPrimary)
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                val ok = onRestoreBackup(parsed, selectedRestoreKinds)
+                                if (ok) onDismiss()
+                            }
+                        },
+                        enabled = isConnected && selectedRestoreKinds.isNotEmpty(),
+                        colors = ButtonDefaults.buttonColors(containerColor = c.ok, contentColor = c.onAccent),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (isPolish) "Przywróć do radia" else "Restore to radio")
+                    }
+                }
+
+                statusText?.let { msg ->
+                    Text(
+                        text = msg,
+                        style = t.bodySmall,
+                        color = if (isError) c.danger else c.ok
+                    )
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (isPolish) "Zamknij" else "Close", color = c.textSecondary)
+            }
+        }
+    )
 }
 
 @Composable

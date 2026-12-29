@@ -26,6 +26,7 @@ sealed interface MeshCoreFrame {
     data class DefaultFloodScope(val name: String?, val key: ByteArray?) : MeshCoreFrame
     data class CliReply(val reply: String) : MeshCoreFrame
     data class AutoAddConfig(val flags: Int, val maxHops: Int) : MeshCoreFrame
+    data class PrivateKeyFrame(val privateKey: ByteArray) : MeshCoreFrame
 
     // Async pushes (0x80..0x90)
     data class PushAdvert(val publicKey: ByteArray) : MeshCoreFrame
@@ -120,6 +121,9 @@ object MeshCoreFrameParser {
                 MeshCoreConstants.RESP_CODE_CLI_REPLY -> {
                     val reply = r.readRemainingBytes().toString(Charsets.UTF_8).trimEnd('\u0000')
                     MeshCoreFrame.CliReply(reply)
+                }
+                MeshCoreConstants.RESP_CODE_PRIVATE_KEY -> {
+                    MeshCoreFrame.PrivateKeyFrame(r.readBytes(64))
                 }
 
                 // Async Pushes

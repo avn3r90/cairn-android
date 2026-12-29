@@ -933,6 +933,12 @@ private fun CairnRootContent(
                                 scope.launch {
                                     app.settingsDataStore.setBatteryConfig(bType, capMah, notifyLow, threshPct)
                                 }
+                            },
+                            onExportBackup = { kinds, pwd ->
+                                app.sessionManager.exportBackupJson(kinds, pwd)
+                            },
+                            onRestoreBackup = { parsed, kinds ->
+                                app.sessionManager.restoreBackup(parsed, kinds)
                             }
                         )
                     }

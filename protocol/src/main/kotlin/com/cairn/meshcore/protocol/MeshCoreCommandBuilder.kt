@@ -327,6 +327,14 @@ object MeshCoreCommandBuilder {
     fun reboot(): ByteArray =
         byteArrayOf(MeshCoreConstants.CMD_REBOOT.toByte()) + "reboot".toByteArray(Charsets.US_ASCII)
 
+    fun exportPrivateKey(): ByteArray =
+        byteArrayOf(MeshCoreConstants.CMD_EXPORT_PRIVATE_KEY.toByte())
+
+    fun importPrivateKey(key64: ByteArray): ByteArray {
+        require(key64.size == 64) { "Private key must be 64 bytes" }
+        return byteArrayOf(MeshCoreConstants.CMD_IMPORT_PRIVATE_KEY.toByte()) + key64
+    }
+
     fun factoryReset(): ByteArray =
         byteArrayOf(MeshCoreConstants.CMD_FACTORY_RESET.toByte()) + "reset".toByteArray(Charsets.US_ASCII)
 }

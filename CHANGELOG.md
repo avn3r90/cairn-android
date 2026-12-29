@@ -2,6 +2,10 @@
 
 Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
 
+## [0.0.29] - 2026-12-29
+### Dodano
+- Kopia zapasowa i przywracanie w **Ustawieniach** (`BackupCodec` + `BackupDialog`): pełna zgodność z oficjalnym formatem MeshCore JSON oraz formatem `meshcore-open` (w tym szyfrowaniem `AES-256-GCM` + `PBKDF2-HMAC-SHA256`, 310 000 iteracji). Obsługuje eksport i przywracanie tożsamości i klucza prywatnego (`CMD_EXPORT_PRIVATE_KEY` / `CMD_IMPORT_PRIVATE_KEY`), ustawień radia, pozycji GPS, kanałów i kontaktów.
+
 ## [0.0.28] - 2026-12-29
 ### Zmieniono
 - Rebrand projektu na **cairn-android** (`settings.gradle.kts`, `strings.xml`, `README.md`, `CHANGELOG.md`, nazwa APK `cairn-android-0.0.28.apk`).

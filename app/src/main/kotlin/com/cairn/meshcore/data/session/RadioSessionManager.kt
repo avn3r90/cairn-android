@@ -7,6 +7,9 @@ import android.content.Intent
 import android.media.RingtoneManager
 import androidx.core.app.NotificationCompat
 import com.cairn.meshcore.MainActivity
+import com.cairn.meshcore.data.backup.BackupCodec
+import com.cairn.meshcore.data.backup.BackupItemKind
+import com.cairn.meshcore.data.backup.ParsedBackup
 import com.cairn.meshcore.data.chat.ChatHelpers
 import com.cairn.meshcore.data.local.AppDatabase
 import com.cairn.meshcore.data.local.BatterySampleEntity
@@ -1655,5 +1658,153 @@ class RadioSessionManager(
             }
         }
         return pending.channelHashByte != null
+    }
+
+    suspend fun exportBackupJson(
+        included: Set<BackupItemKind>,
+        password: String
+    ): String? {
+        val selfInfo = _state.value.selfInfo ?: return null
+        val prefs = settings.preferences.first()
+        val channels = db.channelDao().observeAll().first()
+        val contacts = db.contactDao().observeAll().first()
+        val privateKey64 = if (BackupItemKind.IDENTITY_AND_KEY in included && _state.value.isConnected) {
+            val res = sendCommandExpecting(MeshCoreCommandBuilder.exportPrivateKey(), timeoutMs = 4_000L) {
+                it is MeshCoreFrame.PrivateKeyFrame || it is MeshCoreFrame.Error || it is MeshCoreFrame.Disabled
+            }
+            (res as? MeshCoreFrame.PrivateKeyFrame)?.privateKey
+        } else null
+
+        return if (password.isNotEmpty()) {
+            BackupCodec.exportMeshcoreOpenEncryptedJson(
+                selfInfo = selfInfo,
+                privateKey64 = privateKey64,
+                pathHashMode = prefs.pathHashMode,
+                defaultFloodScope = prefs.defaultFloodScope,
+                channels = channels,
+                contacts = contacts,
+                included = included,
+                password = password
+            )
+        } else {
+            BackupCodec.exportOfficialJson(
+                selfInfo = selfInfo,
+                privateKey64 = privateKey64,
+                channels = channels,
+                contacts = contacts,
+                included = included
+            )
+        }
+    }
+
+    suspend fun restoreBackup(
+        backup: ParsedBackup,
+        selected: Set<BackupItemKind>
+    ): Boolean {
+        if (!_state.value.isConnected) {
+            showNotice("Połącz się z radiem przed przywróceniem kopii", isError = true)
+            return false
+        }
+        var anyApplied = false
+        if (BackupItemKind.IDENTITY_AND_KEY in selected) {
+            backup.nodeName?.let { name ->
+                sendCommandExpecting(MeshCoreCommandBuilder.setAdvertName(name)) {
+                    it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+                }
+                anyApplied = true
+            }
+            backup.privateKey64?.let { key ->
+                if (key.size == 64) {
+                    sendCommandExpecting(MeshCoreCommandBuilder.importPrivateKey(key)) {
+                        it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error || it is MeshCoreFrame.Disabled
+                    }
+                    anyApplied = true
+                }
+            }
+        }
+        if (BackupItemKind.RADIO_SETTINGS in selected) {
+            val f = backup.freqHz
+            val bw = backup.bwHz
+            val sf = backup.sf
+            val cr = backup.cr
+            if (f != null && bw != null && sf != null && cr != null) {
+                val tx = backup.txPowerDbm ?: _state.value.selfInfo?.txPowerDbm ?: 22
+                setRadioParams(f, bw, sf, cr, tx)
+                anyApplied = true
+            }
+            backup.pathHashWidth?.let { w ->
+                setPathHashMode((w - 1).coerceIn(0, 2))
+                anyApplied = true
+            }
+            backup.defaultFloodScope?.let { sc ->
+                setDefaultFloodScope(sc)
+                anyApplied = true
+            }
+        }
+        if (BackupItemKind.LOCATION in selected && backup.latitude != null && backup.longitude != null) {
+            sendCommandExpecting(MeshCoreCommandBuilder.setAdvertLatLon(backup.latitude, backup.longitude)) {
+                it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+            }
+            anyApplied = true
+        }
+        if (BackupItemKind.CHANNELS in selected && backup.channels.isNotEmpty()) {
+            for (ch in backup.channels) {
+                val res = sendCommandExpecting(MeshCoreCommandBuilder.setChannel(ch.index, ch.name, ch.secret16)) {
+                    it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+                }
+                if (res is MeshCoreFrame.Ok) {
+                    db.channelDao().upsert(
+                        ChannelEntity(
+                            index = ch.index,
+                            name = ch.name,
+                            secretHex = ch.secret16.toHex(),
+                            isMuted = false,
+                            scopeRegion = null
+                        )
+                    )
+                    anyApplied = true
+                }
+            }
+        }
+        if (BackupItemKind.CONTACTS in selected && backup.contacts.isNotEmpty()) {
+            for (c in backup.contacts) {
+                val cmd = MeshCoreCommandBuilder.addUpdateContact(
+                    pubKey = c.publicKey32,
+                    type = ContactType.fromCode(c.typeCode),
+                    flags = c.flags,
+                    pathLen = c.outPathLen,
+                    path = c.outPathBytes,
+                    name = c.name,
+                    lastAdvertSeconds = c.lastAdvertSec,
+                    lat = c.latitude,
+                    lon = c.longitude
+                )
+                sendCommandExpecting(cmd) { it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error }
+            }
+            val nowSec = System.currentTimeMillis() / 1000L
+            db.contactDao().upsertAll(
+                backup.contacts.map { c ->
+                    val pubHex = c.publicKey32.toHex()
+                    ContactEntity(
+                        publicKeyHex = pubHex,
+                        prefixHex = pubHex.take(12),
+                        name = c.name,
+                        typeCode = c.typeCode,
+                        flags = c.flags,
+                        outPathLen = c.outPathLen,
+                        outPathHex = c.outPathBytes.toHex(),
+                        lastAdvertTimestamp = if (c.lastAdvertSec > 0L) minOf(c.lastAdvertSec, nowSec) else 0L,
+                        latitude = c.latitude,
+                        longitude = c.longitude,
+                        lastModified = if (c.lastModifiedSec > 0L) minOf(c.lastModifiedSec, nowSec) else nowSec
+                    )
+                }
+            )
+            anyApplied = true
+        }
+        if (anyApplied) {
+            showNotice("Przywrócono wybrane elementy z kopii zapasowej")
+        }
+        return anyApplied
     }
 }

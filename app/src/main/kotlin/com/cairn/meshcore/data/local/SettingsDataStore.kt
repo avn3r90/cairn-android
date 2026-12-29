@@ -43,7 +43,10 @@ data class AppPreferences(
     val batteryType: String = "LION",
     val batteryCapacityMah: Int = 2000,
     val notifyLowBattery: Boolean = true,
-    val lowBatteryThresholdPct: Int = 15
+    val lowBatteryThresholdPct: Int = 15,
+    val channelSortMode: String = "LATEST",
+    val channelManualOrderRaw: String = "",
+    val favoriteChannelIndicesRaw: String = ""
 )
 
 class SettingsDataStore(private val context: Context) {
@@ -78,6 +81,9 @@ class SettingsDataStore(private val context: Context) {
         val BATTERY_CAPACITY = intPreferencesKey("battery_capacity_mah")
         val NOTIFY_LOW_BATT = booleanPreferencesKey("notify_low_battery")
         val LOW_BATT_THRESHOLD = intPreferencesKey("low_battery_threshold")
+        val CHANNEL_SORT_MODE = stringPreferencesKey("channel_sort_mode")
+        val CHANNEL_MANUAL_ORDER = stringPreferencesKey("channel_manual_order")
+        val FAVORITE_CHANNELS = stringPreferencesKey("favorite_channels")
     }
 
     val preferences: Flow<AppPreferences> = context.dataStore.data.map { p ->
@@ -111,7 +117,10 @@ class SettingsDataStore(private val context: Context) {
             batteryType = p[Keys.BATTERY_TYPE] ?: "LION",
             batteryCapacityMah = p[Keys.BATTERY_CAPACITY] ?: 2000,
             notifyLowBattery = p[Keys.NOTIFY_LOW_BATT] ?: true,
-            lowBatteryThresholdPct = (p[Keys.LOW_BATT_THRESHOLD] ?: 15).coerceIn(5, 50)
+            lowBatteryThresholdPct = (p[Keys.LOW_BATT_THRESHOLD] ?: 15).coerceIn(5, 50),
+            channelSortMode = p[Keys.CHANNEL_SORT_MODE] ?: "LATEST",
+            channelManualOrderRaw = p[Keys.CHANNEL_MANUAL_ORDER] ?: "",
+            favoriteChannelIndicesRaw = p[Keys.FAVORITE_CHANNELS] ?: ""
         )
     }
 
@@ -298,6 +307,25 @@ class SettingsDataStore(private val context: Context) {
             it[Keys.LAST_TRANSPORT] = "TCP_WIFI"
             it[Keys.LAST_TCP_HOST] = host
             it[Keys.LAST_TCP_PORT] = port
+        }
+    }
+
+    suspend fun setChannelSortMode(mode: String) {
+        context.dataStore.edit { it[Keys.CHANNEL_SORT_MODE] = mode }
+    }
+
+    suspend fun setChannelManualOrder(indices: List<Int>) {
+        context.dataStore.edit { it[Keys.CHANNEL_MANUAL_ORDER] = indices.joinToString(",") }
+    }
+
+    suspend fun toggleFavoriteChannel(index: Int) {
+        context.dataStore.edit { p ->
+            val current = (p[Keys.FAVORITE_CHANNELS] ?: "")
+                .split(",")
+                .mapNotNull { it.trim().toIntOrNull() }
+                .toMutableSet()
+            if (!current.add(index)) current.remove(index)
+            p[Keys.FAVORITE_CHANNELS] = current.sorted().joinToString(",")
         }
     }
 }

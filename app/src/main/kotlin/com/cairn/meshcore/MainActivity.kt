@@ -46,6 +46,7 @@ import com.cairn.meshcore.ui.i18n.LocalCairnStrings
 import com.cairn.meshcore.ui.i18n.stringsForTag
 import com.cairn.meshcore.data.chat.ChatHelpers
 import com.cairn.meshcore.data.geo.GeoHelpers
+import com.cairn.meshcore.ui.screens.ChannelSortMode
 import com.cairn.meshcore.ui.screens.ChatThreadScreen
 import com.cairn.meshcore.ui.screens.ChatsScreen
 import com.cairn.meshcore.ui.screens.ConnectScreen
@@ -469,6 +470,22 @@ private fun CairnRootContent(
                                     channels = channels,
                                     messages = messages,
                                     isPolish = isPolish,
+                                    channelSortMode = ChannelSortMode.fromCode(prefs.channelSortMode),
+                                    channelManualOrder = remember(prefs.channelManualOrderRaw) {
+                                        prefs.channelManualOrderRaw.split(",").mapNotNull { it.trim().toIntOrNull() }
+                                    },
+                                    favoriteChannelIndices = remember(prefs.favoriteChannelIndicesRaw) {
+                                        prefs.favoriteChannelIndicesRaw.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
+                                    },
+                                    onChangeChannelSortMode = { mode ->
+                                        scope.launch { app.settingsDataStore.setChannelSortMode(mode.name) }
+                                    },
+                                    onUpdateChannelManualOrder = { order ->
+                                        scope.launch { app.settingsDataStore.setChannelManualOrder(order) }
+                                    },
+                                    onToggleFavoriteChannel = { idx ->
+                                        scope.launch { app.settingsDataStore.toggleFavoriteChannel(idx) }
+                                    },
                                     onOpenConversation = { summary ->
                                         pendingConversation = summary
                                         activeConversationKey = summary.key

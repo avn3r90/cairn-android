@@ -61,6 +61,18 @@ import java.util.Locale
 
 enum class ChatFilter { ALL, UNREAD, PEOPLE, CHANNELS }
 
+enum class ChannelSortMode {
+    LATEST, DEFAULT, MANUAL;
+
+    companion object {
+        fun fromCode(code: String): ChannelSortMode = when (code.uppercase()) {
+            "DEFAULT" -> DEFAULT
+            "MANUAL" -> MANUAL
+            else -> LATEST
+        }
+    }
+}
+
 data class ConversationSummary(
     val key: String,
     val title: String,
@@ -81,6 +93,12 @@ fun ChatsScreen(
     channels: List<ChannelEntity>,
     messages: List<MessageEntity>,
     isPolish: Boolean,
+    channelSortMode: ChannelSortMode = ChannelSortMode.LATEST,
+    channelManualOrder: List<Int> = emptyList(),
+    favoriteChannelIndices: Set<Int> = emptySet(),
+    onChangeChannelSortMode: (ChannelSortMode) -> Unit = {},
+    onUpdateChannelManualOrder: (List<Int>) -> Unit = {},
+    onToggleFavoriteChannel: (Int) -> Unit = {},
     onOpenConversation: (ConversationSummary) -> Unit,
     onJoinChannel: (String, ByteArray) -> Unit,
     onMarkAllRead: () -> Unit,
@@ -96,8 +114,13 @@ fun ChatsScreen(
     var showJoinChannel by remember { mutableStateOf(false) }
     var menuTarget by remember { mutableStateOf<ConversationSummary?>(null) }
 
-    val summaries = remember(contacts, channels, messages) {
-        buildConversationSummaries(contacts, channels, messages)
+    val summaries = remember(contacts, channels, messages, channelSortMode, channelManualOrder, favoriteChannelIndices) {
+        sortConversationSummaries(
+            summaries = buildConversationSummaries(contacts, channels, messages),
+            sortMode = channelSortMode,
+            manualOrder = channelManualOrder,
+            favoriteChannels = favoriteChannelIndices
+        )
     }
 
     val filtered = remember(summaries, filter) {
@@ -172,12 +195,48 @@ fun ChatsScreen(
             }
         }
 
+        // Channel order mode bar
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = if (isPolish) "Kolejność:" else "Order:",
+                style = t.monoData,
+                color = c.textSecondary
+            )
+            val sortOptions = listOf(
+                ChannelSortMode.LATEST to (if (isPolish) "Najnowsza" else "Latest"),
+                ChannelSortMode.DEFAULT to (if (isPolish) "Domyślna" else "Default"),
+                ChannelSortMode.MANUAL to (if (isPolish) "Ręczna" else "Manual")
+            )
+            sortOptions.forEach { (mode, label) ->
+                val active = channelSortMode == mode
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(CairnRadii.xs))
+                        .background(if (active) c.accentSoft else c.surfaceAlt)
+                        .border(1.dp, if (active) c.accent else c.border, RoundedCornerShape(CairnRadii.xs))
+                        .clickable { onChangeChannelSortMode(mode) }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = label,
+                        style = t.monoData.copy(fontWeight = if (active) FontWeight.Bold else FontWeight.Medium),
+                        color = if (active) c.accent else c.textSecondary
+                    )
+                }
+            }
+        }
+
         // Conversation list
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             items(filtered, key = { it.key }) { item ->
+                val isFavChannel = item.isChannel && item.channel?.index in favoriteChannelIndices
                 val nameColor = when {
                     item.isPublicChannel -> c.warn
                     item.isChannel -> c.tabChats
@@ -239,15 +298,27 @@ fun ChatsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = (if (item.isRoom && !item.title.startsWith("@")) "@${item.title}" else item.title) +
-                                    if (item.isMuted) " 🔇" else "",
-                                style = t.titleCard,
-                                color = nameColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (isFavChannel) {
+                                    Text(
+                                        text = "★",
+                                        style = t.bodySmall,
+                                        color = c.warn
+                                    )
+                                }
+                                Text(
+                                    text = (if (item.isRoom && !item.title.startsWith("@")) "@${item.title}" else item.title) +
+                                        if (item.isMuted) " 🔇" else "",
+                                    style = t.titleCard,
+                                    color = nameColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             Text(
                                 text = timeStr,
                                 style = t.monoData,
@@ -282,6 +353,71 @@ fun ChatsScreen(
                                         color = c.onAccent
                                     )
                                 }
+                            }
+                        }
+                    }
+
+                    if (channelSortMode == ChannelSortMode.MANUAL && item.isChannel && item.channel != null) {
+                        val sameGroupChannelIndices = filtered
+                            .filter { it.isChannel && it.channel != null && ((it.channel.index in favoriteChannelIndices) == isFavChannel) }
+                            .map { it.channel!!.index }
+                        val posInGroup = sameGroupChannelIndices.indexOf(item.channel.index)
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(CairnRadii.xs))
+                                    .background(c.surfaceAlt)
+                                    .border(1.dp, c.border, RoundedCornerShape(CairnRadii.xs))
+                                    .clickable(enabled = posInGroup > 0) {
+                                        val allChannelOrder = summaries
+                                            .filter { it.isChannel && it.channel != null }
+                                            .map { it.channel!!.index }
+                                            .toMutableList()
+                                        val curIdx = allChannelOrder.indexOf(item.channel.index)
+                                        val prevCh = sameGroupChannelIndices[posInGroup - 1]
+                                        val prevIdx = allChannelOrder.indexOf(prevCh)
+                                        if (curIdx >= 0 && prevIdx >= 0) {
+                                            allChannelOrder[curIdx] = prevCh
+                                            allChannelOrder[prevIdx] = item.channel.index
+                                            onUpdateChannelManualOrder(allChannelOrder)
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "↑",
+                                    style = t.monoData,
+                                    color = if (posInGroup > 0) c.accent else c.textDim
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(CairnRadii.xs))
+                                    .background(c.surfaceAlt)
+                                    .border(1.dp, c.border, RoundedCornerShape(CairnRadii.xs))
+                                    .clickable(enabled = posInGroup in 0 until sameGroupChannelIndices.lastIndex) {
+                                        val allChannelOrder = summaries
+                                            .filter { it.isChannel && it.channel != null }
+                                            .map { it.channel!!.index }
+                                            .toMutableList()
+                                        val curIdx = allChannelOrder.indexOf(item.channel.index)
+                                        val nextCh = sameGroupChannelIndices[posInGroup + 1]
+                                        val nextIdx = allChannelOrder.indexOf(nextCh)
+                                        if (curIdx >= 0 && nextIdx >= 0) {
+                                            allChannelOrder[curIdx] = nextCh
+                                            allChannelOrder[nextIdx] = item.channel.index
+                                            onUpdateChannelManualOrder(allChannelOrder)
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "↓",
+                                    style = t.monoData,
+                                    color = if (posInGroup in 0 until sameGroupChannelIndices.lastIndex) c.accent else c.textDim
+                                )
                             }
                         }
                     }
@@ -348,8 +484,13 @@ fun ChatsScreen(
     menuTarget?.let { target ->
         ConversationMenuSheet(
             target = target,
+            isFavorite = target.isChannel && target.channel?.index in favoriteChannelIndices,
             isPolish = isPolish,
             onDismiss = { menuTarget = null },
+            onToggleFavorite = {
+                target.channel?.let { onToggleFavoriteChannel(it.index) }
+                menuTarget = null
+            },
             onMarkAllRead = {
                 menuTarget = null
                 onMarkAllRead()
@@ -421,6 +562,53 @@ fun buildConversationSummaries(
     }
 
     return result.sortedByDescending { it.lastMessage?.timestampSeconds ?: 0L }
+}
+
+fun sortConversationSummaries(
+    summaries: List<ConversationSummary>,
+    sortMode: ChannelSortMode,
+    manualOrder: List<Int>,
+    favoriteChannels: Set<Int>
+): List<ConversationSummary> {
+    val manualRank = manualOrder.withIndex().associate { it.value to it.index }
+
+    fun compareNonPinned(a: ConversationSummary, b: ConversationSummary): Int {
+        return when (sortMode) {
+            ChannelSortMode.LATEST -> {
+                val tsCmp = (b.lastMessage?.timestampSeconds ?: 0L).compareTo(a.lastMessage?.timestampSeconds ?: 0L)
+                if (tsCmp != 0) tsCmp else (a.channel?.index ?: Int.MAX_VALUE).compareTo(b.channel?.index ?: Int.MAX_VALUE)
+            }
+            ChannelSortMode.DEFAULT -> {
+                when {
+                    a.isChannel && b.isChannel -> (a.channel?.index ?: 0).compareTo(b.channel?.index ?: 0)
+                    a.isChannel -> -1
+                    b.isChannel -> 1
+                    else -> (b.lastMessage?.timestampSeconds ?: 0L).compareTo(a.lastMessage?.timestampSeconds ?: 0L)
+                }
+            }
+            ChannelSortMode.MANUAL -> {
+                when {
+                    a.isChannel && b.isChannel -> {
+                        val ra = manualRank[a.channel?.index] ?: Int.MAX_VALUE
+                        val rb = manualRank[b.channel?.index] ?: Int.MAX_VALUE
+                        val rCmp = ra.compareTo(rb)
+                        if (rCmp != 0) rCmp else (a.channel?.index ?: 0).compareTo(b.channel?.index ?: 0)
+                    }
+                    a.isChannel -> -1
+                    b.isChannel -> 1
+                    else -> (b.lastMessage?.timestampSeconds ?: 0L).compareTo(a.lastMessage?.timestampSeconds ?: 0L)
+                }
+            }
+        }
+    }
+
+    val favorites = summaries
+        .filter { it.isChannel && it.channel?.index in favoriteChannels }
+        .sortedWith(::compareNonPinned)
+    val others = summaries
+        .filterNot { it.isChannel && it.channel?.index in favoriteChannels }
+        .sortedWith(::compareNonPinned)
+    return favorites + others
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -637,8 +825,10 @@ private fun JoinChannelSheet(
 @Composable
 private fun ConversationMenuSheet(
     target: ConversationSummary,
+    isFavorite: Boolean,
     isPolish: Boolean,
     onDismiss: () -> Unit,
+    onToggleFavorite: () -> Unit,
     onMarkAllRead: () -> Unit,
     onToggleMute: () -> Unit,
     onLeaveChannel: () -> Unit,
@@ -660,6 +850,19 @@ private fun ConversationMenuSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(text = target.title, style = t.titlePage, color = c.accent)
+            if (target.isChannel && target.channel != null) {
+                CairnCard(modifier = Modifier.fillMaxWidth(), onClick = onToggleFavorite) {
+                    Text(
+                        text = if (isFavorite) {
+                            if (isPolish) "☆ Odepnij kanał z ulubionych" else "☆ Unpin favorite channel"
+                        } else {
+                            if (isPolish) "★ Przypnij kanał u góry (ulubiony)" else "★ Pin channel as favorite"
+                        },
+                        style = t.titleCard,
+                        color = c.warn
+                    )
+                }
+            }
             CairnCard(modifier = Modifier.fillMaxWidth(), onClick = onMarkAllRead) {
                 Text(if (isPolish) "Oznacz wszystko jako przeczytane" else "Mark all read", style = t.titleCard, color = c.textPrimary)
             }

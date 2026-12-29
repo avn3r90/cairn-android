@@ -180,22 +180,29 @@ fun ChatThreadScreen(
     val draftBytes = draft.text.toByteArray(Charsets.UTF_8).size
     val remainingBytes = maxBytes - draftBytes
 
-    val firstUnreadIdx = remember(messages) {
-        messages.indexOfFirst { !it.isRead && !it.isOutgoing }
+    val visibleMessages = remember(messages) {
+        messages.filterNot { it.isOutgoing && it.deliveryStatus == 0 }
+    }
+    val hasPendingOutgoing = remember(messages) {
+        messages.any { it.isOutgoing && it.deliveryStatus == 0 }
     }
 
-    LaunchedEffect(conversation.key, messages.size) {
+    val firstUnreadIdx = remember(visibleMessages) {
+        visibleMessages.indexOfFirst { !it.isRead && !it.isOutgoing }
+    }
+
+    LaunchedEffect(conversation.key, visibleMessages.size) {
         onMarkRead()
-        if (messages.isNotEmpty()) {
-            val target = if (firstUnreadIdx >= 0) firstUnreadIdx else messages.lastIndex
+        if (visibleMessages.isNotEmpty()) {
+            val target = if (firstUnreadIdx >= 0) firstUnreadIdx else visibleMessages.lastIndex
             listState.scrollToItem(target)
         }
     }
 
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     LaunchedEffect(imeVisible) {
-        if (imeVisible && messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.lastIndex)
+        if (imeVisible && visibleMessages.isNotEmpty()) {
+            listState.animateScrollToItem(visibleMessages.lastIndex)
         }
     }
 
@@ -204,7 +211,7 @@ fun ChatThreadScreen(
     val showScrollDown by remember {
         derivedStateOf {
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            messages.isNotEmpty() && lastVisible < messages.lastIndex - 1
+            visibleMessages.isNotEmpty() && lastVisible < visibleMessages.lastIndex - 1
         }
     }
 
@@ -272,16 +279,16 @@ fun ChatThreadScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .onSizeChanged { size ->
-                        if (lastListHeight > 0 && size.height < lastListHeight && messages.isNotEmpty()) {
-                            scope.launch { listState.scrollToItem(messages.lastIndex) }
+                        if (lastListHeight > 0 && size.height < lastListHeight && visibleMessages.isNotEmpty()) {
+                            scope.launch { listState.scrollToItem(visibleMessages.lastIndex) }
                         }
                         lastListHeight = size.height
                     },
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                itemsIndexed(messages, key = { _, m -> m.id }) { idx, msg ->
-                    val prevDay = if (idx > 0) dayLabel(messages[idx - 1].timestampSeconds, isPolish) else null
+                itemsIndexed(visibleMessages, key = { _, m -> m.id }) { idx, msg ->
+                    val prevDay = if (idx > 0) dayLabel(visibleMessages[idx - 1].timestampSeconds, isPolish) else null
                     val curDay = dayLabel(msg.timestampSeconds, isPolish)
                     if (curDay != prevDay) {
                         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -583,13 +590,36 @@ fun ChatThreadScreen(
                         .border(1.5.dp, c.accent, CircleShape)
                         .clickable {
                             scope.launch {
-                                if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+                                if (visibleMessages.isNotEmpty()) listState.animateScrollToItem(visibleMessages.lastIndex)
                             }
                         },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(text = "↓", color = c.accent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 }
+            }
+        }
+
+        if (hasPendingOutgoing) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(c.surfaceAlt)
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(c.warn)
+                )
+                Text(
+                    text = if (isPolish) "Wysyłanie… oczekiwanie na ACK" else "Sending… waiting for ACK",
+                    style = t.monoData,
+                    color = c.warn
+                )
             }
         }
 

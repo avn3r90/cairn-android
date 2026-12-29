@@ -1168,6 +1168,7 @@ class RadioSessionManager(
                 pendingContacts.add(frame.contact)
             }
             is MeshCoreFrame.EndOfContacts -> {
+                val nowSec = System.currentTimeMillis() / 1000L
                 val entities = pendingContacts.map { c ->
                     ContactEntity(
                         publicKeyHex = c.publicKeyHex,
@@ -1177,7 +1178,7 @@ class RadioSessionManager(
                         flags = c.flags,
                         outPathLen = c.outPathLen,
                         outPathHex = c.outPath.copyOfRange(0, (c.outPathLen and 63).coerceAtMost(64)).toHex(),
-                        lastAdvertTimestamp = c.lastAdvertTimestamp,
+                        lastAdvertTimestamp = if (c.lastAdvertTimestamp > 0L) minOf(c.lastAdvertTimestamp, nowSec) else 0L,
                         latitude = c.latitude,
                         longitude = c.longitude,
                         lastModified = c.lastModified
@@ -1349,8 +1350,23 @@ class RadioSessionManager(
             is MeshCoreFrame.PushMsgWaiting -> {
                 scope.launch { drainOfflineMessages() }
             }
+            is MeshCoreFrame.PushAdvert -> {
+                val pubHex = frame.publicKey.toHex()
+                val nowSec = System.currentTimeMillis() / 1000L
+                val existing = db.contactDao().findByKeyOrPrefix(pubHex)
+                    ?: db.contactDao().findByKeyOrPrefix(pubHex.take(12))
+                if (existing != null) {
+                    db.contactDao().upsert(existing.copy(lastAdvertTimestamp = nowSec))
+                    _state.update { it.copy(newAdvertCount = it.newAdvertCount + 1) }
+                    if (settings.preferences.first().notifyAdverts) {
+                        val type = ContactType.fromCode(existing.typeCode)
+                        notifyIncomingMessage("Advert · ${type.shortLabel()}", existing.name)
+                    }
+                }
+            }
             is MeshCoreFrame.PushNewAdvert -> {
                 val c = frame.contact
+                val nowSec = System.currentTimeMillis() / 1000L
                 _state.update { it.copy(newAdvertCount = it.newAdvertCount + 1) }
                 db.contactDao().upsertAll(
                     listOf(
@@ -1362,7 +1378,7 @@ class RadioSessionManager(
                             flags = c.flags,
                             outPathLen = c.outPathLen,
                             outPathHex = "",
-                            lastAdvertTimestamp = c.lastAdvertTimestamp,
+                            lastAdvertTimestamp = if (c.lastAdvertTimestamp > 0L) minOf(c.lastAdvertTimestamp, nowSec) else nowSec,
                             latitude = c.latitude,
                             longitude = c.longitude,
                             lastModified = c.lastModified

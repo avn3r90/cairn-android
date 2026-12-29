@@ -27,7 +27,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -420,11 +422,19 @@ private fun RecentAdvertsTile(
 ) {
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
-    val filteredAll = remember(contacts, filterState) {
+    var nowSec by remember { mutableLongStateOf(System.currentTimeMillis() / 1000L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(15_000L)
+            nowSec = System.currentTimeMillis() / 1000L
+        }
+    }
+    val filteredAll = remember(contacts, filterState, nowSec) {
         filterAndSortNodes(
             contacts = contacts,
             state = filterState,
-            onlyWithTimestamp = true
+            onlyWithTimestamp = true,
+            nowSec = nowSec
         )
     }
     val recent = remember(filteredAll, maxRows) { filteredAll.take(maxRows) }
@@ -570,7 +580,7 @@ private fun RecentAdvertsTile(
                             )
                         }
                         Text(
-                            text = "$pathStr · ${GeoHelpers.formatRelativeTime(node.lastAdvertTimestamp, isPolish)}",
+                            text = "$pathStr · ${GeoHelpers.formatRelativeTime(node.lastAdvertTimestamp, isPolish, nowSec)}",
                             style = t.monoData.copy(fontSize = 10.sp),
                             color = c.textSecondary
                         )

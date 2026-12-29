@@ -2,6 +2,17 @@
 
 Wszystkie istotne zmiany w projekcie **CAIRN MeshCore Android** są dokumentowane w tym pliku.
 
+## [0.0.21] - 2026-12-29
+### Dodano
+- Sortowanie i kolejność kanałów na zakładce **Czaty**: tryby **Najnowsza**, **Domyślna** (indeks dodania) i **Ręczna** (przyciski `↑`/`↓`) oraz przypinanie ulubionych kanałów (`★`) u góry listy.
+
+### Zmieniono
+- Wychodzące wiadomości oczekujące na ACK (`deliveryStatus == 0`) nie są wyświetlane jako wysłane w oknie czatu — nad polem wpisywania widać pasek `Wysyłanie… oczekiwanie na ACK`, a wiadomość pojawia się dopiero po otrzymaniu ACK (lub na czerwono jako niedostarczona z ikonką ponowienia).
+
+### Naprawiono
+- Obsługa `PUSH_CODE_ADVERT` (`0x80`) w `RadioSessionManager`, dzięki czemu lista **Ostatnie Adverty** aktualizuje się na bieżąco także dla już zapisanych węzłów.
+- Ograniczono zapisywane `lastAdvertTimestamp` do bieżącego czasu telefonu (eliminuje problem węzłów z zegarem z przyszłości pokazujących stale `0s temu` na górze listy) oraz dodano odświeżanie licznika względnego co 15 s na ekranie `Home`.
+
 ## [0.0.20] - 2026-12-29
 ### Dodano
 - Przebudowano zakładkę **Węzły** o wspólne filtry i sortowanie: typ (`COMP`, `RPT`, `ROOM`, `SENS`, `★`), sortowanie (`Najnowsze`, `Najstarsze`, `Skoki ↑`, `Skoki ↓`), zakres skoków (`0-hop`, `1-2h`, `3+h`, `Flood`), okno czasowe (`1h`, `24h`) oraz filtr `GPS` — aktywne filtry i sortowanie automatycznie rzutują na kafelek **Ostatnie Adverty** na ekranie głównym.

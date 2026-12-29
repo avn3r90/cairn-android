@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -34,12 +35,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cairn.meshcore.data.session.RadioSessionState
+import com.cairn.meshcore.data.local.SavedCompanionEntry
 import com.cairn.meshcore.data.transport.BleScanDevice
 import com.cairn.meshcore.data.transport.BleScanner
 import com.cairn.meshcore.data.transport.UsbSerialDeviceInfo
@@ -57,6 +60,9 @@ fun ConnectScreen(
     session: RadioSessionState,
     initialTcpHost: String,
     initialTcpPort: Int,
+    savedCompanions: List<SavedCompanionEntry> = emptyList(),
+    activeProfileId: String = "",
+    onConnectSaved: (SavedCompanionEntry) -> Unit = {},
     onConnectDemo: () -> Unit,
     onConnectBle: (BleScanDevice) -> Unit,
     onConnectUsb: (UsbSerialDeviceInfo) -> Unit,
@@ -137,6 +143,114 @@ fun ConnectScreen(
                             modifier = Modifier.height(48.dp)
                         ) {
                             Text(s.disconnectAction, style = t.body.copy(fontWeight = FontWeight.Bold))
+                        }
+                    }
+                    val otherCompanions = savedCompanions.filterNot { it.id == activeProfileId }
+                    if (otherCompanions.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = if (s.disconnectAction == "Rozłącz") {
+                                "Poprzednie companiony w aplikacji"
+                            } else {
+                                "Previous companions"
+                            },
+                            style = t.labelCaps,
+                            color = c.textSecondary
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            otherCompanions.forEach { entry ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(CairnRadii.sm))
+                                        .background(c.surfaceAlt)
+                                        .clickable { onConnectSaved(entry) }
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = entry.name,
+                                            style = t.body.copy(fontWeight = FontWeight.SemiBold),
+                                            color = c.textPrimary
+                                        )
+                                        Text(
+                                            text = buildString {
+                                                append(entry.transportType)
+                                                if (entry.addressOrHost.isNotBlank()) {
+                                                    append(" · ")
+                                                    append(entry.addressOrHost)
+                                                }
+                                            },
+                                            style = t.monoData,
+                                            color = c.textSecondary
+                                        )
+                                    }
+                                    Text(
+                                        text = if (s.disconnectAction == "Rozłącz") "Połącz ›" else "Connect ›",
+                                        style = t.monoData,
+                                        color = c.accent
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            val saved = savedCompanions
+            if (saved.isNotEmpty()) {
+                item {
+                    CairnCard(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = if (s.disconnectAction == "Rozłącz") {
+                                "POPRZEDNIE COMPANIONY"
+                            } else {
+                                "PREVIOUS COMPANIONS"
+                            },
+                            style = t.labelCaps,
+                            color = c.accent
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            saved.forEach { entry ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(CairnRadii.sm))
+                                        .background(c.surfaceAlt)
+                                        .clickable { onConnectSaved(entry) }
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = entry.name,
+                                            style = t.body.copy(fontWeight = FontWeight.SemiBold),
+                                            color = c.textPrimary
+                                        )
+                                        Text(
+                                            text = buildString {
+                                                append(entry.transportType)
+                                                if (entry.addressOrHost.isNotBlank()) {
+                                                    append(" · ")
+                                                    append(entry.addressOrHost)
+                                                }
+                                            },
+                                            style = t.monoData,
+                                            color = c.textSecondary
+                                        )
+                                    }
+                                    Text(
+                                        text = if (s.disconnectAction == "Rozłącz") "Połącz ›" else "Connect ›",
+                                        style = t.monoData,
+                                        color = c.accent
+                                    )
+                                }
+                            }
                         }
                     }
                 }

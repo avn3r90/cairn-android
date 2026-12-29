@@ -2,6 +2,13 @@
 
 Wszystkie istotne zmiany w projekcie **CAIRN MeshCore Android** są dokumentowane w tym pliku.
 
+## [0.0.26] - 2026-12-29
+### Dodano
+- Lista wcześniej podłączanych Companionów pod aktywnym urządzeniem i przyciskiem **Rozłącz** na ekranie połączenia (z możliwością szybkiego przełączenia).
+
+### Zmieniono
+- Skrócono napis `Bluetooth LE (Nordic UART)` na `Bluetooth LE`.
+
 ## [0.0.25] - 2026-12-29
 ### Dodano
 - Opcja **Oznacz wszystko jako przeczytane** w menu `⋮` w zakładce **Czaty** (pod *Nowy kanał* / *Nowa wiadomość PW*).

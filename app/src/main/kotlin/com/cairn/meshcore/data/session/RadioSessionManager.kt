@@ -1171,6 +1171,11 @@ class RadioSessionManager(
                 _state.update { it.copy(selfInfo = frame.selfInfo) }
                 val profileId = frame.selfInfo.publicKey.toHex().take(16)
                 settings.switchProfile(profileId, frame.selfInfo.nodeName)
+                settings.recordConnectedCompanion(
+                    id = profileId,
+                    name = frame.selfInfo.nodeName,
+                    transportType = _state.value.transportType?.name ?: "DEMO"
+                )
             }
             is MeshCoreFrame.DeviceInfoFrame -> {
                 _state.update { it.copy(deviceInfo = frame.deviceInfo) }

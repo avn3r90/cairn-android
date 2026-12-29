@@ -13,6 +13,15 @@ import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore(name = "cairn_settings")
 
+data class SavedCompanionEntry(
+    val id: String,
+    val name: String,
+    val transportType: String,
+    val addressOrHost: String,
+    val port: Int = 5000,
+    val lastConnectedMs: Long = 0L
+)
+
 data class AppPreferences(
     val themeId: String = "dark",
     val languageTag: String = "pl",
@@ -46,8 +55,26 @@ data class AppPreferences(
     val lowBatteryThresholdPct: Int = 15,
     val channelSortMode: String = "LATEST",
     val channelManualOrderRaw: String = "",
-    val favoriteChannelIndicesRaw: String = ""
-)
+    val favoriteChannelIndicesRaw: String = "",
+    val savedCompanionsRaw: String = ""
+) {
+    fun parsedSavedCompanions(): List<SavedCompanionEntry> = savedCompanionsRaw
+        .split("\n")
+        .filter { it.isNotBlank() }
+        .mapNotNull { line ->
+            val parts = line.split("|")
+            if (parts.size < 4) return@mapNotNull null
+            SavedCompanionEntry(
+                id = parts[0],
+                name = parts[1],
+                transportType = parts[2],
+                addressOrHost = parts[3],
+                port = parts.getOrNull(4)?.toIntOrNull() ?: 5000,
+                lastConnectedMs = parts.getOrNull(5)?.toLongOrNull() ?: 0L
+            )
+        }
+        .sortedByDescending { it.lastConnectedMs }
+}
 
 class SettingsDataStore(private val context: Context) {
     private object Keys {
@@ -84,6 +111,7 @@ class SettingsDataStore(private val context: Context) {
         val CHANNEL_SORT_MODE = stringPreferencesKey("channel_sort_mode")
         val CHANNEL_MANUAL_ORDER = stringPreferencesKey("channel_manual_order")
         val FAVORITE_CHANNELS = stringPreferencesKey("favorite_channels")
+        val SAVED_COMPANIONS = stringPreferencesKey("saved_companions")
     }
 
     val preferences: Flow<AppPreferences> = context.dataStore.data.map { p ->
@@ -120,7 +148,8 @@ class SettingsDataStore(private val context: Context) {
             lowBatteryThresholdPct = (p[Keys.LOW_BATT_THRESHOLD] ?: 15).coerceIn(5, 50),
             channelSortMode = p[Keys.CHANNEL_SORT_MODE] ?: "LATEST",
             channelManualOrderRaw = p[Keys.CHANNEL_MANUAL_ORDER] ?: "",
-            favoriteChannelIndicesRaw = p[Keys.FAVORITE_CHANNELS] ?: ""
+            favoriteChannelIndicesRaw = p[Keys.FAVORITE_CHANNELS] ?: "",
+            savedCompanionsRaw = p[Keys.SAVED_COMPANIONS] ?: ""
         )
     }
 
@@ -326,6 +355,51 @@ class SettingsDataStore(private val context: Context) {
                 .toMutableSet()
             if (!current.add(index)) current.remove(index)
             p[Keys.FAVORITE_CHANNELS] = current.sorted().joinToString(",")
+        }
+    }
+
+    suspend fun recordConnectedCompanion(
+        id: String,
+        name: String,
+        transportType: String
+    ) {
+        if (id.isBlank()) return
+        context.dataStore.edit { p ->
+            val addrOrHost = when (transportType) {
+                "BLE" -> p[Keys.LAST_BLE_ADDR] ?: ""
+                "TCP_WIFI" -> p[Keys.LAST_TCP_HOST] ?: ""
+                else -> ""
+            }
+            val port = p[Keys.LAST_TCP_PORT] ?: MeshCoreConstants.DEFAULT_TCP_PORT
+            val cleanName = name.replace("|", " ").replace("\n", " ").ifBlank { id }
+            val existing = (p[Keys.SAVED_COMPANIONS] ?: "")
+                .split("\n")
+                .filter { it.isNotBlank() }
+                .mapNotNull { line ->
+                    val parts = line.split("|")
+                    if (parts.size < 4) null else SavedCompanionEntry(
+                        id = parts[0],
+                        name = parts[1],
+                        transportType = parts[2],
+                        addressOrHost = parts[3],
+                        port = parts.getOrNull(4)?.toIntOrNull() ?: 5000,
+                        lastConnectedMs = parts.getOrNull(5)?.toLongOrNull() ?: 0L
+                    )
+                }
+                .filterNot { it.id == id }
+            val entry = SavedCompanionEntry(
+                id = id,
+                name = cleanName,
+                transportType = transportType,
+                addressOrHost = addrOrHost,
+                port = port,
+                lastConnectedMs = System.currentTimeMillis()
+            )
+            p[Keys.SAVED_COMPANIONS] = (listOf(entry) + existing)
+                .take(10)
+                .joinToString("\n") { e ->
+                    "${e.id}|${e.name}|${e.transportType}|${e.addressOrHost}|${e.port}|${e.lastConnectedMs}"
+                }
         }
     }
 }

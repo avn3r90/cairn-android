@@ -362,6 +362,32 @@ private fun CairnRootContent(
                         session = session,
                         initialTcpHost = prefs.lastTcpHost,
                         initialTcpPort = prefs.lastTcpPort,
+                        savedCompanions = remember(prefs.savedCompanionsRaw) { prefs.parsedSavedCompanions() },
+                        activeProfileId = prefs.activeProfileId,
+                        onConnectSaved = { entry ->
+                            scope.launch {
+                                when (entry.transportType) {
+                                    "BLE" -> if (entry.addressOrHost.isNotBlank()) {
+                                        app.settingsDataStore.saveLastBle(entry.addressOrHost, entry.name)
+                                        app.sessionManager.connectWith {
+                                            BleRadioTransport(app, entry.addressOrHost, entry.name)
+                                        }
+                                        subRoute = SubRoute.NONE
+                                    }
+                                    "TCP_WIFI" -> if (entry.addressOrHost.isNotBlank()) {
+                                        app.settingsDataStore.saveLastTcp(entry.addressOrHost, entry.port)
+                                        app.sessionManager.connectWith {
+                                            TcpRadioTransport(entry.addressOrHost, entry.port)
+                                        }
+                                        subRoute = SubRoute.NONE
+                                    }
+                                    "DEMO" -> {
+                                        app.sessionManager.connectWith { DemoRadioTransport() }
+                                        subRoute = SubRoute.NONE
+                                    }
+                                }
+                            }
+                        },
                         onConnectDemo = {
                             scope.launch {
                                 app.sessionManager.connectWith { DemoRadioTransport() }

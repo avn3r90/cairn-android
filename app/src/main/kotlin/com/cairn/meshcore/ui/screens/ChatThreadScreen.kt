@@ -1,0 +1,699 @@
+package com.cairn.meshcore.ui.screens
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.cairn.meshcore.data.chat.ChatHelpers
+import com.cairn.meshcore.data.local.MessageEntity
+import com.cairn.meshcore.protocol.MeshCoreProtocolHelper
+import com.cairn.meshcore.ui.components.CairnCard
+import com.cairn.meshcore.ui.theme.CairnRadii
+import com.cairn.meshcore.ui.theme.LocalCairnColors
+import com.cairn.meshcore.ui.theme.LocalCairnTypography
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+fun ChatThreadScreen(
+    conversation: ConversationSummary,
+    messages: List<MessageEntity>,
+    selfName: String?,
+    quickReplies: List<String>,
+    recentEmojis: List<String>,
+    isPolish: Boolean,
+    onMarkRead: () -> Unit,
+    onSendText: (text: String, replyToText: String?) -> Unit,
+    onResend: (MessageEntity) -> Unit,
+    onReact: (MessageEntity, String) -> Unit,
+    onDeleteMessage: (MessageEntity) -> Unit,
+    onResetPath: () -> Unit,
+    onDiscoverPath: () -> Unit,
+    onLoginRoom: (String) -> Unit,
+    onSetChannelScope: (String?) -> Unit
+) {
+    val c = LocalCairnColors.current
+    val t = LocalCairnTypography.current
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+
+    var draft by remember(conversation.key) { mutableStateOf("") }
+    var replyTarget by remember(conversation.key) { mutableStateOf<MessageEntity?>(null) }
+    var showQuickReplies by remember { mutableStateOf(false) }
+    var showEmojiPicker by remember { mutableStateOf(false) }
+    var selectedMessage by remember { mutableStateOf<MessageEntity?>(null) }
+    var readerMessage by remember { mutableStateOf<MessageEntity?>(null) }
+    var showChatMenu by remember { mutableStateOf(false) }
+    var showRoomLoginDialog by remember { mutableStateOf(false) }
+    var showScopeSheet by remember { mutableStateOf(false) }
+
+    val maxBytes = remember(conversation.isChannel, selfName) {
+        if (conversation.isChannel) {
+            MeshCoreProtocolHelper.maxChannelMessageBytes(selfName)
+        } else {
+            MeshCoreProtocolHelper.maxContactMessageBytes(attempt = 0)
+        }
+    }
+    val draftBytes = draft.toByteArray(Charsets.UTF_8).size
+    val remainingBytes = maxBytes - draftBytes
+
+    val firstUnreadIdx = remember(messages) {
+        messages.indexOfFirst { !it.isRead && !it.isOutgoing }
+    }
+
+    LaunchedEffect(conversation.key, messages.size) {
+        onMarkRead()
+        if (messages.isNotEmpty()) {
+            val target = if (firstUnreadIdx >= 0) firstUnreadIdx else messages.lastIndex
+            listState.scrollToItem(target)
+        }
+    }
+
+    val showScrollDown by remember {
+        derivedStateOf {
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            messages.isNotEmpty() && lastVisible < messages.lastIndex - 1
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(c.background)
+            .imePadding()
+    ) {
+        // Sub-header bar with route & menu
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(c.surface)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val routeText = when {
+                conversation.isChannel -> {
+                    val sc = conversation.channel?.scopeRegion
+                    if (!sc.isNullOrBlank()) "Scope: #$sc" else (if (isPolish) "Kanał · ${messages.size} wiad." else "Channel · ${messages.size} msgs")
+                }
+                conversation.contact?.outPathLen == 0xFF -> if (isPolish) "Ścieżka: Flood" else "Path: Flood"
+                conversation.contact != null -> {
+                    val hops = conversation.contact.outPathLen and 63
+                    if (hops == 0) if (isPolish) "Bezpośrednio (0 skoków)" else "Direct (0 hops)"
+                    else "$hops ${if (isPolish) "skoków" else "hops"}"
+                }
+                else -> ""
+            }
+            Text(text = routeText, style = t.monoData, color = c.textSecondary)
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(CairnRadii.xs))
+                    .clickable { showChatMenu = true }
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(text = "⋯", style = t.titlePage, color = c.accent)
+            }
+        }
+
+        // Messages list
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                itemsIndexed(messages, key = { _, m -> m.id }) { idx, msg ->
+                    val prevDay = if (idx > 0) dayLabel(messages[idx - 1].timestampSeconds, isPolish) else null
+                    val curDay = dayLabel(msg.timestampSeconds, isPolish)
+                    if (curDay != prevDay) {
+                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Text(text = curDay, style = t.monoData, color = c.textDim)
+                        }
+                    }
+
+                    if (idx == firstUnreadIdx && firstUnreadIdx >= 0) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(modifier = Modifier.weight(1f).height(1.dp).background(c.accent))
+                            Text(
+                                text = if (isPolish) "  Nowe wiadomości  " else "  New messages  ",
+                                style = t.monoData,
+                                color = c.accent
+                            )
+                            Box(modifier = Modifier.weight(1f).height(1.dp).background(c.accent))
+                        }
+                    }
+
+                    val bubbleBg = when {
+                        msg.isOutgoing && msg.deliveryStatus == 3 -> Color(0xFF2D0D0B)
+                        msg.isOutgoing -> c.accentSoft
+                        else -> c.surfaceAlt
+                    }
+                    val bubbleBorder = when {
+                        msg.isOutgoing && msg.deliveryStatus == 3 -> c.danger
+                        msg.isOutgoing -> c.accent.copy(alpha = 0.55f)
+                        else -> c.border
+                    }
+                    val reactions = ChatHelpers.parseReactions(msg.reactionsJson)
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = if (msg.isOutgoing) Alignment.End else Alignment.Start
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .widthIn(max = 310.dp)
+                                .clip(RoundedCornerShape(CairnRadii.md))
+                                .background(bubbleBg)
+                                .border(1.dp, bubbleBorder, RoundedCornerShape(CairnRadii.md))
+                                .combinedClickable(
+                                    onClick = { readerMessage = msg },
+                                    onLongClick = { selectedMessage = msg }
+                                )
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            if (!msg.isOutgoing && msg.isChannel && !msg.senderName.isNullOrBlank()) {
+                                Text(
+                                    text = msg.senderName,
+                                    style = t.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                    color = c.tabChats
+                                )
+                                Spacer(Modifier.height(2.dp))
+                            }
+                            if (!msg.replyToText.isNullOrBlank()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(CairnRadii.xs))
+                                        .background(Color.Black.copy(alpha = 0.25f))
+                                        .padding(6.dp)
+                                ) {
+                                    Box(modifier = Modifier.width(3.dp).height(18.dp).background(c.accent))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = msg.replyToText,
+                                        style = t.bodySmall,
+                                        color = c.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(Modifier.height(4.dp))
+                            }
+
+                            Text(text = msg.text, style = t.body, color = c.textPrimary)
+
+                            Spacer(Modifier.height(4.dp))
+                            val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault())
+                                .format(Date(msg.timestampSeconds * 1000L))
+                            val statusText = buildString {
+                                if (msg.heardCount > 0) append("heard ${msg.heardCount} · ")
+                                append(timeStr)
+                                if (msg.isOutgoing && !msg.isChannel) {
+                                    when (msg.deliveryStatus) {
+                                        0 -> append(if (msg.retryLabel != null) " · ${msg.retryLabel}" else " · …")
+                                        1 -> append(" ✓")
+                                        2 -> append(" ✓✓")
+                                        3 -> append(if (isPolish) " · nie dostarczono !" else " · not delivered !")
+                                    }
+                                }
+                            }
+                            Text(
+                                text = statusText,
+                                style = t.monoData.copy(fontSize = 10.sp),
+                                color = if (msg.deliveryStatus == 3) c.danger else c.textSecondary
+                            )
+                        }
+
+                        if (reactions.isNotEmpty()) {
+                            FlowRow(
+                                modifier = Modifier.padding(top = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                reactions.forEach { (emoji, cnt) ->
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(CairnRadii.pill))
+                                            .background(c.surface)
+                                            .border(1.dp, c.border, RoundedCornerShape(CairnRadii.pill))
+                                            .clickable { onReact(msg, emoji) }
+                                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = if (cnt > 1) "$emoji $cnt" else emoji,
+                                            style = t.bodySmall,
+                                            color = c.textPrimary
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (showScrollDown) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(14.dp)
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(c.surface)
+                        .border(1.5.dp, c.accent, CircleShape)
+                        .clickable {
+                            scope.launch {
+                                if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(text = "↓", color = c.accent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        // Reply bar
+        replyTarget?.let { target ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(c.surfaceAlt)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "↩ ${target.text.take(40)}",
+                    style = t.bodySmall,
+                    color = c.accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "✕",
+                    style = t.titleCard,
+                    color = c.textSecondary,
+                    modifier = Modifier.clickable { replyTarget = null }.padding(6.dp)
+                )
+            }
+        }
+
+        // Optional Emoji or Quick Reply drawer above composer
+        if (showEmojiPicker) {
+            val allEmojis = (recentEmojis + ChatHelpers.cairnEmojiPalette).distinct()
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(c.surface)
+                    .padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                allEmojis.forEach { emoji ->
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(CairnRadii.sm))
+                            .background(c.surfaceAlt)
+                            .clickable { draft += emoji },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(text = emoji, fontSize = 20.sp)
+                    }
+                }
+            }
+        }
+
+        if (showQuickReplies) {
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(c.surface)
+                    .padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                quickReplies.forEach { preset ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(CairnRadii.sm))
+                            .background(c.surfaceAlt)
+                            .border(1.dp, c.border, RoundedCornerShape(CairnRadii.sm))
+                            .clickable {
+                                draft = if (draft.isBlank()) preset else "$draft $preset"
+                                showQuickReplies = false
+                            }
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Text(text = preset, style = t.bodySmall, color = c.textPrimary)
+                    }
+                }
+            }
+        }
+
+        // Composer bar
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(c.navBarBg)
+                .border(1.dp, c.border)
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+        ) {
+            if (remainingBytes <= 20) {
+                Text(
+                    text = if (isPolish) "Pozostało $remainingBytes B" else "$remainingBytes B left",
+                    style = t.monoData,
+                    color = if (remainingBytes < 0) c.danger else c.warn,
+                    modifier = Modifier.align(Alignment.End).padding(bottom = 4.dp)
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(CairnRadii.sm))
+                        .background(if (showQuickReplies) c.accentSoft else c.surface)
+                        .border(1.dp, c.border, RoundedCornerShape(CairnRadii.sm))
+                        .clickable {
+                            showQuickReplies = !showQuickReplies
+                            showEmojiPicker = false
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Aa", style = t.titleCard, color = c.textPrimary)
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(CairnRadii.sm))
+                        .background(if (showEmojiPicker) c.accentSoft else c.surface)
+                        .border(1.dp, c.border, RoundedCornerShape(CairnRadii.sm))
+                        .clickable {
+                            showEmojiPicker = !showEmojiPicker
+                            showQuickReplies = false
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("☺", fontSize = 20.sp, color = c.textPrimary)
+                }
+
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    maxLines = 3,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = c.accent,
+                        unfocusedBorderColor = c.border,
+                        focusedTextColor = c.textPrimary,
+                        unfocusedTextColor = c.textPrimary
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+
+                Button(
+                    onClick = {
+                        if (draft.isNotBlank() && remainingBytes >= 0) {
+                            onSendText(draft.trim(), replyTarget?.text)
+                            draft = ""
+                            replyTarget = null
+                            showEmojiPicker = false
+                            showQuickReplies = false
+                        }
+                    },
+                    enabled = draft.isNotBlank() && remainingBytes >= 0,
+                    colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                    shape = RoundedCornerShape(CairnRadii.sm),
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Text(if (isPolish) "Wyślij" else "Send", style = t.titleCard)
+                }
+            }
+        }
+    }
+
+    // Message Actions Sheet
+    selectedMessage?.let { msg ->
+        ModalBottomSheet(
+            onDismissRequest = { selectedMessage = null },
+            containerColor = c.surface,
+            contentColor = c.textPrimary
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("👍", "❤️", "😂", "📡", "✅", "🔥").forEach { emoji ->
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(CairnRadii.sm))
+                                .background(c.surfaceAlt)
+                                .clickable {
+                                    onReact(msg, emoji)
+                                    selectedMessage = null
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(emoji, fontSize = 20.sp)
+                        }
+                    }
+                }
+                CairnCard(modifier = Modifier.fillMaxWidth(), onClick = {
+                    replyTarget = msg
+                    selectedMessage = null
+                }) {
+                    Text(if (isPolish) "Odpowiedz (Reply)" else "Reply", style = t.titleCard, color = c.textPrimary)
+                }
+                if (msg.isOutgoing && msg.deliveryStatus != 2) {
+                    CairnCard(modifier = Modifier.fillMaxWidth(), onClick = {
+                        onResend(msg)
+                        selectedMessage = null
+                    }) {
+                        Text(if (isPolish) "Wyślij ponownie (Resend)" else "Resend", style = t.titleCard, color = c.warn)
+                    }
+                }
+                CairnCard(modifier = Modifier.fillMaxWidth(), onClick = {
+                    clipboard.setText(AnnotatedString(msg.text))
+                    selectedMessage = null
+                }) {
+                    Text(if (isPolish) "Kopiuj tekst" else "Copy text", style = t.titleCard, color = c.textPrimary)
+                }
+                CairnCard(modifier = Modifier.fillMaxWidth(), accentOverride = c.danger, onClick = {
+                    onDeleteMessage(msg)
+                    selectedMessage = null
+                }) {
+                    Text(if (isPolish) "Usuń z telefonu" else "Delete", style = t.titleCard, color = c.danger)
+                }
+            }
+        }
+    }
+
+    // Reader / Details Sheet
+    readerMessage?.let { msg ->
+        ModalBottomSheet(
+            onDismissRequest = { readerMessage = null },
+            containerColor = c.surface,
+            contentColor = c.textPrimary
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(text = if (isPolish) "Szczegóły wiadomości" else "Message details", style = t.titlePage, color = c.accent)
+                Text(text = msg.text, style = t.body, color = c.textPrimary)
+                val meta = buildString {
+                    msg.hopCount?.let { append("Skoki: $it  ") }
+                    msg.snrDb?.let { append("SNR: ${"%.2f".format(it)} dB  ") }
+                    if (msg.heardCount > 0) append("Heard: ${msg.heardCount}")
+                }
+                if (meta.isNotBlank()) {
+                    Text(text = meta, style = t.monoData, color = c.textSecondary)
+                }
+            }
+        }
+    }
+
+    // Chat ⋯ Menu Sheet
+    if (showChatMenu) {
+        ModalBottomSheet(
+            onDismissRequest = { showChatMenu = false },
+            containerColor = c.surface,
+            contentColor = c.textPrimary
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(text = conversation.title, style = t.titlePage, color = c.accent)
+                if (!conversation.isChannel && conversation.contact != null) {
+                    CairnCard(modifier = Modifier.fillMaxWidth(), onClick = {
+                        showChatMenu = false
+                        onResetPath()
+                    }) {
+                        Text(if (isPolish) "Reset ścieżki (Flood)" else "Reset path", style = t.titleCard, color = c.textPrimary)
+                    }
+                    CairnCard(modifier = Modifier.fillMaxWidth(), onClick = {
+                        showChatMenu = false
+                        onDiscoverPath()
+                    }) {
+                        Text(if (isPolish) "Wykryj ścieżkę (Find path)" else "Find path", style = t.titleCard, color = c.accent)
+                    }
+                    if (conversation.isRoom) {
+                        CairnCard(modifier = Modifier.fillMaxWidth(), onClick = {
+                            showChatMenu = false
+                            showRoomLoginDialog = true
+                        }) {
+                            Text(if (isPolish) "Zaloguj do pokoju" else "Log in to room", style = t.titleCard, color = c.tabNodes)
+                        }
+                    }
+                }
+                if (conversation.isChannel) {
+                    CairnCard(modifier = Modifier.fillMaxWidth(), onClick = {
+                        showChatMenu = false
+                        showScopeSheet = true
+                    }) {
+                        Text(if (isPolish) "Ustaw region (Scope)" else "Set channel Scope", style = t.titleCard, color = c.textPrimary)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showRoomLoginDialog) {
+        var pass by remember { mutableStateOf("") }
+        ModalBottomSheet(
+            onDismissRequest = { showRoomLoginDialog = false },
+            containerColor = c.surface,
+            contentColor = c.textPrimary
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(text = if (isPolish) "Logowanie do ${conversation.title}" else "Room login", style = t.titlePage, color = c.tabNodes)
+                OutlinedTextField(
+                    value = pass,
+                    onValueChange = { pass = it },
+                    label = { Text(if (isPolish) "Hasło (puste = gość)" else "Password (blank = guest)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = {
+                        showRoomLoginDialog = false
+                        onLoginRoom(pass)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Text(if (isPolish) "Zaloguj" else "Log in", style = t.titleCard)
+                }
+            }
+        }
+    }
+
+    if (showScopeSheet) {
+        var region by remember { mutableStateOf(conversation.channel?.scopeRegion ?: "") }
+        ModalBottomSheet(
+            onDismissRequest = { showScopeSheet = false },
+            containerColor = c.surface,
+            contentColor = c.textPrimary
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(text = if (isPolish) "Region kanału (Scope)" else "Channel Scope", style = t.titlePage, color = c.accent)
+                OutlinedTextField(
+                    value = region,
+                    onValueChange = { region = it },
+                    label = { Text(if (isPolish) "np. pl-south (puste = brak)" else "e.g. us-west (blank = none)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = {
+                        showScopeSheet = false
+                        onSetChannelScope(region.trim().ifEmpty { null })
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Text(if (isPolish) "Zapisz" else "Save", style = t.titleCard)
+                }
+            }
+        }
+    }
+}
+
+private fun dayLabel(epochSeconds: Long, isPolish: Boolean): String {
+    val msgDay = SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date(epochSeconds * 1000L))
+    val today = SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date())
+    return if (msgDay == today) {
+        if (isPolish) "Dzisiaj" else "Today"
+    } else {
+        SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date(epochSeconds * 1000L))
+    }
+}

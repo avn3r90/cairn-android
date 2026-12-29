@@ -47,11 +47,14 @@ fun SettingsScreen(
     onOpenThemes: () -> Unit,
     onToggleLanguage: (String) -> Unit,
     onToggleAutoReconnect: (Boolean) -> Unit,
-    onToggleBackgroundService: (Boolean) -> Unit
+    onToggleBackgroundService: (Boolean) -> Unit,
+    onToggleAutoRetry: (Boolean) -> Unit,
+    onOpenQuickReplies: () -> Unit
 ) {
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
     val s = LocalCairnStrings.current
+    val isPolish = prefs.languageTag.startsWith("pl")
     val cols = if (isWideScreen) 3 else 2
 
     LazyVerticalGrid(
@@ -155,6 +158,53 @@ fun SettingsScreen(
                         onCheckedChange = onToggleBackgroundService,
                         colors = SwitchDefaults.colors(checkedThumbColor = c.onAccent, checkedTrackColor = c.accent)
                     )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isPolish) "Auto-ponawianie (3× trasa · 2× flood)" else "Auto-retry (3× path · 2× flood)",
+                            style = t.titleCard,
+                            color = c.textPrimary
+                        )
+                    }
+                    Switch(
+                        checked = prefs.autoRetryEnabled,
+                        onCheckedChange = onToggleAutoRetry,
+                        colors = SwitchDefaults.colors(checkedThumbColor = c.onAccent, checkedTrackColor = c.accent)
+                    )
+                }
+            }
+        }
+
+        item(span = { GridItemSpan(cols) }) {
+            CairnCard(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onOpenQuickReplies
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isPolish) "Szybkie odpowiedzi" else "Quick replies",
+                            style = t.titleCard,
+                            color = c.textPrimary
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = if (isPolish) "10 szablonów · maks. 32 B UTF-8" else "10 templates · max 32 B UTF-8",
+                            style = t.bodySmall,
+                            color = c.textSecondary
+                        )
+                    }
+                    Text(text = "Aa ›", style = t.monoData, color = c.accent)
                 }
             }
         }

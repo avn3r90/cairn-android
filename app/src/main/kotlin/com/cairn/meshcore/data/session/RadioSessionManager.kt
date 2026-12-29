@@ -1,6 +1,12 @@
 package com.cairn.meshcore.data.session
 
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import androidx.core.app.NotificationCompat
+import com.cairn.meshcore.MainActivity
+import com.cairn.meshcore.data.chat.ChatHelpers
 import com.cairn.meshcore.data.local.AppDatabase
 import com.cairn.meshcore.data.local.BatterySampleEntity
 import com.cairn.meshcore.data.local.ChannelEntity
@@ -21,7 +27,9 @@ import com.cairn.meshcore.protocol.RawPacket
 import com.cairn.meshcore.protocol.SelfInfo
 import com.cairn.meshcore.protocol.TransportState
 import com.cairn.meshcore.protocol.TransportType
+import com.cairn.meshcore.protocol.hexToBytes
 import com.cairn.meshcore.protocol.toHex
+import com.cairn.meshcore.service.MeshForegroundService
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +50,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.min
 
 enum class RfPulseType { TX, RX }
@@ -72,8 +81,8 @@ data class RadioSessionState(
 
 /**
  * Coordinates a single active [RadioTransport], serializes command-response exchanges,
- * runs the MeshCore Companion handshake, persists synced contacts/channels/messages/packets
- * into Room, and handles exponential-backoff autoreconnect.
+ * runs the MeshCore Companion handshake, manages DM delivery/ACK/auto-retry, channels,
+ * rooms, and persists synced data into Room.
  */
 class RadioSessionManager(
     context: Context,
@@ -99,6 +108,10 @@ class RadioSessionManager(
     private var pollJob: Job? = null
     private var reconnectJob: Job? = null
 
+    private val retryJobs = ConcurrentHashMap<String, Job>()
+    private var lastOutgoingMessageId: String? = null
+    private var lastOutgoingTimeMs: Long = 0L
+
     private var pendingContacts = mutableListOf<RadioContact>()
     private var pendingReplySignal: CompletableDeferred<MeshCoreFrame>? = null
     private var pendingReplyPredicate: ((MeshCoreFrame) -> Boolean)? = null
@@ -116,6 +129,8 @@ class RadioSessionManager(
         pollJob?.cancel()
         frameCollectJob?.cancel()
         stateCollectJob?.cancel()
+        retryJobs.values.forEach { it.cancel() }
+        retryJobs.clear()
         runCatching { activeTransport?.disconnect() }
         activeTransport = null
         _state.update {
@@ -203,34 +218,27 @@ class RadioSessionManager(
     private suspend fun runInitialHandshake() {
         _state.update { it.copy(isSyncing = true) }
         try {
-            // 1. CMD_APP_START -> SELF_INFO
             sendCommandExpecting(MeshCoreCommandBuilder.appStart("CairnAndroid", 1)) {
                 it is MeshCoreFrame.SelfInfoFrame
             }
-            // 2. CMD_DEVICE_QUERY -> DEVICE_INFO
             sendCommandExpecting(MeshCoreCommandBuilder.deviceQuery()) {
                 it is MeshCoreFrame.DeviceInfoFrame
             }
-            // 3. CMD_SET_DEVICE_TIME -> OK/ERR
             sendCommandExpecting(MeshCoreCommandBuilder.setDeviceTime(System.currentTimeMillis() / 1000L)) {
                 it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
             }
-            // 4. CMD_GET_CONTACTS -> CONTACTS_START .. END_OF_CONTACTS
             pendingContacts.clear()
             sendCommandExpecting(MeshCoreCommandBuilder.getContacts(), timeoutMs = 8_000L) {
                 it is MeshCoreFrame.EndOfContacts || it is MeshCoreFrame.Error
             }
-            // 5. CMD_GET_CHANNEL 0..maxChannels (cap at 8 on initial sync for speed, or deviceInfo.maxChannels)
-            val maxCh = (_state.value.deviceInfo?.maxChannels ?: 8).coerceAtMost(16)
+            val maxCh = (_state.value.deviceInfo?.maxChannels ?: 8).coerceAtMost(40)
             for (idx in 0 until maxCh) {
                 val reply = sendCommandExpecting(MeshCoreCommandBuilder.getChannel(idx), timeoutMs = 2_000L) {
                     it is MeshCoreFrame.ChannelInfoFrame || it is MeshCoreFrame.Error
                 }
                 if (reply is MeshCoreFrame.Error) break
             }
-            // 6. Sync queued messages
             drainOfflineMessages()
-            // 7. Battery & stats
             refreshTelemetrySnapshot()
         } finally {
             _state.update { it.copy(isSyncing = false) }
@@ -273,6 +281,271 @@ class RadioSessionManager(
         }
         sendCommandExpecting(MeshCoreCommandBuilder.getStats(MeshCoreConstants.STATS_TYPE_RADIO), timeoutMs = 3_000L) {
             it is MeshCoreFrame.StatsFrame || it is MeshCoreFrame.Error
+        }
+    }
+
+    // ---- Stage 2: Messaging, Channels, Rooms, Path & Scope ----
+
+    suspend fun sendDirectMessage(
+        contact: ContactEntity,
+        rawBody: String,
+        replyToText: String? = null
+    ) {
+        val wireText = ChatHelpers.formatReplyPayload(replyToText, rawBody)
+        val ts = System.currentTimeMillis() / 1000L
+        val msgId = UUID.randomUUID().toString()
+        val msg = MessageEntity(
+            id = msgId,
+            conversationKey = contact.prefixHex,
+            isChannel = false,
+            senderName = _state.value.selfInfo?.nodeName,
+            text = rawBody,
+            replyToText = replyToText,
+            timestampSeconds = ts,
+            isOutgoing = true,
+            deliveryStatus = 0, // sending
+            expectedAckHash = null,
+            isRead = true
+        )
+        db.messageDao().upsert(msg)
+        dispatchDirectAttempt(msg, contact, wireText, attempt = 0)
+    }
+
+    suspend fun resendMessage(message: MessageEntity) {
+        if (message.isChannel) {
+            val chIdx = message.conversationKey.removePrefix("ch:").toIntOrNull() ?: return
+            sendChannelMessage(chIdx, message.text, message.replyToText)
+            return
+        }
+        val contact = db.contactDao().findByKeyOrPrefix(message.conversationKey) ?: return
+        retryJobs[message.id]?.cancel()
+        val updated = message.copy(deliveryStatus = 0, retryLabel = null)
+        db.messageDao().upsert(updated)
+        val wireText = ChatHelpers.formatReplyPayload(message.replyToText, message.text)
+        dispatchDirectAttempt(updated, contact, wireText, attempt = 0)
+    }
+
+    private suspend fun dispatchDirectAttempt(
+        msg: MessageEntity,
+        contact: ContactEntity,
+        wireText: String,
+        attempt: Int
+    ) {
+        lastOutgoingMessageId = msg.id
+        lastOutgoingTimeMs = System.currentTimeMillis()
+
+        val cmd = MeshCoreCommandBuilder.sendTextMsg(
+            recipientPubKey = contact.publicKeyHex.hexToBytes(),
+            text = wireText,
+            attempt = attempt,
+            timestampSeconds = msg.timestampSeconds
+        )
+        val reply = sendCommandExpecting(cmd, timeoutMs = 5_000L) {
+            it is MeshCoreFrame.Sent || it is MeshCoreFrame.Error
+        }
+        if (reply is MeshCoreFrame.Sent) {
+            val sent = msg.copy(
+                deliveryStatus = 1,
+                expectedAckHash = reply.info.expectedAckHash
+            )
+            db.messageDao().upsert(sent)
+            scheduleDeliveryWatchdog(sent, contact, wireText, attempt, reply.info.estTimeoutMs)
+        } else {
+            db.messageDao().upsert(msg.copy(deliveryStatus = 3, retryLabel = null))
+            showNotice("Nie udało się wysłać wiadomości", isError = true)
+        }
+    }
+
+    private fun scheduleDeliveryWatchdog(
+        msg: MessageEntity,
+        contact: ContactEntity,
+        wireText: String,
+        attempt: Int,
+        estTimeoutMs: Long
+    ) {
+        retryJobs[msg.id]?.cancel()
+        retryJobs[msg.id] = scope.launch {
+            val waitMs = estTimeoutMs.coerceIn(6_000L, 45_000L)
+            delay(waitMs)
+            val current = db.messageDao().getById(msg.id) ?: return@launch
+            if (current.deliveryStatus == 2) return@launch // ACK already received
+
+            val prefs = settings.preferences.first()
+            if (!prefs.autoRetryEnabled) {
+                db.messageDao().upsert(current.copy(deliveryStatus = 3, retryLabel = null))
+                return@launch
+            }
+
+            // CAIRN Auto-retry: up to 3 path attempts (0..2), then reset path + up to 2 flood attempts (3..4)
+            val nextAttempt = attempt + 1
+            if (nextAttempt <= 4) {
+                val backoff = when (nextAttempt) {
+                    1 -> 10_000L
+                    2 -> 20_000L
+                    3 -> 30_000L
+                    else -> 60_000L
+                }
+                val label = if (nextAttempt < 3) "retry ${nextAttempt + 1}/3" else "flood ${nextAttempt - 2}/2"
+                db.messageDao().upsert(current.copy(deliveryStatus = 0, retryLabel = label))
+                delay(backoff)
+                val checkAgain = db.messageDao().getById(msg.id) ?: return@launch
+                if (checkAgain.deliveryStatus == 2) return@launch
+
+                if (nextAttempt == 3) {
+                    // Reset path before flood attempts
+                    sendCommandExpecting(MeshCoreCommandBuilder.resetPath(contact.publicKeyHex.hexToBytes())) {
+                        it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+                    }
+                }
+                dispatchDirectAttempt(checkAgain, contact, wireText, nextAttempt)
+            } else {
+                db.messageDao().upsert(current.copy(deliveryStatus = 3, retryLabel = null))
+            }
+        }
+    }
+
+    suspend fun sendChannelMessage(
+        channelIndex: Int,
+        rawBody: String,
+        replyToText: String? = null
+    ) {
+        val wireText = ChatHelpers.formatReplyPayload(replyToText, rawBody)
+        val ts = System.currentTimeMillis() / 1000L
+        val msgId = UUID.randomUUID().toString()
+        val selfName = _state.value.selfInfo?.nodeName ?: "Ja"
+
+        val msg = MessageEntity(
+            id = msgId,
+            conversationKey = "ch:$channelIndex",
+            isChannel = true,
+            senderName = selfName,
+            text = rawBody,
+            replyToText = replyToText,
+            timestampSeconds = ts,
+            isOutgoing = true,
+            deliveryStatus = 0,
+            expectedAckHash = null,
+            isRead = true
+        )
+        db.messageDao().upsert(msg)
+        lastOutgoingMessageId = msgId
+        lastOutgoingTimeMs = System.currentTimeMillis()
+
+        // Apply per-channel scope if configured
+        val channel = db.channelDao().observeAll().first().firstOrNull { it.index == channelIndex }
+        val scopeRegion = channel?.scopeRegion
+        if (!scopeRegion.isNullOrBlank()) {
+            sendCommandExpecting(MeshCoreCommandBuilder.setFloodScope(scopeRegion)) {
+                it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+            }
+        }
+
+        val res = sendCommandExpecting(
+            MeshCoreCommandBuilder.sendChannelTextMsg(channelIndex, wireText, ts)
+        ) {
+            it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+        }
+        db.messageDao().upsert(msg.copy(deliveryStatus = if (res is MeshCoreFrame.Ok) 1 else 3))
+
+        if (!scopeRegion.isNullOrBlank()) {
+            sendCommandExpecting(MeshCoreCommandBuilder.setFloodScope("")) {
+                it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+            }
+        }
+    }
+
+    suspend fun sendReaction(
+        conversationKey: String,
+        isChannel: Boolean,
+        targetMessage: MessageEntity,
+        emoji: String
+    ) {
+        // Optimistically attach reaction chip locally
+        val newReactions = ChatHelpers.addReaction(targetMessage.reactionsJson, emoji)
+        db.messageDao().upsert(targetMessage.copy(reactionsJson = newReactions))
+
+        val wireText = ChatHelpers.formatReactionWireText(emoji, targetMessage.text)
+        if (isChannel) {
+            val chIdx = conversationKey.removePrefix("ch:").toIntOrNull() ?: return
+            sendCommandExpecting(MeshCoreCommandBuilder.sendChannelTextMsg(chIdx, wireText)) {
+                it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+            }
+        } else {
+            val contact = db.contactDao().findByKeyOrPrefix(conversationKey) ?: return
+            sendCommandExpecting(MeshCoreCommandBuilder.sendTextMsg(contact.publicKeyHex.hexToBytes(), wireText)) {
+                it is MeshCoreFrame.Sent || it is MeshCoreFrame.Error
+            }
+        }
+    }
+
+    suspend fun joinChannel(name: String, secret16: ByteArray): Boolean {
+        val existing = db.channelDao().observeAll().first()
+        val maxCh = _state.value.deviceInfo?.maxChannels ?: 40
+        val usedIndices = existing.map { it.index }.toSet()
+        val freeIdx = (0 until maxCh).firstOrNull { it !in usedIndices } ?: return false
+
+        val res = sendCommandExpecting(MeshCoreCommandBuilder.setChannel(freeIdx, name, secret16)) {
+            it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+        }
+        return if (res is MeshCoreFrame.Ok) {
+            db.channelDao().upsert(ChannelEntity(index = freeIdx, name = name, secretHex = secret16.toHex()))
+            showNotice("Dołączono do $name")
+            true
+        } else {
+            showNotice("Nie udało się zapisać kanału", isError = true)
+            false
+        }
+    }
+
+    suspend fun leaveChannel(index: Int) {
+        val res = sendCommandExpecting(MeshCoreCommandBuilder.setChannel(index, "", ByteArray(16))) {
+            it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+        }
+        if (res is MeshCoreFrame.Ok) {
+            db.channelDao().deleteByIndex(index)
+            db.messageDao().deleteConversation("ch:$index")
+            showNotice("Opuszczono kanał")
+        }
+    }
+
+    suspend fun loginRoom(contact: ContactEntity, password: String): Boolean {
+        val res = sendCommandExpecting(
+            MeshCoreCommandBuilder.sendLogin(contact.publicKeyHex.hexToBytes(), password),
+            timeoutMs = 10_000L
+        ) {
+            it is MeshCoreFrame.PushLoginSuccess || it is MeshCoreFrame.PushLoginFail || it is MeshCoreFrame.Error
+        }
+        val ok = res is MeshCoreFrame.PushLoginSuccess
+        showNotice(
+            if (ok) "Zalogowano do ${contact.name}" else "Brak odpowiedzi z pokoju ${contact.name}",
+            isError = !ok
+        )
+        return ok
+    }
+
+    suspend fun resetContactPath(contact: ContactEntity) {
+        val res = sendCommandExpecting(MeshCoreCommandBuilder.resetPath(contact.publicKeyHex.hexToBytes())) {
+            it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+        }
+        if (res is MeshCoreFrame.Ok) {
+            db.contactDao().setPath(contact.publicKeyHex, 0xFF, "")
+            showNotice("Ścieżka zresetowana · kolejna wiadomość pójdzie flood")
+        }
+    }
+
+    suspend fun discoverContactPath(contact: ContactEntity) {
+        val res = sendCommandExpecting(
+            MeshCoreCommandBuilder.sendPathDiscoveryRequest(contact.publicKeyHex.hexToBytes()),
+            timeoutMs = 10_000L
+        ) {
+            it is MeshCoreFrame.PushPathDiscoveryResponse || it is MeshCoreFrame.Error
+        }
+        if (res is MeshCoreFrame.PushPathDiscoveryResponse) {
+            val hops = res.result.outPathLen and 63
+            db.contactDao().setPath(contact.publicKeyHex, res.result.outPathLen, res.result.outPath.toHex())
+            showNotice("Znaleziono ścieżkę · $hops skoków")
+        } else {
+            showNotice("Nie udało się wykryć ścieżki", isError = true)
         }
     }
 
@@ -364,16 +637,34 @@ class RadioSessionManager(
                     )
                 }
             }
+            is MeshCoreFrame.PushSendConfirmed -> {
+                val existing = db.messageDao().findByAckHash(frame.ackHash)
+                if (existing != null) {
+                    retryJobs[existing.id]?.cancel()
+                    db.messageDao().upsert(existing.copy(deliveryStatus = 2, retryLabel = null))
+                }
+            }
             is MeshCoreFrame.ContactMsgRecv -> {
                 val m = frame.message
                 val prefixHex = m.senderPrefix.toHex()
+                val contact = db.contactDao().findByKeyOrPrefix(prefixHex)
+                if (contact?.isBlocked == true) return
+
+                val reaction = ChatHelpers.parseReactionWireText(m.text)
+                if (reaction != null) {
+                    applyIncomingReaction(prefixHex, reaction.first, reaction.second)
+                    return
+                }
+
+                val (replyQuote, body) = ChatHelpers.splitReplyAndBody(m.text)
                 db.messageDao().upsert(
                     MessageEntity(
                         id = UUID.randomUUID().toString(),
                         conversationKey = prefixHex,
                         isChannel = false,
-                        senderName = null,
-                        text = m.text,
+                        senderName = contact?.name ?: prefixHex.take(8),
+                        text = body,
+                        replyToText = replyQuote,
                         timestampSeconds = m.timestampSeconds,
                         isOutgoing = false,
                         deliveryStatus = 2,
@@ -383,16 +674,30 @@ class RadioSessionManager(
                         isRead = false
                     )
                 )
+                val senderLabel = contact?.name ?: prefixHex.take(8)
+                showNotice("Nowa wiadomość od $senderLabel")
+                notifyIncomingMessage(senderLabel, body)
             }
             is MeshCoreFrame.ChannelMsgRecv -> {
                 val m = frame.message
+                val convKey = "ch:${m.channelIndex}"
+                val (sender, rawAfterSender) = ChatHelpers.splitChannelSender(m.text)
+
+                val reaction = ChatHelpers.parseReactionWireText(rawAfterSender)
+                if (reaction != null) {
+                    applyIncomingReaction(convKey, reaction.first, reaction.second)
+                    return
+                }
+
+                val (replyQuote, body) = ChatHelpers.splitReplyAndBody(rawAfterSender)
                 db.messageDao().upsert(
                     MessageEntity(
                         id = UUID.randomUUID().toString(),
-                        conversationKey = "ch:${m.channelIndex}",
+                        conversationKey = convKey,
                         isChannel = true,
-                        senderName = null,
-                        text = m.text,
+                        senderName = sender,
+                        text = body,
+                        replyToText = replyQuote,
                         timestampSeconds = m.timestampSeconds,
                         isOutgoing = false,
                         deliveryStatus = 2,
@@ -402,6 +707,11 @@ class RadioSessionManager(
                         isRead = false
                     )
                 )
+                val ch = db.channelDao().observeAll().first().firstOrNull { it.index == m.channelIndex }
+                if (ch?.isMuted != true) {
+                    val title = ch?.name ?: "#Kanał ${m.channelIndex}"
+                    notifyIncomingMessage(title, "${sender ?: "?"}: $body")
+                }
             }
             is MeshCoreFrame.BattAndStorage -> {
                 val mv = frame.data.batteryMillivolts
@@ -464,6 +774,16 @@ class RadioSessionManager(
                     )
                 )
                 db.packetLogDao().trimToLimit()
+
+                // Correlate heard repeats for recently sent message
+                val lastId = lastOutgoingMessageId
+                if (lastId != null && System.currentTimeMillis() - lastOutgoingTimeMs < 20_000L) {
+                    if (pkt?.payloadType == MeshCoreConstants.PAYLOAD_TYPE_TXT_MSG ||
+                        pkt?.payloadType == MeshCoreConstants.PAYLOAD_TYPE_GRP_TXT
+                    ) {
+                        db.messageDao().incrementHeard(lastId)
+                    }
+                }
             }
             else -> Unit
         }
@@ -472,6 +792,30 @@ class RadioSessionManager(
         if (predicate != null && predicate(frame)) {
             pendingReplySignal?.complete(frame)
         }
+    }
+
+    private suspend fun applyIncomingReaction(conversationKey: String, emoji: String, snippet: String) {
+        val msgs = db.messageDao().observeConversation(conversationKey).first()
+        val target = msgs.lastOrNull { it.text.contains(snippet, ignoreCase = true) } ?: msgs.lastOrNull() ?: return
+        db.messageDao().upsert(target.copy(reactionsJson = ChatHelpers.addReaction(target.reactionsJson, emoji)))
+    }
+
+    private fun notifyIncomingMessage(title: String, body: String) {
+        val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val pi = PendingIntent.getActivity(
+            appContext,
+            title.hashCode(),
+            Intent(appContext, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val notif = NotificationCompat.Builder(appContext, MeshForegroundService.CHANNEL_MESSAGES)
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        nm.notify((System.currentTimeMillis() % 100_000).toInt(), notif)
     }
 
     private fun estimateLiIonPercent(mv: Int): Int {

@@ -16,12 +16,16 @@ data class AppPreferences(
     val themeId: String = "dark",
     val languageTag: String = "pl",
     val autoReconnect: Boolean = true,
+    val autoRetryEnabled: Boolean = false,
     val backgroundServiceEnabled: Boolean = true,
     val lastTransportType: String = "",
     val lastBleAddress: String = "",
     val lastBleName: String = "",
     val lastTcpHost: String = "192.168.4.1",
-    val lastTcpPort: Int = MeshCoreConstants.DEFAULT_TCP_PORT
+    val lastTcpPort: Int = MeshCoreConstants.DEFAULT_TCP_PORT,
+    val quickRepliesRaw: String = "",
+    val recentEmojisRaw: String = "",
+    val defaultFloodScope: String = ""
 )
 
 class SettingsDataStore(private val context: Context) {
@@ -29,12 +33,16 @@ class SettingsDataStore(private val context: Context) {
         val THEME_ID = stringPreferencesKey("theme_id")
         val LANGUAGE_TAG = stringPreferencesKey("language_tag")
         val AUTO_RECONNECT = booleanPreferencesKey("auto_reconnect")
+        val AUTO_RETRY = booleanPreferencesKey("auto_retry")
         val BG_SERVICE = booleanPreferencesKey("bg_service")
         val LAST_TRANSPORT = stringPreferencesKey("last_transport")
         val LAST_BLE_ADDR = stringPreferencesKey("last_ble_addr")
         val LAST_BLE_NAME = stringPreferencesKey("last_ble_name")
         val LAST_TCP_HOST = stringPreferencesKey("last_tcp_host")
         val LAST_TCP_PORT = intPreferencesKey("last_tcp_port")
+        val QUICK_REPLIES = stringPreferencesKey("quick_replies")
+        val RECENT_EMOJIS = stringPreferencesKey("recent_emojis")
+        val DEFAULT_SCOPE = stringPreferencesKey("default_flood_scope")
     }
 
     val preferences: Flow<AppPreferences> = context.dataStore.data.map { p ->
@@ -42,12 +50,16 @@ class SettingsDataStore(private val context: Context) {
             themeId = p[Keys.THEME_ID] ?: "dark",
             languageTag = p[Keys.LANGUAGE_TAG] ?: "pl",
             autoReconnect = p[Keys.AUTO_RECONNECT] ?: true,
+            autoRetryEnabled = p[Keys.AUTO_RETRY] ?: false,
             backgroundServiceEnabled = p[Keys.BG_SERVICE] ?: true,
             lastTransportType = p[Keys.LAST_TRANSPORT] ?: "",
             lastBleAddress = p[Keys.LAST_BLE_ADDR] ?: "",
             lastBleName = p[Keys.LAST_BLE_NAME] ?: "",
             lastTcpHost = p[Keys.LAST_TCP_HOST] ?: "192.168.4.1",
-            lastTcpPort = p[Keys.LAST_TCP_PORT] ?: MeshCoreConstants.DEFAULT_TCP_PORT
+            lastTcpPort = p[Keys.LAST_TCP_PORT] ?: MeshCoreConstants.DEFAULT_TCP_PORT,
+            quickRepliesRaw = p[Keys.QUICK_REPLIES] ?: "",
+            recentEmojisRaw = p[Keys.RECENT_EMOJIS] ?: "",
+            defaultFloodScope = p[Keys.DEFAULT_SCOPE] ?: ""
         )
     }
 
@@ -63,8 +75,24 @@ class SettingsDataStore(private val context: Context) {
         context.dataStore.edit { it[Keys.AUTO_RECONNECT] = enabled }
     }
 
+    suspend fun setAutoRetry(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_RETRY] = enabled }
+    }
+
     suspend fun setBackgroundService(enabled: Boolean) {
         context.dataStore.edit { it[Keys.BG_SERVICE] = enabled }
+    }
+
+    suspend fun setQuickReplies(replies: List<String>) {
+        context.dataStore.edit { it[Keys.QUICK_REPLIES] = replies.joinToString("\n") }
+    }
+
+    suspend fun setRecentEmojis(emojis: List<String>) {
+        context.dataStore.edit { it[Keys.RECENT_EMOJIS] = emojis.take(24).joinToString(",") }
+    }
+
+    suspend fun setDefaultFloodScope(region: String) {
+        context.dataStore.edit { it[Keys.DEFAULT_SCOPE] = region }
     }
 
     suspend fun saveLastBle(address: String, name: String) {

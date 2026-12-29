@@ -1,0 +1,689 @@
+package com.cairn.meshcore.ui.screens
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.cairn.meshcore.data.local.ChannelEntity
+import com.cairn.meshcore.data.local.ContactEntity
+import com.cairn.meshcore.data.local.MessageEntity
+import com.cairn.meshcore.protocol.ContactType
+import com.cairn.meshcore.protocol.MeshCoreConstants
+import com.cairn.meshcore.protocol.MeshCoreProtocolHelper
+import com.cairn.meshcore.protocol.hexToBytes
+import com.cairn.meshcore.protocol.toHex
+import com.cairn.meshcore.ui.components.CairnCard
+import com.cairn.meshcore.ui.theme.CairnRadii
+import com.cairn.meshcore.ui.theme.LocalCairnColors
+import com.cairn.meshcore.ui.theme.LocalCairnTypography
+import java.security.SecureRandom
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+enum class ChatFilter { ALL, UNREAD, PEOPLE, CHANNELS }
+
+data class ConversationSummary(
+    val key: String,
+    val title: String,
+    val isChannel: Boolean,
+    val isPublicChannel: Boolean,
+    val isRoom: Boolean,
+    val isMuted: Boolean,
+    val lastMessage: MessageEntity?,
+    val unreadCount: Int,
+    val contact: ContactEntity?,
+    val channel: ChannelEntity?
+)
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ChatsScreen(
+    contacts: List<ContactEntity>,
+    channels: List<ChannelEntity>,
+    messages: List<MessageEntity>,
+    isPolish: Boolean,
+    onOpenConversation: (ConversationSummary) -> Unit,
+    onJoinChannel: (String, ByteArray) -> Unit,
+    onMarkAllRead: () -> Unit,
+    onToggleMuteChannel: (Int, Boolean) -> Unit,
+    onLeaveChannel: (Int) -> Unit,
+    onDeleteConversation: (String) -> Unit
+) {
+    val c = LocalCairnColors.current
+    val t = LocalCairnTypography.current
+
+    var filter by remember { mutableStateOf(ChatFilter.ALL) }
+    var showNewPicker by remember { mutableStateOf(false) }
+    var showJoinChannel by remember { mutableStateOf(false) }
+    var menuTarget by remember { mutableStateOf<ConversationSummary?>(null) }
+
+    val summaries = remember(contacts, channels, messages) {
+        buildConversationSummaries(contacts, channels, messages)
+    }
+
+    val filtered = remember(summaries, filter) {
+        when (filter) {
+            ChatFilter.ALL -> summaries
+            ChatFilter.UNREAD -> summaries.filter { it.unreadCount > 0 }
+            ChatFilter.PEOPLE -> summaries.filter { !it.isChannel && !it.isRoom }
+            ChatFilter.CHANNELS -> summaries.filter { it.isChannel || it.isRoom }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(c.background)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // + Nowa / + Kanał
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = { showNewPicker = true },
+                colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                shape = RoundedCornerShape(CairnRadii.sm),
+                modifier = Modifier.weight(1f).height(48.dp)
+            ) {
+                Text(if (isPolish) "+ Nowa" else "+ New", style = t.titleCard)
+            }
+            Button(
+                onClick = { showJoinChannel = true },
+                colors = ButtonDefaults.buttonColors(containerColor = c.surface, contentColor = c.accent),
+                shape = RoundedCornerShape(CairnRadii.sm),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .border(c.borderWidth, c.border, RoundedCornerShape(CairnRadii.sm))
+            ) {
+                Text(if (isPolish) "+ Kanał" else "+ Channel", style = t.titleCard)
+            }
+        }
+
+        // Filter chips
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            val items = listOf(
+                ChatFilter.ALL to (if (isPolish) "Wszystkie" else "All"),
+                ChatFilter.UNREAD to (if (isPolish) "Nieprzecz." else "Unread"),
+                ChatFilter.PEOPLE to (if (isPolish) "Osoby" else "People"),
+                ChatFilter.CHANNELS to (if (isPolish) "Kanały" else "Channels")
+            )
+            items.forEach { (f, label) ->
+                val active = filter == f
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(CairnRadii.sm))
+                        .background(if (active) c.tabChats.copy(alpha = 0.2f) else c.surface)
+                        .border(1.dp, if (active) c.tabChats else c.border, RoundedCornerShape(CairnRadii.sm))
+                        .clickable { filter = f }
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = label,
+                        style = t.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                        color = if (active) c.tabChats else c.textSecondary
+                    )
+                }
+            }
+        }
+
+        // Conversation list
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            items(filtered, key = { it.key }) { item ->
+                val nameColor = when {
+                    item.isPublicChannel -> c.warn
+                    item.isChannel -> c.tabChats
+                    item.isRoom -> c.tabNodes
+                    else -> c.textPrimary
+                }
+                val avatarBg = when {
+                    item.isPublicChannel -> c.warn
+                    item.isChannel -> c.accent
+                    item.isRoom -> c.tabNodes
+                    else -> c.tabChats
+                }
+                val avatarText = when {
+                    item.isPublicChannel -> "#P"
+                    item.isChannel -> "#" + item.title.removePrefix("#").take(1).uppercase()
+                    item.isRoom -> "@" + item.title.take(1).uppercase()
+                    else -> item.title.take(2).uppercase()
+                }
+                val last = item.lastMessage
+                val preview = when {
+                    last == null -> if (isPolish) "Brak wiadomości" else "No messages yet"
+                    last.isOutgoing -> "${if (isPolish) "Ty" else "You"}: ${last.text}"
+                    item.isChannel && !last.senderName.isNullOrBlank() -> "${last.senderName}: ${last.text}"
+                    else -> last.text
+                }
+                val timeStr = last?.let {
+                    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(it.timestampSeconds * 1000L))
+                } ?: ""
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(CairnRadii.sm))
+                        .combinedClickable(
+                            onClick = { onOpenConversation(item) },
+                            onLongClick = { menuTarget = item }
+                        )
+                        .padding(horizontal = 6.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(avatarBg),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = avatarText,
+                            style = t.titleCard,
+                            color = if (item.isPublicChannel || item.isChannel) c.onAccent else Color.White
+                        )
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = (if (item.isRoom && !item.title.startsWith("@")) "@${item.title}" else item.title) +
+                                    if (item.isMuted) " 🔇" else "",
+                                style = t.titleCard,
+                                color = nameColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = timeStr,
+                                style = t.monoData,
+                                color = if (item.unreadCount > 0) c.ok else c.textDim
+                            )
+                        }
+                        Spacer(Modifier.height(2.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = preview,
+                                style = t.bodySmall,
+                                color = c.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (item.unreadCount > 0) {
+                                Spacer(Modifier.width(8.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(CairnRadii.pill))
+                                        .background(c.ok)
+                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = item.unreadCount.toString(),
+                                        style = t.monoData.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                        color = c.onAccent
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showNewPicker) {
+        NewMessagePickerSheet(
+            contacts = contacts.filter { it.typeCode != ContactType.REPEATER.code && !it.isBlocked },
+            channels = channels,
+            isPolish = isPolish,
+            onDismiss = { showNewPicker = false },
+            onSelectContact = { contact ->
+                showNewPicker = false
+                val summary = summaries.firstOrNull { it.key == contact.prefixHex }
+                    ?: ConversationSummary(
+                        key = contact.prefixHex,
+                        title = contact.name,
+                        isChannel = false,
+                        isPublicChannel = false,
+                        isRoom = contact.typeCode == ContactType.ROOM.code,
+                        isMuted = false,
+                        lastMessage = null,
+                        unreadCount = 0,
+                        contact = contact,
+                        channel = null
+                    )
+                onOpenConversation(summary)
+            },
+            onSelectChannel = { ch ->
+                showNewPicker = false
+                val key = "ch:${ch.index}"
+                val summary = summaries.firstOrNull { it.key == key }
+                    ?: ConversationSummary(
+                        key = key,
+                        title = if (ch.name.startsWith("#")) ch.name else "#${ch.name}",
+                        isChannel = true,
+                        isPublicChannel = ch.index == 0,
+                        isRoom = false,
+                        isMuted = ch.isMuted,
+                        lastMessage = null,
+                        unreadCount = 0,
+                        contact = null,
+                        channel = ch
+                    )
+                onOpenConversation(summary)
+            }
+        )
+    }
+
+    if (showJoinChannel) {
+        JoinChannelSheet(
+            isPolish = isPolish,
+            onDismiss = { showJoinChannel = false },
+            onJoin = { name, key ->
+                showJoinChannel = false
+                onJoinChannel(name, key)
+            }
+        )
+    }
+
+    menuTarget?.let { target ->
+        ConversationMenuSheet(
+            target = target,
+            isPolish = isPolish,
+            onDismiss = { menuTarget = null },
+            onMarkAllRead = {
+                menuTarget = null
+                onMarkAllRead()
+            },
+            onToggleMute = {
+                target.channel?.let { onToggleMuteChannel(it.index, !it.isMuted) }
+                menuTarget = null
+            },
+            onLeaveChannel = {
+                target.channel?.let { onLeaveChannel(it.index) }
+                menuTarget = null
+            },
+            onDeleteChat = {
+                onDeleteConversation(target.key)
+                menuTarget = null
+            }
+        )
+    }
+}
+
+fun buildConversationSummaries(
+    contacts: List<ContactEntity>,
+    channels: List<ChannelEntity>,
+    messages: List<MessageEntity>
+): List<ConversationSummary> {
+    val result = mutableListOf<ConversationSummary>()
+    val byKey = messages.groupBy { it.conversationKey }
+
+    // 1. All joined channels (visible even before first message, per Cairn 141)
+    for (ch in channels) {
+        val key = "ch:${ch.index}"
+        val msgs = byKey[key].orEmpty()
+        val displayTitle = if (ch.name.startsWith("#")) ch.name else "#${ch.name}"
+        result.add(
+            ConversationSummary(
+                key = key,
+                title = displayTitle,
+                isChannel = true,
+                isPublicChannel = ch.index == 0,
+                isRoom = false,
+                isMuted = ch.isMuted,
+                lastMessage = msgs.maxByOrNull { it.timestampSeconds },
+                unreadCount = msgs.count { !it.isRead && !it.isOutgoing },
+                contact = null,
+                channel = ch
+            )
+        )
+    }
+
+    // 2. Direct conversations & Room servers that have messages
+    val contactByPrefix = contacts.associateBy { it.prefixHex }
+    for ((key, msgs) in byKey) {
+        if (key.startsWith("ch:")) continue
+        val contact = contactByPrefix[key]
+        result.add(
+            ConversationSummary(
+                key = key,
+                title = contact?.name ?: key.take(8),
+                isChannel = false,
+                isPublicChannel = false,
+                isRoom = contact?.typeCode == ContactType.ROOM.code,
+                isMuted = false,
+                lastMessage = msgs.maxByOrNull { it.timestampSeconds },
+                unreadCount = msgs.count { !it.isRead && !it.isOutgoing },
+                contact = contact,
+                channel = null
+            )
+        )
+    }
+
+    return result.sortedByDescending { it.lastMessage?.timestampSeconds ?: 0L }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NewMessagePickerSheet(
+    contacts: List<ContactEntity>,
+    channels: List<ChannelEntity>,
+    isPolish: Boolean,
+    onDismiss: () -> Unit,
+    onSelectContact: (ContactEntity) -> Unit,
+    onSelectChannel: (ChannelEntity) -> Unit
+) {
+    val c = LocalCairnColors.current
+    val t = LocalCairnTypography.current
+    var query by remember { mutableStateOf("") }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = c.surface,
+        contentColor = c.textPrimary
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = if (isPolish) "Nowa wiadomość" else "New message",
+                style = t.titlePage,
+                color = c.tabChats
+            )
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text(if (isPolish) "Szukaj…" else "Search…", style = t.body) },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = c.accent,
+                    unfocusedBorderColor = c.border,
+                    focusedTextColor = c.textPrimary,
+                    unfocusedTextColor = c.textPrimary
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            LazyColumn(
+                modifier = Modifier.height(340.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val filteredCh = channels.filter { it.name.contains(query, ignoreCase = true) }
+                val filteredContacts = contacts.filter { it.name.contains(query, ignoreCase = true) }
+
+                items(filteredCh, key = { "ch_${it.index}" }) { ch ->
+                    CairnCard(modifier = Modifier.fillMaxWidth(), onClick = { onSelectChannel(ch) }) {
+                        Text(
+                            text = if (ch.name.startsWith("#")) ch.name else "#${ch.name}",
+                            style = t.titleCard,
+                            color = if (ch.index == 0) c.warn else c.tabChats
+                        )
+                    }
+                }
+                items(filteredContacts, key = { it.publicKeyHex }) { contact ->
+                    val isRoom = contact.typeCode == ContactType.ROOM.code
+                    CairnCard(modifier = Modifier.fillMaxWidth(), onClick = { onSelectContact(contact) }) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = if (isRoom) "@${contact.name}" else contact.name,
+                                style = t.titleCard,
+                                color = if (isRoom) c.tabNodes else c.textPrimary
+                            )
+                            Text(
+                                text = if (contact.outPathLen == 0xFF) "flood" else "${contact.outPathLen and 63} skoków",
+                                style = t.monoData,
+                                color = c.textSecondary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun JoinChannelSheet(
+    isPolish: Boolean,
+    onDismiss: () -> Unit,
+    onJoin: (String, ByteArray) -> Unit
+) {
+    val c = LocalCairnColors.current
+    val t = LocalCairnTypography.current
+
+    var mode by remember { mutableIntStateOf(0) } // 0=Hashtag, 1=Private
+    var name by remember { mutableStateOf("") }
+    var keyHex by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = c.surface,
+        contentColor = c.textPrimary
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = if (isPolish) "Dołącz do kanału" else "Join channel",
+                style = t.titlePage,
+                color = c.tabChats
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("Hashtag (#)" to 0, (if (isPolish) "Prywatny (klucz)" else "Private (key)") to 1).forEach { (lbl, idx) ->
+                    val active = mode == idx
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(CairnRadii.sm))
+                            .background(if (active) c.accentSoft else c.surfaceAlt)
+                            .border(1.dp, if (active) c.accent else c.border, RoundedCornerShape(CairnRadii.sm))
+                            .clickable { mode = idx; errorMsg = null }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(lbl, style = t.body, color = if (active) c.accent else c.textSecondary)
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it; errorMsg = null },
+                label = { Text(if (mode == 0) "#nazwa-kanału" else (if (isPolish) "Nazwa kanału" else "Channel name")) },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = c.accent,
+                    unfocusedBorderColor = c.border,
+                    focusedTextColor = c.textPrimary,
+                    unfocusedTextColor = c.textPrimary
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (mode == 1) {
+                OutlinedTextField(
+                    value = keyHex,
+                    onValueChange = { keyHex = it.filter { ch -> ch.isDigit() || ch.lowercaseChar() in 'a'..'f' }; errorMsg = null },
+                    label = { Text(if (isPolish) "Klucz 16 B (32 znaki hex)" else "16-byte key (32 hex chars)") },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = c.accent,
+                        unfocusedBorderColor = c.border,
+                        focusedTextColor = c.textPrimary,
+                        unfocusedTextColor = c.textPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = {
+                        val rnd = ByteArray(16)
+                        SecureRandom().nextBytes(rnd)
+                        keyHex = rnd.toHex()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = c.surfaceAlt, contentColor = c.accent),
+                    shape = RoundedCornerShape(CairnRadii.sm),
+                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                ) {
+                    Text(if (isPolish) "Wygeneruj losowy klucz" else "Generate random key", style = t.body)
+                }
+            }
+
+            if (errorMsg != null) {
+                Text(text = errorMsg!!, style = t.bodySmall, color = c.danger)
+            }
+
+            Button(
+                onClick = {
+                    val cleanName = name.trim()
+                    if (cleanName.isEmpty()) {
+                        errorMsg = if (isPolish) "Podaj nazwę kanału" else "Enter channel name"
+                        return@Button
+                    }
+                    if (mode == 0) {
+                        val normalized = if (cleanName.startsWith("#")) cleanName else "#$cleanName"
+                        onJoin(normalized, MeshCoreProtocolHelper.hashtagChannelKey(normalized))
+                    } else {
+                        if (keyHex.length != 32) {
+                            errorMsg = if (isPolish) "Klucz musi mieć dokładnie 32 znaki hex (16 bajtów)" else "Key must be 32 hex chars"
+                            return@Button
+                        }
+                        onJoin(cleanName, keyHex.hexToBytes())
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                shape = RoundedCornerShape(CairnRadii.sm),
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Text(if (isPolish) "Dołącz" else "Join", style = t.titleCard)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ConversationMenuSheet(
+    target: ConversationSummary,
+    isPolish: Boolean,
+    onDismiss: () -> Unit,
+    onMarkAllRead: () -> Unit,
+    onToggleMute: () -> Unit,
+    onLeaveChannel: () -> Unit,
+    onDeleteChat: () -> Unit
+) {
+    val c = LocalCairnColors.current
+    val t = LocalCairnTypography.current
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = c.surface,
+        contentColor = c.textPrimary
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(text = target.title, style = t.titlePage, color = c.accent)
+            CairnCard(modifier = Modifier.fillMaxWidth(), onClick = onMarkAllRead) {
+                Text(if (isPolish) "Oznacz wszystko jako przeczytane" else "Mark all read", style = t.titleCard, color = c.textPrimary)
+            }
+            if (target.isChannel && target.channel != null) {
+                CairnCard(modifier = Modifier.fillMaxWidth(), onClick = onToggleMute) {
+                    Text(
+                        text = if (target.isMuted) {
+                            if (isPolish) "Wyłącz wyciszenie" else "Unmute channel"
+                        } else {
+                            if (isPolish) "Wycisz kanał" else "Mute channel"
+                        },
+                        style = t.titleCard,
+                        color = c.textPrimary
+                    )
+                }
+                if (target.channel.index != 0) {
+                    CairnCard(modifier = Modifier.fillMaxWidth(), accentOverride = c.danger, onClick = onLeaveChannel) {
+                        Text(if (isPolish) "Opuść kanał" else "Leave channel", style = t.titleCard, color = c.danger)
+                    }
+                }
+            }
+            CairnCard(modifier = Modifier.fillMaxWidth(), accentOverride = c.danger, onClick = onDeleteChat) {
+                Text(if (isPolish) "Usuń historię czatu" else "Delete chat history", style = t.titleCard, color = c.danger)
+            }
+        }
+    }
+}

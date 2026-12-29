@@ -40,14 +40,18 @@ data class ChannelEntity(
 @Entity(tableName = "messages")
 data class MessageEntity(
     @PrimaryKey val id: String,
-    val conversationKey: String, // contact pubKeyHex or "ch:<idx>"
+    val conversationKey: String, // contact pubKeyHex (or 12-char prefix) or "ch:<idx>"
     val isChannel: Boolean,
     val senderName: String?,
     val text: String,
+    val replyToText: String? = null,
+    val reactionsJson: String = "", // format: "👍:2|📡:1"
     val timestampSeconds: Long,
     val isOutgoing: Boolean,
-    val deliveryStatus: Int, // 0=pending, 1=sent, 2=delivered, 3=failed
+    val deliveryStatus: Int, // 0=pending/retrying, 1=sent, 2=delivered, 3=failed
+    val retryLabel: String? = null, // e.g. "retry 2/3" or "flood 1/2"
     val expectedAckHash: Long?,
+    val packetHashHex: String? = null,
     val heardCount: Int = 0,
     val snrDb: Double? = null,
     val hopCount: Int? = null,
@@ -81,8 +85,14 @@ interface ContactDao {
     @Query("SELECT * FROM contacts ORDER BY isBlocked ASC, lastAdvertTimestamp DESC")
     fun observeAll(): Flow<List<ContactEntity>>
 
+    @Query("SELECT * FROM contacts WHERE publicKeyHex = :key OR prefixHex = :key LIMIT 1")
+    suspend fun findByKeyOrPrefix(key: String): ContactEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(contacts: List<ContactEntity>)
+
+    @Query("UPDATE contacts SET outPathLen = :outPathLen, outPathHex = :outPathHex WHERE publicKeyHex = :pubKeyHex")
+    suspend fun setPath(pubKeyHex: String, outPathLen: Int, outPathHex: String)
 
     @Query("DELETE FROM contacts")
     suspend fun clearAll()
@@ -95,18 +105,51 @@ interface ChannelDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(channel: ChannelEntity)
+
+    @Query("UPDATE channels SET isMuted = :muted WHERE `index` = :index")
+    suspend fun setMuted(index: Int, muted: Boolean)
+
+    @Query("UPDATE channels SET scopeRegion = :region WHERE `index` = :index")
+    suspend fun setScope(index: Int, region: String?)
+
+    @Query("DELETE FROM channels WHERE `index` = :index")
+    suspend fun deleteByIndex(index: Int)
 }
 
 @Dao
 interface MessageDao {
-    @Query("SELECT * FROM messages ORDER BY timestampSeconds DESC LIMIT 200")
+    @Query("SELECT * FROM messages ORDER BY timestampSeconds DESC LIMIT 300")
     fun observeRecent(): Flow<List<MessageEntity>>
+
+    @Query("SELECT * FROM messages WHERE conversationKey = :conversationKey ORDER BY timestampSeconds ASC")
+    fun observeConversation(conversationKey: String): Flow<List<MessageEntity>>
 
     @Query("SELECT COUNT(*) FROM messages WHERE isRead = 0 AND isOutgoing = 0")
     fun observeUnreadCount(): Flow<Int>
 
+    @Query("SELECT * FROM messages WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): MessageEntity?
+
+    @Query("SELECT * FROM messages WHERE expectedAckHash = :ackHash AND isOutgoing = 1 LIMIT 1")
+    suspend fun findByAckHash(ackHash: Long): MessageEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(message: MessageEntity)
+
+    @Query("UPDATE messages SET isRead = 1 WHERE conversationKey = :conversationKey")
+    suspend fun markConversationRead(conversationKey: String)
+
+    @Query("UPDATE messages SET isRead = 1")
+    suspend fun markAllRead()
+
+    @Query("UPDATE messages SET heardCount = heardCount + 1 WHERE id = :id")
+    suspend fun incrementHeard(id: String)
+
+    @Query("DELETE FROM messages WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM messages WHERE conversationKey = :conversationKey")
+    suspend fun deleteConversation(conversationKey: String)
 }
 
 @Dao
@@ -138,7 +181,7 @@ interface BatteryDao {
         PacketLogEntity::class,
         BatterySampleEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -158,7 +201,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "cairn_meshcore.db"
-                ).build().also { instance = it }
+                ).fallbackToDestructiveMigration().build().also { instance = it }
             }
     }
 }

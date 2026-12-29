@@ -112,10 +112,11 @@ class DemoRadioTransport(
         )
     )
 
-    private val demoChannels = listOf(
+    private val demoChannels = mutableListOf(
         ChannelInfo(0, "Public", MeshCoreConstants.PUBLIC_CHANNEL_PSK),
         ChannelInfo(1, "#tatry-ratunek", MeshCoreProtocolHelper.hashtagChannelKey("#tatry-ratunek"))
     )
+    private var defaultScopeName: String = ""
 
     private val offlineMessages = ArrayDeque<ByteArray>()
 
@@ -230,9 +231,74 @@ class DemoRadioTransport(
             MeshCoreConstants.CMD_SEND_SELF_ADVERT -> {
                 _incomingFrames.emit(byteArrayOf(MeshCoreConstants.RESP_CODE_OK.toByte()))
             }
+            MeshCoreConstants.CMD_SET_CHANNEL -> {
+                if (frame.size >= 50) {
+                    val r = BufferReader(frame)
+                    r.skipBytes(1)
+                    val idx = r.readByte()
+                    val name = r.readCStringGreedy(32)
+                    val secret = r.readBytes(16)
+                    demoChannels.removeAll { it.index == idx }
+                    if (name.isNotBlank() || secret.any { it != 0.toByte() }) {
+                        demoChannels.add(ChannelInfo(idx, name, secret))
+                    }
+                    _incomingFrames.emit(byteArrayOf(MeshCoreConstants.RESP_CODE_OK.toByte()))
+                } else {
+                    _incomingFrames.emit(byteArrayOf(MeshCoreConstants.RESP_CODE_ERR.toByte(), MeshCoreConstants.ERR_CODE_ILLEGAL_ARG.toByte()))
+                }
+            }
             MeshCoreConstants.CMD_SEND_TXT_MSG -> handleSendText(frame)
             MeshCoreConstants.CMD_SEND_CHANNEL_TXT_MSG -> {
                 _incomingFrames.emit(byteArrayOf(MeshCoreConstants.RESP_CODE_OK.toByte()))
+            }
+            MeshCoreConstants.CMD_SEND_LOGIN -> {
+                val prefix = if (frame.size >= 7) frame.copyOfRange(1, 7) else ByteArray(6)
+                val w = BufferWriter()
+                w.writeByte(MeshCoreConstants.PUSH_CODE_LOGIN_SUCCESS)
+                w.writeByte(1) // admin permissions
+                w.writeBytes(prefix)
+                w.writeUInt32LE(System.currentTimeMillis() / 1000L)
+                w.writeByte(0xFF)
+                w.writeByte(2)
+                _incomingFrames.emit(byteArrayOf(MeshCoreConstants.RESP_CODE_SENT.toByte(), 0, 1, 2, 3, 4, 0x88.toByte(), 0x13, 0, 0))
+                scope.launch {
+                    delay(350)
+                    _incomingFrames.emit(w.toBytes())
+                }
+            }
+            MeshCoreConstants.CMD_RESET_PATH -> {
+                _incomingFrames.emit(byteArrayOf(MeshCoreConstants.RESP_CODE_OK.toByte()))
+            }
+            MeshCoreConstants.CMD_SEND_PATH_DISCOVERY_REQ -> {
+                val prefix = if (frame.size >= 8) frame.copyOfRange(2, 8) else ByteArray(6)
+                _incomingFrames.emit(byteArrayOf(MeshCoreConstants.RESP_CODE_SENT.toByte(), 1, 5, 6, 7, 8, 0x88.toByte(), 0x13, 0, 0))
+                scope.launch {
+                    delay(450)
+                    val w = BufferWriter()
+                    w.writeByte(MeshCoreConstants.PUSH_CODE_PATH_DISCOVERY_RESPONSE)
+                    w.writeByte(0)
+                    w.writeBytes(prefix)
+                    w.writeByte(1)
+                    w.writeByte(0x4E)
+                    w.writeByte(1)
+                    w.writeByte(0x4E)
+                    _incomingFrames.emit(w.toBytes())
+                }
+            }
+            MeshCoreConstants.CMD_SET_DEFAULT_FLOOD_SCOPE -> {
+                defaultScopeName = if (frame.size > 1) {
+                    BufferReader(frame.copyOfRange(1, frame.size)).readCStringGreedy(31).trim()
+                } else ""
+                _incomingFrames.emit(byteArrayOf(MeshCoreConstants.RESP_CODE_OK.toByte()))
+            }
+            MeshCoreConstants.CMD_GET_DEFAULT_FLOOD_SCOPE -> {
+                val w = BufferWriter()
+                w.writeByte(MeshCoreConstants.RESP_CODE_DEFAULT_FLOOD_SCOPE)
+                if (defaultScopeName.isNotEmpty()) {
+                    w.writeCString(defaultScopeName, 31)
+                    w.writeBytes(MeshCoreProtocolHelper.hashtagChannelKey(defaultScopeName))
+                }
+                _incomingFrames.emit(w.toBytes())
             }
             MeshCoreConstants.CMD_RUN_CLI_COMMAND -> {
                 val cli = frame.copyOfRange(1, frame.size).toString(Charsets.UTF_8).trim()
@@ -273,6 +339,22 @@ class DemoRadioTransport(
             ack.writeUInt32LE(ackHash)
             ack.writeUInt32LE(480L)
             _incomingFrames.emit(ack.toBytes())
+
+            // Simulate an automatic reply from Bob on plain DMs
+            if (!text.startsWith("r:") && prefix.contentEquals(bobPubKey.copyOfRange(0, 6))) {
+                delay(900)
+                val now = System.currentTimeMillis() / 1000L
+                offlineMessages.addLast(
+                    buildContactMsgV3(
+                        snrDb = 9.0,
+                        prefix = bobPubKey.copyOfRange(0, 6),
+                        pathLen = 0xFF,
+                        ts = now,
+                        text = "Odebrałem: \"$text\" — dzięki! 👍"
+                    )
+                )
+                _incomingFrames.emit(byteArrayOf(MeshCoreConstants.PUSH_CODE_MSG_WAITING.toByte()))
+            }
         }
     }
 

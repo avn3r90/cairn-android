@@ -3,7 +3,14 @@ package com.cairn.meshcore
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import com.cairn.meshcore.data.chat.ChatHelpers
+import com.cairn.meshcore.data.local.ChannelEntity
+import com.cairn.meshcore.data.local.ContactEntity
+import com.cairn.meshcore.data.local.MessageEntity
 import com.cairn.meshcore.data.session.RadioSessionState
+import com.cairn.meshcore.ui.screens.ChatThreadScreen
+import com.cairn.meshcore.ui.screens.ChatsScreen
+import com.cairn.meshcore.ui.screens.ConversationSummary
 import com.cairn.meshcore.ui.screens.HomeScreen
 import com.cairn.meshcore.ui.screens.ThemePickerScreen
 import com.cairn.meshcore.ui.theme.CairnTheme
@@ -61,5 +68,122 @@ class MainUiTest {
         composeRule.onNodeWithText("Night").assertIsDisplayed()
         composeRule.onNodeWithText("Neon").assertIsDisplayed()
         composeRule.onNodeWithText("Cartoon").assertIsDisplayed()
+    }
+
+    @Test
+    fun chatsScreenDisplaysChannelsAndContacts() {
+        val bob = ContactEntity(
+            publicKeyHex = "01".repeat(32),
+            prefixHex = "01".repeat(6),
+            name = "Bob-Node",
+            typeCode = 1,
+            flags = 0,
+            outPathLen = -1,
+            outPathHex = "",
+            lastAdvertTimestamp = 0L,
+            latitude = null,
+            longitude = null,
+            lastModified = 0L
+        )
+        val pubCh = ChannelEntity(
+            index = 0,
+            name = "Public",
+            secretHex = "00".repeat(16)
+        )
+        val msg = MessageEntity(
+            id = "msg-1",
+            conversationKey = "ch:0",
+            isChannel = true,
+            senderName = "Alice",
+            text = "Cześć z gór!",
+            timestampSeconds = System.currentTimeMillis() / 1000L,
+            isOutgoing = false,
+            deliveryStatus = 2,
+            expectedAckHash = null,
+            isRead = false
+        )
+        composeRule.setContent {
+            CairnTheme(themeId = CairnThemeId.DARK) {
+                ChatsScreen(
+                    contacts = listOf(bob),
+                    channels = listOf(pubCh),
+                    messages = listOf(msg),
+                    isPolish = true,
+                    onOpenConversation = {},
+                    onJoinChannel = { _, _ -> },
+                    onMarkAllRead = {},
+                    onToggleMuteChannel = { _, _ -> },
+                    onLeaveChannel = {},
+                    onDeleteConversation = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("+ Nowa").assertIsDisplayed()
+        composeRule.onNodeWithText("+ Kanał").assertIsDisplayed()
+        composeRule.onNodeWithText("#Public").assertIsDisplayed()
+    }
+
+    @Test
+    fun chatThreadScreenRendersMessagesAndComposer() {
+        val bob = ContactEntity(
+            publicKeyHex = "02".repeat(32),
+            prefixHex = "02".repeat(6),
+            name = "Bob-L2",
+            typeCode = 1,
+            flags = 0,
+            outPathLen = -1,
+            outPathHex = "",
+            lastAdvertTimestamp = 0L,
+            latitude = null,
+            longitude = null,
+            lastModified = 0L
+        )
+        val conv = ConversationSummary(
+            key = bob.publicKeyHex,
+            title = "Bob-L2",
+            isChannel = false,
+            isPublicChannel = false,
+            isRoom = false,
+            isMuted = false,
+            lastMessage = null,
+            unreadCount = 0,
+            contact = bob,
+            channel = null
+        )
+        val msg = MessageEntity(
+            id = "msg-2",
+            conversationKey = conv.key,
+            isChannel = false,
+            senderName = "Bob-L2",
+            text = "Test sygnału ąęółżźćń",
+            timestampSeconds = System.currentTimeMillis() / 1000L,
+            isOutgoing = false,
+            deliveryStatus = 2,
+            expectedAckHash = null,
+            isRead = true
+        )
+        composeRule.setContent {
+            CairnTheme(themeId = CairnThemeId.DARK) {
+                ChatThreadScreen(
+                    conversation = conv,
+                    messages = listOf(msg),
+                    selfName = "Me",
+                    quickReplies = ChatHelpers.defaultQuickRepliesPl,
+                    recentEmojis = ChatHelpers.defaultQuickEmojis,
+                    isPolish = true,
+                    onMarkRead = {},
+                    onSendText = { _, _ -> },
+                    onResend = {},
+                    onReact = { _, _ -> },
+                    onDeleteMessage = {},
+                    onResetPath = {},
+                    onDiscoverPath = {},
+                    onLoginRoom = {},
+                    onSetChannelScope = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("Test sygnału ąęółżźćń").assertIsDisplayed()
+        composeRule.onNodeWithText("Aa").assertIsDisplayed()
     }
 }

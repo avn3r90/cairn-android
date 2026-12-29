@@ -39,20 +39,25 @@ import com.cairn.meshcore.ui.components.tabColorFor
 import com.cairn.meshcore.ui.components.tabLabelFor
 import com.cairn.meshcore.ui.i18n.LocalCairnStrings
 import com.cairn.meshcore.ui.i18n.stringsForTag
-import com.cairn.meshcore.ui.screens.ChatsPreviewScreen
+import com.cairn.meshcore.data.chat.ChatHelpers
+import com.cairn.meshcore.ui.screens.ChatThreadScreen
+import com.cairn.meshcore.ui.screens.ChatsScreen
 import com.cairn.meshcore.ui.screens.ConnectScreen
+import com.cairn.meshcore.ui.screens.ConversationSummary
 import com.cairn.meshcore.ui.screens.HomeScreen
 import com.cairn.meshcore.ui.screens.MapPlaceholderScreen
 import com.cairn.meshcore.ui.screens.NodesPreviewScreen
+import com.cairn.meshcore.ui.screens.QuickRepliesScreen
 import com.cairn.meshcore.ui.screens.SettingsScreen
 import com.cairn.meshcore.ui.screens.ThemePickerScreen
+import com.cairn.meshcore.ui.screens.buildConversationSummaries
 import com.cairn.meshcore.ui.theme.CairnTheme
 import com.cairn.meshcore.ui.theme.CairnThemeId
 import com.cairn.meshcore.ui.theme.LocalCairnColors
 import kotlinx.coroutines.launch
 
 enum class SubRoute {
-    NONE, CONNECT, THEMES
+    NONE, CONNECT, THEMES, QUICK_REPLIES
 }
 
 class MainActivity : ComponentActivity() {
@@ -124,26 +129,49 @@ private fun CairnRootContent(
     val scope = rememberCoroutineScope()
     val c = LocalCairnColors.current
     val s = LocalCairnStrings.current
+    val isPolish = prefs.languageTag.startsWith("pl")
 
     var selectedTab by remember { mutableStateOf(CairnTab.HOME) }
     var subRoute by remember { mutableStateOf(SubRoute.NONE) }
     var showQuickPanel by remember { mutableStateOf(false) }
+    var activeConversationKey by remember { mutableStateOf<String?>(null) }
+    var pendingConversation by remember { mutableStateOf<ConversationSummary?>(null) }
 
-    BackHandler(enabled = subRoute != SubRoute.NONE || selectedTab != CairnTab.HOME) {
-        if (subRoute != SubRoute.NONE) {
-            subRoute = SubRoute.NONE
-        } else {
-            selectedTab = CairnTab.HOME
+    val summaries = remember(contacts, channels, messages) {
+        buildConversationSummaries(contacts, channels, messages)
+    }
+    val activeConversation = remember(activeConversationKey, summaries, pendingConversation) {
+        activeConversationKey?.let { key ->
+            summaries.firstOrNull { it.key == key }
+                ?: pendingConversation?.takeIf { it.key == key }
+        }
+    }
+    val quickReplies = remember(prefs.quickRepliesRaw, isPolish) {
+        ChatHelpers.decodeList(
+            prefs.quickRepliesRaw,
+            if (isPolish) ChatHelpers.defaultQuickRepliesPl else ChatHelpers.defaultQuickRepliesEn
+        )
+    }
+    val recentEmojis = remember(prefs.recentEmojisRaw) {
+        ChatHelpers.decodeList(prefs.recentEmojisRaw, ChatHelpers.defaultQuickEmojis)
+    }
+
+    BackHandler(enabled = subRoute != SubRoute.NONE || activeConversation != null || selectedTab != CairnTab.HOME) {
+        when {
+            subRoute != SubRoute.NONE -> subRoute = SubRoute.NONE
+            activeConversation != null -> activeConversationKey = null
+            else -> selectedTab = CairnTab.HOME
         }
     }
 
     val title = when (subRoute) {
         SubRoute.CONNECT -> s.settingsConnect
         SubRoute.THEMES -> s.themeTitle
-        SubRoute.NONE -> if (selectedTab == CairnTab.HOME) {
-            session.selfInfo?.nodeName ?: "CAIRN"
-        } else {
-            tabLabelFor(selectedTab)
+        SubRoute.QUICK_REPLIES -> if (isPolish) "Szybkie odpowiedzi" else "Quick replies"
+        SubRoute.NONE -> when {
+            selectedTab == CairnTab.CHATS && activeConversation != null -> activeConversation.title
+            selectedTab == CairnTab.HOME -> session.selfInfo?.nodeName ?: "CAIRN"
+            else -> tabLabelFor(selectedTab)
         }
     }
     val tabColor = tabColorFor(selectedTab)
@@ -158,8 +186,14 @@ private fun CairnRootContent(
             tabColor = tabColor,
             session = session,
             rfPulseFlow = app.sessionManager.rfPulse,
-            canNavigateBack = subRoute != SubRoute.NONE,
-            onBackClick = { subRoute = SubRoute.NONE },
+            canNavigateBack = subRoute != SubRoute.NONE || (selectedTab == CairnTab.CHATS && activeConversation != null),
+            onBackClick = {
+                if (subRoute != SubRoute.NONE) {
+                    subRoute = SubRoute.NONE
+                } else {
+                    activeConversationKey = null
+                }
+            },
             onBarClick = { showQuickPanel = true }
         )
 
@@ -175,6 +209,7 @@ private fun CairnRootContent(
                     newAdvertsCount = session.newAdvertCount,
                     onSelect = { tab ->
                         subRoute = SubRoute.NONE
+                        activeConversationKey = null
                         selectedTab = tab
                         if (tab == CairnTab.NODES) app.sessionManager.clearNewAdverts()
                     }
@@ -229,9 +264,20 @@ private fun CairnRootContent(
                     SubRoute.THEMES -> ThemePickerScreen(
                         isWideScreen = isWide,
                         selectedThemeId = CairnThemeId.fromId(prefs.themeId),
-                        isPolish = prefs.languageTag.startsWith("pl"),
+                        isPolish = isPolish,
                         onSelectTheme = { id ->
                             scope.launch { app.settingsDataStore.setThemeId(id.id) }
+                        }
+                    )
+
+                    SubRoute.QUICK_REPLIES -> QuickRepliesScreen(
+                        currentReplies = quickReplies,
+                        isPolish = isPolish,
+                        onSave = { updated ->
+                            scope.launch {
+                                app.settingsDataStore.setQuickReplies(updated)
+                                subRoute = SubRoute.NONE
+                            }
                         }
                     )
 
@@ -251,7 +297,100 @@ private fun CairnRootContent(
                             onOpenConnect = { subRoute = SubRoute.CONNECT },
                             onOpenQuickPanel = { showQuickPanel = true }
                         )
-                        CairnTab.CHATS -> ChatsPreviewScreen(channels = channels, messages = messages)
+                        CairnTab.CHATS -> {
+                            val currentConv = activeConversation
+                            if (currentConv == null) {
+                                ChatsScreen(
+                                    contacts = contacts,
+                                    channels = channels,
+                                    messages = messages,
+                                    isPolish = isPolish,
+                                    onOpenConversation = { summary ->
+                                        pendingConversation = summary
+                                        activeConversationKey = summary.key
+                                    },
+                                    onJoinChannel = { name, secret ->
+                                        scope.launch { app.sessionManager.joinChannel(name, secret) }
+                                    },
+                                    onMarkAllRead = {
+                                        scope.launch { app.database.messageDao().markAllRead() }
+                                    },
+                                    onToggleMuteChannel = { idx, muted ->
+                                        scope.launch { app.database.channelDao().setMuted(idx, muted) }
+                                    },
+                                    onLeaveChannel = { idx ->
+                                        scope.launch { app.sessionManager.leaveChannel(idx) }
+                                    },
+                                    onDeleteConversation = { key ->
+                                        scope.launch { app.database.messageDao().deleteConversation(key) }
+                                    }
+                                )
+                            } else {
+                                val threadMessages by app.database.messageDao()
+                                    .observeConversation(currentConv.key)
+                                    .collectAsStateWithLifecycle(emptyList())
+                                ChatThreadScreen(
+                                    conversation = currentConv,
+                                    messages = threadMessages,
+                                    selfName = session.selfInfo?.nodeName,
+                                    quickReplies = quickReplies,
+                                    recentEmojis = recentEmojis,
+                                    isPolish = isPolish,
+                                    onMarkRead = {
+                                        scope.launch {
+                                            app.database.messageDao().markConversationRead(currentConv.key)
+                                        }
+                                    },
+                                    onSendText = { text, replyTo ->
+                                        scope.launch {
+                                            if (currentConv.isChannel) {
+                                                val chIdx = currentConv.channel?.index ?: 0
+                                                app.sessionManager.sendChannelMessage(chIdx, text, replyTo)
+                                            } else {
+                                                val contact = currentConv.contact
+                                                if (contact != null) {
+                                                    app.sessionManager.sendDirectMessage(contact, text, replyTo)
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onResend = { msg ->
+                                        scope.launch { app.sessionManager.resendMessage(msg) }
+                                    },
+                                    onReact = { msg, emoji ->
+                                        scope.launch {
+                                            val updatedEmojis = (listOf(emoji) + recentEmojis).distinct().take(12)
+                                            app.settingsDataStore.setRecentEmojis(updatedEmojis)
+                                            app.sessionManager.sendReaction(
+                                                conversationKey = currentConv.key,
+                                                isChannel = currentConv.isChannel,
+                                                targetMessage = msg,
+                                                emoji = emoji
+                                            )
+                                        }
+                                    },
+                                    onDeleteMessage = { msg ->
+                                        scope.launch { app.database.messageDao().deleteById(msg.id) }
+                                    },
+                                    onResetPath = {
+                                        val contact = currentConv.contact ?: return@ChatThreadScreen
+                                        scope.launch { app.sessionManager.resetContactPath(contact) }
+                                    },
+                                    onDiscoverPath = {
+                                        val contact = currentConv.contact ?: return@ChatThreadScreen
+                                        scope.launch { app.sessionManager.discoverContactPath(contact) }
+                                    },
+                                    onLoginRoom = { pw ->
+                                        val contact = currentConv.contact ?: return@ChatThreadScreen
+                                        scope.launch { app.sessionManager.loginRoom(contact, pw) }
+                                    },
+                                    onSetChannelScope = { scopeName ->
+                                        val chIdx = currentConv.channel?.index ?: return@ChatThreadScreen
+                                        scope.launch { app.database.channelDao().setScope(chIdx, scopeName) }
+                                    }
+                                )
+                            }
+                        }
                         CairnTab.NODES -> NodesPreviewScreen(contacts = contacts, packets = packets)
                         CairnTab.MAP -> MapPlaceholderScreen(contacts = contacts)
                         CairnTab.SETTINGS -> SettingsScreen(
@@ -268,20 +407,25 @@ private fun CairnRootContent(
                             },
                             onToggleBackgroundService = { en ->
                                 scope.launch { app.settingsDataStore.setBackgroundService(en) }
-                            }
+                            },
+                            onToggleAutoRetry = { en ->
+                                scope.launch { app.settingsDataStore.setAutoRetry(en) }
+                            },
+                            onOpenQuickReplies = { subRoute = SubRoute.QUICK_REPLIES }
                         )
                     }
                 }
             }
         }
 
-        if (!isWide) {
+        if (!isWide && !(selectedTab == CairnTab.CHATS && activeConversation != null && subRoute == SubRoute.NONE)) {
             CairnBottomBar(
                 selectedTab = selectedTab,
                 unreadCount = unreadCount,
                 newAdvertsCount = session.newAdvertCount,
                 onSelect = { tab ->
                     subRoute = SubRoute.NONE
+                    activeConversationKey = null
                     selectedTab = tab
                     if (tab == CairnTab.NODES) app.sessionManager.clearNewAdverts()
                 }

@@ -13,6 +13,8 @@ import com.cairn.meshcore.ui.screens.ChatsScreen
 import com.cairn.meshcore.ui.screens.ConversationSummary
 import com.cairn.meshcore.ui.screens.HomeScreen
 import com.cairn.meshcore.ui.screens.NodesScreen
+import com.cairn.meshcore.ui.screens.RadioSettingsScreen
+import com.cairn.meshcore.ui.screens.RepeaterAdminScreen
 import com.cairn.meshcore.ui.screens.ThemePickerScreen
 import com.cairn.meshcore.ui.theme.CairnTheme
 import com.cairn.meshcore.ui.theme.CairnThemeId
@@ -213,6 +215,7 @@ class MainUiTest {
                     isPolish = true,
                     onOpenChat = {},
                     onShowOnMap = {},
+                    onOpenAdmin = {},
                     onToggleFavorite = {},
                     onDiscoverPath = {},
                     onResetPath = {},
@@ -228,5 +231,38 @@ class MainUiTest {
         composeRule.onNodeWithText("+ Dodaj / QR").assertIsDisplayed()
         composeRule.onNodeWithText("RPT-Giewont").assertIsDisplayed()
         composeRule.onNodeWithText("Log ruchu (0)").assertIsDisplayed()
+    }
+
+    @Test
+    fun repeaterAdminAndRadioSettingsRender() {
+        val rpt = ContactEntity(
+            publicKeyHex = "4e".repeat(32),
+            prefixHex = "4e".repeat(6),
+            name = "RPT-Giewont",
+            typeCode = 2,
+            flags = 1,
+            outPathLen = 1,
+            outPathHex = "4e",
+            lastAdvertTimestamp = 0L,
+            latitude = null,
+            longitude = null,
+            lastModified = 0L
+        )
+        composeRule.setContent {
+            CairnTheme(themeId = CairnThemeId.DARK) {
+                RepeaterAdminScreen(
+                    contact = rpt,
+                    session = RadioSessionState(),
+                    isPolish = true,
+                    onLogin = {},
+                    onRequestStatus = {},
+                    onRequestTelemetry = {},
+                    onSendCli = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("RPT-Giewont").assertIsDisplayed()
+        composeRule.onNodeWithText("Telemetria LPP").assertIsDisplayed()
+        composeRule.onNodeWithText("KONSOLA CLI REPEATERA").assertIsDisplayed()
     }
 }

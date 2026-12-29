@@ -48,6 +48,8 @@ import com.cairn.meshcore.ui.screens.HomeScreen
 import com.cairn.meshcore.ui.screens.MapScreen
 import com.cairn.meshcore.ui.screens.NodesScreen
 import com.cairn.meshcore.ui.screens.QuickRepliesScreen
+import com.cairn.meshcore.ui.screens.RadioSettingsScreen
+import com.cairn.meshcore.ui.screens.RepeaterAdminScreen
 import com.cairn.meshcore.ui.screens.SettingsScreen
 import com.cairn.meshcore.ui.screens.ThemePickerScreen
 import com.cairn.meshcore.ui.screens.buildConversationSummaries
@@ -57,7 +59,7 @@ import com.cairn.meshcore.ui.theme.LocalCairnColors
 import kotlinx.coroutines.launch
 
 enum class SubRoute {
-    NONE, CONNECT, THEMES, QUICK_REPLIES
+    NONE, CONNECT, THEMES, QUICK_REPLIES, RADIO_SETTINGS, REPEATER_ADMIN
 }
 
 class MainActivity : ComponentActivity() {
@@ -137,6 +139,7 @@ private fun CairnRootContent(
     var activeConversationKey by remember { mutableStateOf<String?>(null) }
     var pendingConversation by remember { mutableStateOf<ConversationSummary?>(null) }
     var focusedMapContactKey by remember { mutableStateOf<String?>(null) }
+    var adminTargetContact by remember { mutableStateOf<com.cairn.meshcore.data.local.ContactEntity?>(null) }
 
     val summaries = remember(contacts, channels, messages) {
         buildConversationSummaries(contacts, channels, messages)
@@ -169,6 +172,8 @@ private fun CairnRootContent(
         SubRoute.CONNECT -> s.settingsConnect
         SubRoute.THEMES -> s.themeTitle
         SubRoute.QUICK_REPLIES -> if (isPolish) "Szybkie odpowiedzi" else "Quick replies"
+        SubRoute.RADIO_SETTINGS -> if (isPolish) "Ustawienia radia" else "Radio settings"
+        SubRoute.REPEATER_ADMIN -> adminTargetContact?.name ?: "Admin"
         SubRoute.NONE -> when {
             selectedTab == CairnTab.CHATS && activeConversation != null -> activeConversation.title
             selectedTab == CairnTab.HOME -> session.selfInfo?.nodeName ?: "CAIRN"
@@ -281,6 +286,65 @@ private fun CairnRootContent(
                             }
                         }
                     )
+
+                    SubRoute.RADIO_SETTINGS -> RadioSettingsScreen(
+                        session = session,
+                        batteryHistory = batteryHistory,
+                        isPolish = isPolish,
+                        onLoadConfig = {
+                            scope.launch { app.sessionManager.loadAutoAddAndScope() }
+                        },
+                        onSaveLora = { f, bw, sf, cr, tx ->
+                            scope.launch { app.sessionManager.setRadioParams(f, bw, sf, cr, tx) }
+                        },
+                        onSaveIdentity = { name, lat, lon, manualAdd, locPolicy ->
+                            scope.launch { app.sessionManager.setAdvertIdentity(name, lat, lon, manualAdd, locPolicy) }
+                        },
+                        onSaveAutoAdd = { flags, maxHops ->
+                            scope.launch { app.sessionManager.setAutoAddConfig(flags, maxHops) }
+                        },
+                        onSaveDefaultScope = { region ->
+                            scope.launch { app.sessionManager.setDefaultFloodScope(region) }
+                        },
+                        onSyncClock = {
+                            scope.launch { app.sessionManager.syncDeviceClock() }
+                        },
+                        onSetPin = { pin ->
+                            scope.launch { app.sessionManager.setDevicePin(pin) }
+                        },
+                        onRunLocalCli = { cmd ->
+                            scope.launch { app.sessionManager.runLocalCli(cmd) }
+                        },
+                        onReboot = {
+                            scope.launch { app.sessionManager.rebootRadio() }
+                        },
+                        onFactoryReset = {
+                            scope.launch { app.sessionManager.factoryResetRadio() }
+                        }
+                    )
+
+                    SubRoute.REPEATER_ADMIN -> {
+                        val target = adminTargetContact
+                        if (target != null) {
+                            RepeaterAdminScreen(
+                                contact = target,
+                                session = session,
+                                isPolish = isPolish,
+                                onLogin = { pw ->
+                                    scope.launch { app.sessionManager.loginRoom(target, pw) }
+                                },
+                                onRequestStatus = {
+                                    scope.launch { app.sessionManager.requestRepeaterStatus(target) }
+                                },
+                                onRequestTelemetry = {
+                                    scope.launch { app.sessionManager.requestRepeaterTelemetry(target) }
+                                },
+                                onSendCli = { cmd ->
+                                    scope.launch { app.sessionManager.sendRepeaterCli(target, cmd) }
+                                }
+                            )
+                        }
+                    }
 
                     SubRoute.NONE -> when (selectedTab) {
                         CairnTab.HOME -> HomeScreen(
@@ -419,6 +483,11 @@ private fun CairnRootContent(
                                 focusedMapContactKey = contact.publicKeyHex
                                 selectedTab = CairnTab.MAP
                             },
+                            onOpenAdmin = { contact ->
+                                app.sessionManager.clearRepeaterAdminState()
+                                adminTargetContact = contact
+                                subRoute = SubRoute.REPEATER_ADMIN
+                            },
                             onToggleFavorite = { contact ->
                                 scope.launch { app.sessionManager.toggleFavorite(contact) }
                             },
@@ -504,6 +573,7 @@ private fun CairnRootContent(
                             session = session,
                             prefs = prefs,
                             onOpenConnect = { subRoute = SubRoute.CONNECT },
+                            onOpenRadioSettings = { subRoute = SubRoute.RADIO_SETTINGS },
                             onOpenThemes = { subRoute = SubRoute.THEMES },
                             onToggleLanguage = { tag ->
                                 scope.launch { app.settingsDataStore.setLanguageTag(tag) }

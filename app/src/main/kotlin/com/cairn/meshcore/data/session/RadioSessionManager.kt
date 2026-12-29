@@ -18,6 +18,7 @@ import com.cairn.meshcore.protocol.BatteryAndStorage
 import com.cairn.meshcore.protocol.CompanionStats
 import com.cairn.meshcore.protocol.ContactType
 import com.cairn.meshcore.protocol.DeviceInfo
+import com.cairn.meshcore.protocol.LppReading
 import com.cairn.meshcore.protocol.MeshCoreCommandBuilder
 import com.cairn.meshcore.protocol.MeshCoreConstants
 import com.cairn.meshcore.protocol.MeshCoreFrame
@@ -25,7 +26,9 @@ import com.cairn.meshcore.protocol.MeshCoreFrameParser
 import com.cairn.meshcore.protocol.RadioContact
 import com.cairn.meshcore.protocol.RadioTransport
 import com.cairn.meshcore.protocol.RawPacket
+import com.cairn.meshcore.protocol.RepeaterStatus
 import com.cairn.meshcore.protocol.SelfInfo
+import com.cairn.meshcore.protocol.TelemetryDecoders
 import com.cairn.meshcore.protocol.TransportState
 import com.cairn.meshcore.protocol.TransportType
 import com.cairn.meshcore.protocol.hexToBytes
@@ -76,7 +79,14 @@ data class RadioSessionState(
     val isSyncing: Boolean = false,
     val reconnectAttempt: Int = 0,
     val notice: EphemeralNotice? = null,
-    val lastTraceSummary: String? = null
+    val lastTraceSummary: String? = null,
+    val repeaterStatus: RepeaterStatus? = null,
+    val repeaterTelemetry: List<LppReading> = emptyList(),
+    val repeaterCliHistory: List<Pair<String, String>> = emptyList(),
+    val autoAddFlags: Int = 0x0F,
+    val autoAddMaxHops: Int = 3,
+    val defaultFloodScope: String = "",
+    val localCliReply: String? = null
 ) {
     val isConnected: Boolean get() = transportState is TransportState.Connected
 }
@@ -705,6 +715,221 @@ class RadioSessionManager(
         }
     }
 
+    fun clearRepeaterAdminState() {
+        _state.update {
+            it.copy(
+                repeaterStatus = null,
+                repeaterTelemetry = emptyList(),
+                repeaterCliHistory = emptyList()
+            )
+        }
+    }
+
+    suspend fun requestRepeaterStatus(contact: ContactEntity) {
+        val res = sendCommandExpecting(
+            MeshCoreCommandBuilder.sendStatusRequest(contact.publicKeyHex.hexToBytes()),
+            timeoutMs = 10_000L
+        ) {
+            it is MeshCoreFrame.PushStatusResponse || it is MeshCoreFrame.Error
+        }
+        if (res is MeshCoreFrame.PushStatusResponse) {
+            val decoded = TelemetryDecoders.decodeRepeaterStatus(res.statusBytes)
+            _state.update { it.copy(repeaterStatus = decoded) }
+            if (decoded != null) {
+                showNotice("Pobrano status repeatera ${contact.name}")
+            }
+        } else {
+            showNotice("Brak odpowiedzi statusu repeatera", isError = true)
+        }
+    }
+
+    suspend fun requestRepeaterTelemetry(contact: ContactEntity) {
+        val res = sendCommandExpecting(
+            MeshCoreCommandBuilder.sendBinaryRequest(
+                contact.publicKeyHex.hexToBytes(),
+                byteArrayOf(MeshCoreConstants.REQ_TYPE_GET_TELEMETRY.toByte())
+            ),
+            timeoutMs = 10_000L
+        ) {
+            it is MeshCoreFrame.PushTelemetryResponse || it is MeshCoreFrame.Error
+        }
+        if (res is MeshCoreFrame.PushTelemetryResponse) {
+            val readings = TelemetryDecoders.decodeCayenneLpp(res.lppPayload)
+            _state.update { it.copy(repeaterTelemetry = readings) }
+            showNotice("Odebrano telemetrię (${readings.size} odczytów)")
+        } else {
+            showNotice("Brak odpowiedzi telemetrii", isError = true)
+        }
+    }
+
+    suspend fun sendRepeaterCli(contact: ContactEntity, command: String) {
+        val cmd = command.trim()
+        if (cmd.isEmpty()) return
+        _state.update { it.copy(repeaterCliHistory = (it.repeaterCliHistory + (">" to cmd)).takeLast(40)) }
+        val res = sendCommandExpecting(
+            MeshCoreCommandBuilder.sendTextMsg(
+                recipientPubKey = contact.publicKeyHex.hexToBytes(),
+                text = cmd,
+                txtType = MeshCoreConstants.TXT_TYPE_CLI_DATA
+            )
+        ) {
+            it is MeshCoreFrame.Sent || it is MeshCoreFrame.Error
+        }
+        if (res !is MeshCoreFrame.Sent) {
+            _state.update {
+                it.copy(repeaterCliHistory = (it.repeaterCliHistory + ("!" to "Błąd wysyłania komendy CLI")).takeLast(40))
+            }
+        }
+    }
+
+    suspend fun setRadioParams(freqHz: Long, bwHz: Long, sf: Int, cr: Int, txPowerDbm: Int): Boolean {
+        val r1 = sendCommandExpecting(MeshCoreCommandBuilder.setRadioParams(freqHz, bwHz, sf, cr)) {
+            it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+        }
+        val r2 = sendCommandExpecting(MeshCoreCommandBuilder.setRadioTxPower(txPowerDbm)) {
+            it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+        }
+        val ok = r1 is MeshCoreFrame.Ok && r2 is MeshCoreFrame.Ok
+        if (ok) {
+            _state.update { cur ->
+                cur.copy(
+                    selfInfo = cur.selfInfo?.copy(
+                        freqHz = freqHz,
+                        bwHz = bwHz,
+                        sf = sf,
+                        cr = cr,
+                        txPowerDbm = txPowerDbm
+                    )
+                )
+            }
+            showNotice("Zapisano parametry LoRa (${"%.3f".format(java.util.Locale.US, freqHz / 1_000_000.0)} MHz)")
+        } else {
+            showNotice("Błąd zapisu parametrów LoRa", isError = true)
+        }
+        return ok
+    }
+
+    suspend fun setAdvertIdentity(name: String, lat: Double?, lon: Double?, manualAdd: Boolean, locPolicy: Int): Boolean {
+        val rName = sendCommandExpecting(MeshCoreCommandBuilder.setAdvertName(name)) {
+            it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+        }
+        if (lat != null && lon != null) {
+            sendCommandExpecting(MeshCoreCommandBuilder.setAdvertLatLon(lat, lon)) {
+                it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+            }
+        }
+        val rOther = sendCommandExpecting(
+            MeshCoreCommandBuilder.setOtherParams(
+                manualAddContacts = if (manualAdd) 1 else 0,
+                telemetryFlags = _state.value.selfInfo?.telemetryPermissionsByte ?: 0,
+                advertLocPolicy = locPolicy,
+                multiAcks = _state.value.selfInfo?.multiAcks ?: 0
+            )
+        ) {
+            it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+        }
+        val ok = rName is MeshCoreFrame.Ok && rOther is MeshCoreFrame.Ok
+        if (ok) {
+            _state.update { cur ->
+                cur.copy(
+                    selfInfo = cur.selfInfo?.copy(
+                        nodeName = name,
+                        latitude = lat ?: cur.selfInfo.latitude,
+                        longitude = lon ?: cur.selfInfo.longitude,
+                        manualAddContacts = if (manualAdd) 1 else 0,
+                        advertLocPolicy = locPolicy
+                    )
+                )
+            }
+            showNotice("Zaktualizowano tożsamość węzła")
+        } else {
+            showNotice("Błąd aktualizacji tożsamości", isError = true)
+        }
+        return ok
+    }
+
+    suspend fun loadAutoAddAndScope() {
+        val aa = sendCommandExpecting(MeshCoreCommandBuilder.getAutoAddConfig()) {
+            it is MeshCoreFrame.AutoAddConfig || it is MeshCoreFrame.Error
+        }
+        if (aa is MeshCoreFrame.AutoAddConfig) {
+            _state.update { it.copy(autoAddFlags = aa.flags, autoAddMaxHops = aa.maxHops) }
+        }
+        val sc = sendCommandExpecting(MeshCoreCommandBuilder.getDefaultFloodScope()) {
+            it is MeshCoreFrame.DefaultFloodScope || it is MeshCoreFrame.Error
+        }
+        if (sc is MeshCoreFrame.DefaultFloodScope) {
+            _state.update { it.copy(defaultFloodScope = sc.name ?: "") }
+        }
+    }
+
+    suspend fun setAutoAddConfig(flags: Int, maxHops: Int) {
+        val res = sendCommandExpecting(MeshCoreCommandBuilder.setAutoAddConfig(flags, maxHops)) {
+            it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+        }
+        if (res is MeshCoreFrame.Ok) {
+            _state.update { it.copy(autoAddFlags = flags, autoAddMaxHops = maxHops) }
+            showNotice("Zapisano reguły Auto-Add")
+        }
+    }
+
+    suspend fun setDefaultFloodScope(region: String) {
+        val clean = region.trim()
+        val res = sendCommandExpecting(MeshCoreCommandBuilder.setDefaultFloodScope(clean)) {
+            it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+        }
+        if (res is MeshCoreFrame.Ok) {
+            settings.setDefaultFloodScope(clean)
+            _state.update { it.copy(defaultFloodScope = clean) }
+            showNotice(if (clean.isEmpty()) "Wyczyszczono domyślny region flood" else "Region flood: $clean")
+        }
+    }
+
+    suspend fun syncDeviceClock() {
+        val now = System.currentTimeMillis() / 1000L
+        val res = sendCommandExpecting(MeshCoreCommandBuilder.setDeviceTime(now)) {
+            it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+        }
+        showNotice(
+            if (res is MeshCoreFrame.Ok) "Zsynchronizowano zegar radia" else "Błąd synchronizacji zegara",
+            isError = res !is MeshCoreFrame.Ok
+        )
+    }
+
+    suspend fun setDevicePin(pin: Long): Boolean {
+        val res = sendCommandExpecting(MeshCoreCommandBuilder.setDevicePin(pin)) {
+            it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+        }
+        showNotice(
+            if (res is MeshCoreFrame.Ok) "Ustawiono nowy PIN BLE" else "Nie udało się ustawić PIN-u",
+            isError = res !is MeshCoreFrame.Ok
+        )
+        return res is MeshCoreFrame.Ok
+    }
+
+    suspend fun runLocalCli(command: String): String? {
+        val res = sendCommandExpecting(MeshCoreCommandBuilder.runCliCommand(command.trim())) {
+            it is MeshCoreFrame.CliReply || it is MeshCoreFrame.Error
+        }
+        val reply = (res as? MeshCoreFrame.CliReply)?.reply
+        _state.update { it.copy(localCliReply = reply ?: "ERR") }
+        return reply
+    }
+
+    suspend fun rebootRadio() {
+        sendCommandExpecting(MeshCoreCommandBuilder.reboot()) {
+            it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+        }
+        showNotice("Wysłano polecenie restartu radia")
+    }
+
+    suspend fun factoryResetRadio() {
+        sendCommandExpecting(MeshCoreCommandBuilder.factoryReset()) {
+            it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+        }
+        showNotice("Wysłano reset fabryczny radia", isError = true)
+    }
+
     suspend fun sendSelfAdvert(flood: Boolean) {
         val res = sendCommandExpecting(MeshCoreCommandBuilder.sendSelfAdvert(flood)) {
             it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
@@ -805,6 +1030,13 @@ class RadioSessionManager(
                 val prefixHex = m.senderPrefix.toHex()
                 val contact = db.contactDao().findByKeyOrPrefix(prefixHex)
                 if (contact?.isBlocked == true) return
+
+                if (m.txtType == MeshCoreConstants.TXT_TYPE_CLI_DATA) {
+                    _state.update {
+                        it.copy(repeaterCliHistory = (it.repeaterCliHistory + ("<" to m.text)).takeLast(40))
+                    }
+                    return
+                }
 
                 val reaction = ChatHelpers.parseReactionWireText(m.text)
                 if (reaction != null) {

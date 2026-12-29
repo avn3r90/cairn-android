@@ -44,6 +44,7 @@ fun SettingsScreen(
     session: RadioSessionState,
     prefs: AppPreferences,
     onOpenConnect: () -> Unit,
+    onOpenRadioSettings: () -> Unit,
     onOpenThemes: () -> Unit,
     onToggleLanguage: (String) -> Unit,
     onToggleAutoReconnect: (Boolean) -> Unit,
@@ -67,7 +68,10 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            CairnCard(modifier = Modifier.fillMaxWidth().height(104.dp)) {
+            CairnCard(
+                modifier = Modifier.fillMaxWidth().height(104.dp),
+                onClick = onOpenRadioSettings
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(CairnIcons.Radio, null, tint = c.tabRadio, modifier = Modifier.size(18.dp))
                     Text(text = s.settingsLora, style = t.titleCard, color = c.textPrimary)

@@ -1,0 +1,420 @@
+package com.cairn.meshcore.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.dp
+import com.cairn.meshcore.data.local.BatterySampleEntity
+import com.cairn.meshcore.data.session.RadioSessionState
+import com.cairn.meshcore.ui.components.CairnCard
+import com.cairn.meshcore.ui.theme.CairnRadii
+import com.cairn.meshcore.ui.theme.LocalCairnColors
+import com.cairn.meshcore.ui.theme.LocalCairnTypography
+
+private data class LoraPreset(val label: String, val freqMHz: String, val bwKHz: String, val sf: String, val cr: String, val tx: String)
+
+private val loraPresets = listOf(
+    LoraPreset("EU 869.618 Narrow", "869.618", "62.5", "8", "5", "22"),
+    LoraPreset("EU 869.525", "869.525", "250.0", "11", "5", "22"),
+    LoraPreset("UK 869.525", "869.525", "62.5", "8", "8", "14"),
+    LoraPreset("US 910.525", "910.525", "62.5", "7", "5", "22")
+)
+
+@Composable
+fun RadioSettingsScreen(
+    session: RadioSessionState,
+    batteryHistory: List<BatterySampleEntity>,
+    isPolish: Boolean,
+    onLoadConfig: () -> Unit,
+    onSaveLora: (freqHz: Long, bwHz: Long, sf: Int, cr: Int, txPowerDbm: Int) -> Unit,
+    onSaveIdentity: (name: String, lat: Double?, lon: Double?, manualAdd: Boolean, locPolicy: Int) -> Unit,
+    onSaveAutoAdd: (flags: Int, maxHops: Int) -> Unit,
+    onSaveDefaultScope: (String) -> Unit,
+    onSyncClock: () -> Unit,
+    onSetPin: (Long) -> Unit,
+    onRunLocalCli: (String) -> Unit,
+    onReboot: () -> Unit,
+    onFactoryReset: () -> Unit
+) {
+    val c = LocalCairnColors.current
+    val t = LocalCairnTypography.current
+    val self = session.selfInfo
+
+    LaunchedEffect(Unit) { onLoadConfig() }
+
+    var freqMHz by remember(self) { mutableStateOf(self?.let { "%.3f".format(java.util.Locale.US, it.freqMHz) } ?: "869.618") }
+    var bwKHz by remember(self) { mutableStateOf(self?.let { "%.1f".format(java.util.Locale.US, it.bwKHz) } ?: "62.5") }
+    var sf by remember(self) { mutableStateOf(self?.sf?.toString() ?: "8") }
+    var cr by remember(self) { mutableStateOf(self?.cr?.toString() ?: "5") }
+    var txPower by remember(self) { mutableStateOf(self?.txPowerDbm?.toString() ?: "22") }
+
+    var nodeName by remember(self) { mutableStateOf(self?.nodeName ?: "") }
+    var latStr by remember(self) { mutableStateOf(self?.latitude?.toString() ?: "0.0") }
+    var lonStr by remember(self) { mutableStateOf(self?.longitude?.toString() ?: "0.0") }
+    var manualAdd by remember(self) { mutableStateOf((self?.manualAddContacts ?: 0) != 0) }
+    var shareLoc by remember(self) { mutableStateOf((self?.advertLocPolicy ?: 0) != 0) }
+
+    var maxHopsStr by remember(session.autoAddMaxHops) { mutableStateOf(session.autoAddMaxHops.toString()) }
+    var scopeStr by remember(session.defaultFloodScope) { mutableStateOf(session.defaultFloodScope) }
+    var pinStr by remember { mutableStateOf("") }
+    var localCliCmd by remember { mutableStateOf("") }
+    var confirmFactoryReset by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().background(c.background),
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // 1. LoRa Params
+        item {
+            CairnCard(modifier = Modifier.fillMaxWidth(), accentOverride = c.tabRadio) {
+                Text(
+                    text = if (isPolish) "PARAMETRY RADIA LoRa" else "LoRa RADIO PARAMETERS",
+                    style = t.labelCaps,
+                    color = c.tabRadio
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    loraPresets.forEach { p ->
+                        Surface(
+                            shape = RoundedCornerShape(CairnRadii.sm),
+                            color = c.surfaceAlt,
+                            border = BorderStroke(1.dp, c.tabRadio.copy(alpha = 0.6f)),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(CairnRadii.sm))
+                                .clickable {
+                                    freqMHz = p.freqMHz
+                                    bwKHz = p.bwKHz
+                                    sf = p.sf
+                                    cr = p.cr
+                                    txPower = p.tx
+                                }
+                        ) {
+                            Text(
+                                text = p.label,
+                                style = t.monoData,
+                                color = c.tabRadio,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingField("MHz", freqMHz, { freqMHz = it }, Modifier.weight(1f))
+                    SettingField("BW kHz", bwKHz, { bwKHz = it }, Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingField("SF (7-12)", sf, { sf = it }, Modifier.weight(1f))
+                    SettingField("CR (5-8)", cr, { cr = it }, Modifier.weight(1f))
+                    SettingField("TX dBm", txPower, { txPower = it }, Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = {
+                        val f = ((freqMHz.replace(",", ".").toDoubleOrNull() ?: 869.618) * 1_000_000.0).toLong()
+                        val b = ((bwKHz.replace(",", ".").toDoubleOrNull() ?: 62.5) * 1_000.0).toLong()
+                        val s = (sf.toIntOrNull() ?: 8).coerceIn(7, 12)
+                        val cRate = (cr.toIntOrNull() ?: 5).coerceIn(5, 8)
+                        val tx = (txPower.toIntOrNull() ?: 22).coerceIn(1, 30)
+                        onSaveLora(f, b, s, cRate, tx)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = c.tabRadio, contentColor = c.onAccent),
+                    shape = RoundedCornerShape(CairnRadii.sm),
+                    modifier = Modifier.fillMaxWidth().height(46.dp)
+                ) {
+                    Text(if (isPolish) "Zapisz parametry LoRa" else "Save LoRa params", style = t.titleCard)
+                }
+            }
+        }
+
+        // 2. Identity & Advert
+        item {
+            CairnCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = if (isPolish) "TOŻSAMOŚĆ I ROZGŁASZANIE" else "IDENTITY & ADVERT",
+                    style = t.labelCaps,
+                    color = c.accent
+                )
+                Spacer(Modifier.height(6.dp))
+                SettingField(if (isPolish) "Nazwa węzła" else "Node name", nodeName, { nodeName = it }, Modifier.fillMaxWidth())
+                Spacer(Modifier.height(6.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SettingField("Lat", latStr, { latStr = it }, Modifier.weight(1f))
+                    SettingField("Lon", lonStr, { lonStr = it }, Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(if (isPolish) "Ręczne dodawanie kontaktów" else "Manual add contacts", style = t.body, color = c.textPrimary)
+                    Switch(
+                        checked = manualAdd,
+                        onCheckedChange = { manualAdd = it },
+                        colors = SwitchDefaults.colors(checkedThumbColor = c.onAccent, checkedTrackColor = c.accent)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(if (isPolish) "Udostępniaj GPS w advertach" else "Share GPS in adverts", style = t.body, color = c.textPrimary)
+                    Switch(
+                        checked = shareLoc,
+                        onCheckedChange = { shareLoc = it },
+                        colors = SwitchDefaults.colors(checkedThumbColor = c.onAccent, checkedTrackColor = c.accent)
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Button(
+                    onClick = {
+                        onSaveIdentity(
+                            nodeName.trim(),
+                            latStr.replace(",", ".").toDoubleOrNull(),
+                            lonStr.replace(",", ".").toDoubleOrNull(),
+                            manualAdd,
+                            if (shareLoc) 1 else 0
+                        )
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                    shape = RoundedCornerShape(CairnRadii.sm),
+                    modifier = Modifier.fillMaxWidth().height(46.dp)
+                ) {
+                    Text(if (isPolish) "Zapisz tożsamość" else "Save identity", style = t.titleCard)
+                }
+            }
+        }
+
+        // 3. Auto-Add & Default Flood Scope
+        item {
+            CairnCard(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = if (isPolish) "AUTO-ADD I REGION FLOOD" else "AUTO-ADD & FLOOD SCOPE",
+                    style = t.labelCaps,
+                    color = c.tabNodes
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SettingField(if (isPolish) "Maks. hopy" else "Max hops", maxHopsStr, { maxHopsStr = it }, Modifier.weight(1f))
+                    Button(
+                        onClick = { onSaveAutoAdd(session.autoAddFlags, (maxHopsStr.toIntOrNull() ?: 3).coerceIn(0, 16)) },
+                        colors = ButtonDefaults.buttonColors(containerColor = c.tabNodes, contentColor = c.onAccent),
+                        shape = RoundedCornerShape(CairnRadii.sm),
+                        modifier = Modifier.height(52.dp)
+                    ) {
+                        Text(if (isPolish) "Zapisz" else "Save", style = t.titleCard)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SettingField(if (isPolish) "Region flood (np. #pl)" else "Flood scope", scopeStr, { scopeStr = it }, Modifier.weight(1f))
+                    Button(
+                        onClick = { onSaveDefaultScope(scopeStr) },
+                        colors = ButtonDefaults.buttonColors(containerColor = c.tabChats, contentColor = c.onAccent),
+                        shape = RoundedCornerShape(CairnRadii.sm),
+                        modifier = Modifier.height(52.dp)
+                    ) {
+                        Text(if (isPolish) "Ustaw" else "Set", style = t.titleCard)
+                    }
+                }
+            }
+        }
+
+        // 4. Battery & Storage Diagnostics
+        item {
+            CairnCard(modifier = Modifier.fillMaxWidth(), accentOverride = c.ok) {
+                Text(
+                    text = if (isPolish) "BATERIA I PAMIĘĆ RADIA" else "BATTERY & STORAGE",
+                    style = t.labelCaps,
+                    color = c.ok
+                )
+                Spacer(Modifier.height(4.dp))
+                val battText = session.battery?.let {
+                    "${it.batteryMillivolts} mV (${session.batteryPercent ?: 0}%) · Flash: ${it.storageUsedKb}/${it.storageTotalKb} KB"
+                } ?: "—"
+                Text(text = battText, style = t.monoData, color = c.textPrimary)
+                if (batteryHistory.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = batteryHistory.take(6).joinToString(" · ") { "${it.percent}%" },
+                        style = t.monoData,
+                        color = c.textSecondary
+                    )
+                }
+            }
+        }
+
+        // 5. Device Clock, PIN, Local CLI, Reboot, Factory Reset
+        item {
+            CairnCard(modifier = Modifier.fillMaxWidth(), accentOverride = c.danger) {
+                Text(
+                    text = if (isPolish) "URZĄDZENIE, PIN I CLI" else "DEVICE, PIN & CLI",
+                    style = t.labelCaps,
+                    color = c.warn
+                )
+                Spacer(Modifier.height(6.dp))
+                Button(
+                    onClick = onSyncClock,
+                    colors = ButtonDefaults.buttonColors(containerColor = c.surfaceAlt, contentColor = c.accent),
+                    shape = RoundedCornerShape(CairnRadii.sm),
+                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                ) {
+                    Text(if (isPolish) "Synchronizuj zegar radia z telefonem" else "Sync radio clock", style = t.titleCard)
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SettingField("PIN BLE (6 cyfr)", pinStr, { pinStr = it }, Modifier.weight(1f))
+                    Button(
+                        onClick = { pinStr.toLongOrNull()?.let { onSetPin(it) } },
+                        colors = ButtonDefaults.buttonColors(containerColor = c.surfaceAlt, contentColor = c.warn),
+                        shape = RoundedCornerShape(CairnRadii.sm),
+                        modifier = Modifier.height(52.dp)
+                    ) {
+                        Text("PIN", style = t.titleCard)
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SettingField("Lokalne CLI (np. ver, board)", localCliCmd, { localCliCmd = it }, Modifier.weight(1f))
+                    Button(
+                        onClick = { if (localCliCmd.isNotBlank()) onRunLocalCli(localCliCmd) },
+                        colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                        shape = RoundedCornerShape(CairnRadii.sm),
+                        modifier = Modifier.height(52.dp)
+                    ) {
+                        Text("Run", style = t.titleCard)
+                    }
+                }
+                session.localCliReply?.let { reply ->
+                    Spacer(Modifier.height(6.dp))
+                    Text(text = "> $reply", style = t.monoData, color = c.ok)
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onReboot,
+                        colors = ButtonDefaults.buttonColors(containerColor = c.warn, contentColor = c.onAccent),
+                        shape = RoundedCornerShape(CairnRadii.sm),
+                        modifier = Modifier.weight(1f).height(44.dp)
+                    ) {
+                        Text(if (isPolish) "Restart radia" else "Reboot", style = t.titleCard)
+                    }
+                    Button(
+                        onClick = { confirmFactoryReset = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = c.danger, contentColor = c.onAccent),
+                        shape = RoundedCornerShape(CairnRadii.sm),
+                        modifier = Modifier.weight(1f).height(44.dp)
+                    ) {
+                        Text(if (isPolish) "Reset fabr." else "Factory reset", style = t.titleCard)
+                    }
+                }
+            }
+        }
+    }
+
+    if (confirmFactoryReset) {
+        AlertDialog(
+            onDismissRequest = { confirmFactoryReset = false },
+            containerColor = c.surface,
+            title = { Text(if (isPolish) "Reset fabryczny radia?" else "Factory reset?", color = c.danger) },
+            text = {
+                Text(
+                    if (isPolish) "Spowoduje to usunięcie konfiguracji, kontaktów i kanałów z pamięci radia."
+                    else "This erases radio config, contacts and channels.",
+                    color = c.textPrimary
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmFactoryReset = false
+                    onFactoryReset()
+                }) { Text(if (isPolish) "Resetuj" else "Reset", color = c.danger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmFactoryReset = false }) {
+                    Text(if (isPolish) "Anuluj" else "Cancel", color = c.textSecondary)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SettingField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val c = LocalCairnColors.current
+    val t = LocalCairnTypography.current
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label, style = t.bodySmall) },
+        singleLine = true,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = c.accent,
+            unfocusedBorderColor = c.border,
+            focusedTextColor = c.textPrimary,
+            unfocusedTextColor = c.textPrimary
+        ),
+        modifier = modifier
+    )
+}

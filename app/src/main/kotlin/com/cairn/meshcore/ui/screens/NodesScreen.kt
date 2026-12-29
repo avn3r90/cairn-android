@@ -76,6 +76,7 @@ fun NodesScreen(
     isPolish: Boolean,
     onOpenChat: (ContactEntity) -> Unit,
     onShowOnMap: (ContactEntity) -> Unit,
+    onOpenAdmin: (ContactEntity) -> Unit,
     onToggleFavorite: (ContactEntity) -> Unit,
     onDiscoverPath: (ContactEntity) -> Unit,
     onResetPath: (ContactEntity) -> Unit,
@@ -393,6 +394,10 @@ fun NodesScreen(
                 selectedNode = null
                 onShowOnMap(latest)
             },
+            onOpenAdmin = {
+                selectedNode = null
+                onOpenAdmin(latest)
+            },
             onToggleFavorite = { onToggleFavorite(latest) },
             onDiscoverPath = { onDiscoverPath(latest) },
             onResetPath = { onResetPath(latest) },
@@ -541,6 +546,7 @@ fun NodeDetailSheet(
     onDismiss: () -> Unit,
     onOpenChat: () -> Unit,
     onShowOnMap: () -> Unit,
+    onOpenAdmin: (() -> Unit)? = null,
     onToggleFavorite: () -> Unit,
     onDiscoverPath: () -> Unit,
     onResetPath: () -> Unit,
@@ -640,6 +646,9 @@ fun NodeDetailSheet(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ActionChip(if (isPolish) "Czat" else "Chat", c.tabChats, onOpenChat)
+                if (onOpenAdmin != null && (node.typeCode == ContactType.REPEATER.code || node.typeCode == ContactType.ROOM.code || node.typeCode == ContactType.SENSOR.code)) {
+                    ActionChip(if (isPolish) "Admin / LPP" else "Admin / LPP", c.warn, onOpenAdmin)
+                }
                 if (node.latitude != null && node.longitude != null) {
                     ActionChip(if (isPolish) "Na mapie" else "On map", c.tabMap, onShowOnMap)
                 }

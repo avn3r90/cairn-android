@@ -348,6 +348,73 @@ class DemoRadioTransport(
                 w.writeString(reply)
                 _incomingFrames.emit(w.toBytes())
             }
+            MeshCoreConstants.CMD_SEND_STATUS_REQ -> {
+                val prefix = if (frame.size >= 7) frame.copyOfRange(1, 7) else rptPubKey.copyOfRange(0, 6)
+                _incomingFrames.emit(byteArrayOf(MeshCoreConstants.RESP_CODE_SENT.toByte(), 0, 1, 2, 3, 4, 0x88.toByte(), 0x13, 0, 0))
+                scope.launch {
+                    delay(350)
+                    val w = BufferWriter()
+                    w.writeByte(MeshCoreConstants.PUSH_CODE_STATUS_RESPONSE)
+                    w.writeByte(0)
+                    w.writeBytes(prefix)
+                    w.writeUInt16LE(4120) // 4.12V solar
+                    w.writeUInt16LE(0)    // txQueue
+                    w.writeInt16LE(-114)  // noise floor
+                    w.writeInt16LE(-68)   // last rssi
+                    w.writeUInt32LE(1428) // nbRecv
+                    w.writeUInt32LE(1190) // nbSent
+                    w.writeUInt32LE(385)  // airtime
+                    w.writeUInt32LE(612_400) // uptime ~7d
+                    w.writeUInt32LE(720)
+                    w.writeUInt32LE(470)
+                    w.writeUInt32LE(910)
+                    w.writeUInt32LE(518)
+                    w.writeUInt16LE(2)    // errEvents
+                    w.writeInt16LE(34)    // lastSnr * 4 = 8.5 dB
+                    w.writeUInt16LE(14)
+                    w.writeUInt16LE(63)
+                    _incomingFrames.emit(w.toBytes())
+                }
+            }
+            MeshCoreConstants.CMD_SEND_TELEMETRY_REQ,
+            MeshCoreConstants.CMD_SEND_BINARY_REQ -> {
+                val prefix = if (frame.size >= 7) frame.copyOfRange(1, 7) else rptPubKey.copyOfRange(0, 6)
+                _incomingFrames.emit(byteArrayOf(MeshCoreConstants.RESP_CODE_SENT.toByte(), 0, 1, 2, 3, 4, 0x88.toByte(), 0x13, 0, 0))
+                scope.launch {
+                    delay(380)
+                    val w = BufferWriter()
+                    w.writeByte(MeshCoreConstants.PUSH_CODE_TELEMETRY_RESPONSE)
+                    w.writeByte(0)
+                    w.writeBytes(prefix)
+                    // CayenneLPP: ch1 Voltage 4.12V, ch2 Temp 4.5C, ch3 Humidity 78%, ch4 Pressure 812.4 hPa
+                    w.writeBytes(
+                        byteArrayOf(
+                            0x01, 0x74, 0x01, 0x9C.toByte(),
+                            0x02, 0x67, 0x00, 0x2D,
+                            0x03, 0x68, 0x9C.toByte(),
+                            0x04, 0x73, 0x1F, 0xBC.toByte()
+                        )
+                    )
+                    _incomingFrames.emit(w.toBytes())
+                }
+            }
+            MeshCoreConstants.CMD_GET_AUTOADD_CONFIG -> {
+                _incomingFrames.emit(byteArrayOf(MeshCoreConstants.RESP_CODE_AUTOADD_CONFIG.toByte(), 0x0F, 3))
+            }
+            MeshCoreConstants.CMD_SET_RADIO_PARAMS -> {
+                if (frame.size >= 11) {
+                    val br = BufferReader(frame.copyOfRange(1, frame.size))
+                    freqHz = br.readUInt32LE() * 1000L
+                    bwHz = br.readUInt32LE()
+                    sf = br.readByte()
+                    cr = br.readByte()
+                }
+                _incomingFrames.emit(byteArrayOf(MeshCoreConstants.RESP_CODE_OK.toByte()))
+            }
+            MeshCoreConstants.CMD_SET_RADIO_TX_POWER -> {
+                if (frame.size >= 2) txPower = frame[1].toInt() and 0xFF
+                _incomingFrames.emit(byteArrayOf(MeshCoreConstants.RESP_CODE_OK.toByte()))
+            }
             else -> _incomingFrames.emit(byteArrayOf(MeshCoreConstants.RESP_CODE_OK.toByte()))
         }
     }
@@ -355,7 +422,7 @@ class DemoRadioTransport(
     private suspend fun handleSendText(frame: ByteArray) {
         val r = BufferReader(frame)
         r.skipBytes(1) // cmd
-        r.readByte() // txtType
+        val txtType = r.readByte()
         val attempt = r.readByte()
         val ts = r.readUInt32LE()
         val prefix = r.readBytes(6)
@@ -375,6 +442,30 @@ class DemoRadioTransport(
             ack.writeUInt32LE(ackHash)
             ack.writeUInt32LE(480L)
             _incomingFrames.emit(ack.toBytes())
+
+            if (txtType == MeshCoreConstants.TXT_TYPE_CLI_DATA) {
+                delay(400)
+                val now = System.currentTimeMillis() / 1000L
+                val reply = when (text.trim()) {
+                    "ver" -> "v1.19.0-repeater (Giewont Solar)"
+                    "clock" -> "UTC ${java.time.Instant.ofEpochSecond(now)}"
+                    "neighbors" -> "3 neighbors: 10 (Bob -72dBm), A0 (Marek -68dBm), 4E (Kasprowy -81dBm)"
+                    "get freq" -> "869.618 MHz, BW 62.5, SF 8, CR 5"
+                    else -> "OK> ${text.trim()}"
+                }
+                offlineMessages.addLast(
+                    buildContactMsgV3(
+                        snrDb = 8.5,
+                        prefix = prefix,
+                        pathLen = 1,
+                        ts = now,
+                        text = reply,
+                        txtType = MeshCoreConstants.TXT_TYPE_CLI_DATA
+                    )
+                )
+                _incomingFrames.emit(byteArrayOf(MeshCoreConstants.PUSH_CODE_MSG_WAITING.toByte()))
+                return@launch
+            }
 
             // Simulate an automatic reply from Bob on plain DMs
             if (!text.startsWith("r:") && prefix.contentEquals(bobPubKey.copyOfRange(0, 6))) {
@@ -494,7 +585,8 @@ class DemoRadioTransport(
         prefix: ByteArray,
         pathLen: Int,
         ts: Long,
-        text: String
+        text: String,
+        txtType: Int = MeshCoreConstants.TXT_TYPE_PLAIN
     ): ByteArray {
         val w = BufferWriter()
         w.writeByte(MeshCoreConstants.RESP_CODE_CONTACT_MSG_RECV_V3)
@@ -502,7 +594,7 @@ class DemoRadioTransport(
         w.writeBytes(byteArrayOf(0, 0))
         w.writeBytes(prefix)
         w.writeByte(pathLen)
-        w.writeByte(MeshCoreConstants.TXT_TYPE_PLAIN)
+        w.writeByte(txtType)
         w.writeUInt32LE(ts)
         w.writeString(text)
         return w.toBytes()

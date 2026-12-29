@@ -52,6 +52,9 @@ data class MessageEntity(
     val retryLabel: String? = null, // e.g. "retry 2/3" or "flood 1/2"
     val expectedAckHash: Long?,
     val packetHashHex: String? = null,
+    val pathHex: String = "",
+    val scopeRegion: String? = null,
+    val pathHashBytes: Int = 1,
     val heardCount: Int = 0,
     val snrDb: Double? = null,
     val hopCount: Int? = null,
@@ -190,7 +193,7 @@ interface BatteryDao {
         PacketLogEntity::class,
         BatterySampleEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {

@@ -40,6 +40,7 @@ class DemoRadioTransport(
     private var sf = 8
     private var cr = 5
     private var txPower = 22
+    private var pathHashMode = 0
     private var uptimeStart = System.currentTimeMillis() / 1000L - 3 * 86400 - 4 * 3600
 
     private val selfPubKey = ByteArray(32) { (0xA0 + it).toByte() }
@@ -415,6 +416,10 @@ class DemoRadioTransport(
                 if (frame.size >= 2) txPower = frame[1].toInt() and 0xFF
                 _incomingFrames.emit(byteArrayOf(MeshCoreConstants.RESP_CODE_OK.toByte()))
             }
+            MeshCoreConstants.CMD_SET_PATH_HASH_MODE -> {
+                if (frame.size >= 2) pathHashMode = (frame[1].toInt() and 0xFF).coerceIn(0, 2)
+                _incomingFrames.emit(byteArrayOf(MeshCoreConstants.RESP_CODE_OK.toByte()))
+            }
             else -> _incomingFrames.emit(byteArrayOf(MeshCoreConstants.RESP_CODE_OK.toByte()))
         }
     }
@@ -471,11 +476,27 @@ class DemoRadioTransport(
             if (!text.startsWith("r:") && prefix.contentEquals(bobPubKey.copyOfRange(0, 6))) {
                 delay(900)
                 val now = System.currentTimeMillis() / 1000L
+                // Emit RX log packet with 2-hop path (0x4E = RPT-Giewont, 0x30 = RPT) so route preview works in Demo
+                val pathWidthCode = pathHashMode.coerceIn(0, 2)
+                val hashBytesPerHop = pathWidthCode + 1
+                val hop1 = ByteArray(hashBytesPerHop) { if (it == 0) 0x4E else 0x30 }
+                val hop2 = ByteArray(hashBytesPerHop) { if (it == 0) 0x30 else 0x10 }
+                val rxW = BufferWriter()
+                rxW.writeByte(MeshCoreConstants.PUSH_CODE_LOG_RX_DATA)
+                rxW.writeByte((9.0 * 4).toInt())
+                rxW.writeByte(-72)
+                rxW.writeByte((MeshCoreConstants.PAYLOAD_TYPE_TXT_MSG shl 2) or RawPacket.ROUTE_FLOOD)
+                rxW.writeByte((pathWidthCode shl 6) or 2)
+                rxW.writeBytes(hop1)
+                rxW.writeBytes(hop2)
+                rxW.writeBytes(byteArrayOf(0x10, 0xA0.toByte(), 0x01, 0x02, 0x03, 0x04))
+                _incomingFrames.emit(rxW.toBytes())
+
                 offlineMessages.addLast(
                     buildContactMsgV3(
                         snrDb = 9.0,
                         prefix = bobPubKey.copyOfRange(0, 6),
-                        pathLen = 0xFF,
+                        pathLen = 2,
                         ts = now,
                         text = "Odebrałem: \"$text\" — dzięki! 👍"
                     )

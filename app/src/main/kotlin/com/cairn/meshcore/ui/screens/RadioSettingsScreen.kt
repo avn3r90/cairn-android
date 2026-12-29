@@ -57,9 +57,11 @@ private val loraPresets = listOf(
 fun RadioSettingsScreen(
     session: RadioSessionState,
     batteryHistory: List<BatterySampleEntity>,
+    pathHashMode: Int = 0,
     isPolish: Boolean,
     onLoadConfig: () -> Unit,
     onSaveLora: (freqHz: Long, bwHz: Long, sf: Int, cr: Int, txPowerDbm: Int) -> Unit,
+    onSetPathHashMode: (Int) -> Unit = {},
     onSaveIdentity: (name: String, lat: Double?, lon: Double?, manualAdd: Boolean, locPolicy: Int) -> Unit,
     onSaveAutoAdd: (flags: Int, maxHops: Int) -> Unit,
     onSaveDefaultScope: (String) -> Unit,
@@ -145,6 +147,38 @@ fun RadioSettingsScreen(
                     SettingField("SF (7-12)", sf, { sf = it }, Modifier.weight(1f))
                     SettingField("CR (5-8)", cr, { cr = it }, Modifier.weight(1f))
                     SettingField("TX dBm", txPower, { txPower = it }, Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isPolish) "Rozmiar hasha ścieżki" else "Path hash size",
+                        style = t.body,
+                        color = c.textPrimary
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0 to "1B", 1 to "2B", 2 to "3B").forEach { (mode, label) ->
+                            val active = pathHashMode == mode
+                            Surface(
+                                shape = RoundedCornerShape(CairnRadii.sm),
+                                color = if (active) c.tabRadio.copy(alpha = 0.25f) else c.surfaceAlt,
+                                border = BorderStroke(1.dp, if (active) c.tabRadio else c.border),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(CairnRadii.sm))
+                                    .clickable { onSetPathHashMode(mode) }
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = t.monoData,
+                                    color = if (active) c.tabRadio else c.textSecondary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
                 Button(

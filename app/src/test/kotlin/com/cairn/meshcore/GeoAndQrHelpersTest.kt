@@ -67,4 +67,23 @@ class GeoAndQrHelpersTest {
         // Dark module at (size - 8, 8)
         assertTrue(matrix[size - 8][8])
     }
+
+    @Test
+    fun formatRouteReadableFormatsWithArrowsFor1BAnd2B() {
+        val rpt = ContactEntity(
+            publicKeyHex = "4e30" + "00".repeat(30),
+            prefixHex = "4e3000000000",
+            name = "RPT-Giewont",
+            typeCode = 2,
+            flags = 0,
+            outPathLen = 0,
+            outPathHex = "",
+            lastAdvertTimestamp = 0L,
+            latitude = null,
+            longitude = null,
+            lastModified = 0L
+        )
+        assertEquals("RPT-Giewont > A1", GeoHelpers.formatRouteReadable("4ea1", 1, listOf(rpt)))
+        assertEquals("RPT-Giewont > BEEF", GeoHelpers.formatRouteReadable("4e30beef", 2, listOf(rpt)))
+    }
 }

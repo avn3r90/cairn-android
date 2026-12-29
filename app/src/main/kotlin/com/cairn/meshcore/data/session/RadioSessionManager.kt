@@ -86,7 +86,8 @@ data class RadioSessionState(
     val autoAddFlags: Int = 0x0F,
     val autoAddMaxHops: Int = 3,
     val defaultFloodScope: String = "",
-    val localCliReply: String? = null
+    val localCliReply: String? = null,
+    val pathHashMode: Int = 0
 ) {
     val isConnected: Boolean get() = transportState is TransportState.Connected
 }
@@ -123,6 +124,8 @@ class RadioSessionManager(
     private val retryJobs = ConcurrentHashMap<String, Job>()
     private var lastOutgoingMessageId: String? = null
     private var lastOutgoingTimeMs: Long = 0L
+    private var lastRxTextPacket: RawPacket? = null
+    private var lastRxTextTimeMs: Long = 0L
 
     private var pendingContacts = mutableListOf<RadioContact>()
     private var pendingReplySignal: CompletableDeferred<MeshCoreFrame>? = null
@@ -306,6 +309,7 @@ class RadioSessionManager(
         val wireText = ChatHelpers.formatReplyPayload(replyToText, rawBody)
         val ts = System.currentTimeMillis() / 1000L
         val msgId = UUID.randomUUID().toString()
+        val prefs = settings.preferences.first()
         val msg = MessageEntity(
             id = msgId,
             conversationKey = contact.prefixHex,
@@ -317,6 +321,9 @@ class RadioSessionManager(
             isOutgoing = true,
             deliveryStatus = 0, // sending
             expectedAckHash = null,
+            pathHex = if (contact.outPathLen != 0xFF) contact.outPathHex else "",
+            scopeRegion = prefs.defaultFloodScope.ifBlank { null },
+            pathHashBytes = (prefs.pathHashMode + 1).coerceIn(1, 3),
             isRead = true
         )
         db.messageDao().upsert(msg)
@@ -425,6 +432,9 @@ class RadioSessionManager(
         val ts = System.currentTimeMillis() / 1000L
         val msgId = UUID.randomUUID().toString()
         val selfName = _state.value.selfInfo?.nodeName ?: "Ja"
+        val prefs = settings.preferences.first()
+        val channel = db.channelDao().observeAll().first().firstOrNull { it.index == channelIndex }
+        val scopeRegion = channel?.scopeRegion?.takeIf { it.isNotBlank() } ?: prefs.defaultFloodScope.ifBlank { null }
 
         val msg = MessageEntity(
             id = msgId,
@@ -437,6 +447,8 @@ class RadioSessionManager(
             isOutgoing = true,
             deliveryStatus = 0,
             expectedAckHash = null,
+            scopeRegion = scopeRegion,
+            pathHashBytes = (prefs.pathHashMode + 1).coerceIn(1, 3),
             isRead = true
         )
         db.messageDao().upsert(msg)
@@ -444,10 +456,8 @@ class RadioSessionManager(
         lastOutgoingTimeMs = System.currentTimeMillis()
 
         // Apply per-channel scope if configured
-        val channel = db.channelDao().observeAll().first().firstOrNull { it.index == channelIndex }
-        val scopeRegion = channel?.scopeRegion
-        if (!scopeRegion.isNullOrBlank()) {
-            sendCommandExpecting(MeshCoreCommandBuilder.setFloodScope(scopeRegion)) {
+        if (!channel?.scopeRegion.isNullOrBlank()) {
+            sendCommandExpecting(MeshCoreCommandBuilder.setFloodScope(channel!!.scopeRegion!!)) {
                 it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
             }
         }
@@ -885,6 +895,18 @@ class RadioSessionManager(
         }
     }
 
+    suspend fun setPathHashMode(mode: Int) {
+        val clamped = mode.coerceIn(0, 2)
+        val res = sendCommandExpecting(MeshCoreCommandBuilder.setPathHashMode(clamped)) {
+            it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+        }
+        settings.setPathHashMode(clamped)
+        _state.update { it.copy(pathHashMode = clamped) }
+        if (res is MeshCoreFrame.Ok) {
+            showNotice("Rozmiar hasha ścieżki: ${clamped + 1}B")
+        }
+    }
+
     suspend fun syncDeviceClock() {
         val now = System.currentTimeMillis() / 1000L
         val res = sendCommandExpecting(MeshCoreCommandBuilder.setDeviceTime(now)) {
@@ -1045,6 +1067,10 @@ class RadioSessionManager(
                 }
 
                 val (replyQuote, body) = ChatHelpers.splitReplyAndBody(m.text)
+                val rxPkt = if (System.currentTimeMillis() - lastRxTextTimeMs < 6_000L) lastRxTextPacket else null
+                val hopCnt = if (m.pathLen == 0xFF) 0 else m.pathLen and 63
+                val prefs = settings.preferences.first()
+                val hashWidth = rxPkt?.pathHashWidth ?: (prefs.pathHashMode + 1).coerceIn(1, 3)
                 db.messageDao().upsert(
                     MessageEntity(
                         id = UUID.randomUUID().toString(),
@@ -1057,8 +1083,13 @@ class RadioSessionManager(
                         isOutgoing = false,
                         deliveryStatus = 2,
                         expectedAckHash = null,
+                        packetHashHex = rxPkt?.packetHashHex,
+                        pathHex = rxPkt?.pathBytes?.toHex() ?: "",
+                        scopeRegion = prefs.defaultFloodScope.ifBlank { null },
+                        pathHashBytes = hashWidth,
+                        heardCount = rxPkt?.hopCount ?: hopCnt,
                         snrDb = m.snrDb,
-                        hopCount = if (m.pathLen == 0xFF) 0 else m.pathLen and 63,
+                        hopCount = hopCnt,
                         isRead = false
                     )
                 )
@@ -1078,6 +1109,12 @@ class RadioSessionManager(
                 }
 
                 val (replyQuote, body) = ChatHelpers.splitReplyAndBody(rawAfterSender)
+                val rxPkt = if (System.currentTimeMillis() - lastRxTextTimeMs < 6_000L) lastRxTextPacket else null
+                val hopCnt = if (m.pathLen == 0xFF) 0 else m.pathLen and 63
+                val prefs = settings.preferences.first()
+                val channel = db.channelDao().observeAll().first().firstOrNull { it.index == m.channelIndex }
+                val scopeRegion = channel?.scopeRegion?.takeIf { it.isNotBlank() } ?: prefs.defaultFloodScope.ifBlank { null }
+                val hashWidth = rxPkt?.pathHashWidth ?: (prefs.pathHashMode + 1).coerceIn(1, 3)
                 db.messageDao().upsert(
                     MessageEntity(
                         id = UUID.randomUUID().toString(),
@@ -1090,8 +1127,13 @@ class RadioSessionManager(
                         isOutgoing = false,
                         deliveryStatus = 2,
                         expectedAckHash = null,
+                        packetHashHex = rxPkt?.packetHashHex,
+                        pathHex = rxPkt?.pathBytes?.toHex() ?: "",
+                        scopeRegion = scopeRegion,
+                        pathHashBytes = hashWidth,
+                        heardCount = rxPkt?.hopCount ?: hopCnt,
                         snrDb = m.snrDb,
-                        hopCount = if (m.pathLen == 0xFF) 0 else m.pathLen and 63,
+                        hopCount = hopCnt,
                         isRead = false
                     )
                 )
@@ -1162,6 +1204,13 @@ class RadioSessionManager(
                     )
                 )
                 db.packetLogDao().trimToLimit()
+
+                if (pkt?.payloadType == MeshCoreConstants.PAYLOAD_TYPE_TXT_MSG ||
+                    pkt?.payloadType == MeshCoreConstants.PAYLOAD_TYPE_GRP_TXT
+                ) {
+                    lastRxTextPacket = pkt
+                    lastRxTextTimeMs = System.currentTimeMillis()
+                }
 
                 // Correlate heard repeats for recently sent message
                 val lastId = lastOutgoingMessageId

@@ -53,6 +53,40 @@ object GeoHelpers {
         }
         return result
     }
+
+    /**
+     * Resolves any raw packet pathHex given explicit pathHashBytes (1, 2, or 3).
+     */
+    fun resolveRawPathHops(
+        pathHex: String,
+        pathHashBytes: Int,
+        allContacts: List<ContactEntity>
+    ): List<Pair<String, ContactEntity?>> {
+        val clean = pathHex.trim().lowercase()
+        if (clean.isEmpty()) return emptyList()
+        val width = (pathHashBytes.coerceIn(1, 3)) * 2
+        val result = mutableListOf<Pair<String, ContactEntity?>>()
+        var i = 0
+        while (i + width <= clean.length) {
+            val prefix = clean.substring(i, i + width)
+            val matched = allContacts.firstOrNull { it.publicKeyHex.lowercase().startsWith(prefix) }
+            result.add(prefix.uppercase() to matched)
+            i += width
+        }
+        return result
+    }
+
+    /**
+     * Formats path as "rpt1 > rpt2 > rpt3" using known contact names or hex prefixes.
+     */
+    fun formatRouteReadable(
+        pathHex: String,
+        pathHashBytes: Int,
+        allContacts: List<ContactEntity>
+    ): String {
+        val hops = resolveRawPathHops(pathHex, pathHashBytes, allContacts)
+        return hops.joinToString(" > ") { (prefix, contact) -> contact?.name ?: prefix }
+    }
 }
 
 /**

@@ -53,6 +53,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cairn.meshcore.data.chat.ChatHelpers
+import com.cairn.meshcore.data.geo.GeoHelpers
+import com.cairn.meshcore.data.local.ContactEntity
 import com.cairn.meshcore.data.local.MessageEntity
 import com.cairn.meshcore.protocol.MeshCoreProtocolHelper
 import com.cairn.meshcore.ui.components.CairnCard
@@ -72,12 +74,16 @@ fun ChatThreadScreen(
     selfName: String?,
     quickReplies: List<String>,
     recentEmojis: List<String>,
+    contacts: List<ContactEntity> = emptyList(),
+    pathHashBytes: Int = 1,
+    defaultScopeRegion: String? = null,
     isPolish: Boolean,
     onMarkRead: () -> Unit,
     onSendText: (text: String, replyToText: String?) -> Unit,
     onResend: (MessageEntity) -> Unit,
     onReact: (MessageEntity, String) -> Unit,
     onDeleteMessage: (MessageEntity) -> Unit,
+    onShowRouteOnMap: (MessageEntity) -> Unit = {},
     onResetPath: () -> Unit,
     onDiscoverPath: () -> Unit,
     onLoginRoom: (String) -> Unit,
@@ -262,9 +268,14 @@ fun ChatThreadScreen(
                             Spacer(Modifier.height(4.dp))
                             val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault())
                                 .format(Date(msg.timestampSeconds * 1000L))
+                            val region = msg.scopeRegion?.takeIf { it.isNotBlank() }
+                                ?: defaultScopeRegion?.takeIf { it.isNotBlank() }
+                            val hashSize = if (msg.pathHashBytes in 1..3) msg.pathHashBytes else pathHashBytes.coerceIn(1, 3)
                             val statusText = buildString {
-                                if (msg.heardCount > 0) append("heard ${msg.heardCount} · ")
-                                append(timeStr)
+                                append("${msg.heardCount} rpt")
+                                if (region != null) append(" · $region")
+                                append(" · ${hashSize}B")
+                                append(" · $timeStr")
                                 if (msg.isOutgoing && !msg.isChannel) {
                                     when (msg.deliveryStatus) {
                                         0 -> append(if (msg.retryLabel != null) " · ${msg.retryLabel}" else " · …")
@@ -534,6 +545,35 @@ fun ChatThreadScreen(
                         selectedMessage = null
                     }) {
                         Text(if (isPolish) "Wyślij ponownie (Resend)" else "Resend", style = t.titleCard, color = c.warn)
+                    }
+                }
+                val hashSize = if (msg.pathHashBytes in 1..3) msg.pathHashBytes else pathHashBytes.coerceIn(1, 3)
+                val routeReadable = GeoHelpers.formatRouteReadable(msg.pathHex, hashSize, contacts)
+                if (routeReadable.isNotEmpty()) {
+                    Text(
+                        text = if (isPolish) "Trasa: $routeReadable" else "Route: $routeReadable",
+                        style = t.monoData,
+                        color = c.accent
+                    )
+                    CairnCard(modifier = Modifier.fillMaxWidth(), onClick = {
+                        clipboard.setText(AnnotatedString(routeReadable))
+                        selectedMessage = null
+                    }) {
+                        Text(
+                            text = if (isPolish) "Kopiuj ścieżkę ($routeReadable)" else "Copy route ($routeReadable)",
+                            style = t.titleCard,
+                            color = c.accent
+                        )
+                    }
+                    CairnCard(modifier = Modifier.fillMaxWidth(), accentOverride = c.tabMap, onClick = {
+                        onShowRouteOnMap(msg)
+                        selectedMessage = null
+                    }) {
+                        Text(
+                            text = if (isPolish) "Pokaż trasę pakietu na mapie" else "Show packet route on map",
+                            style = t.titleCard,
+                            color = c.tabMap
+                        )
                     }
                 }
                 CairnCard(modifier = Modifier.fillMaxWidth(), onClick = {

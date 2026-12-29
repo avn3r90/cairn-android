@@ -77,6 +77,15 @@ import org.osmdroid.views.overlay.Polyline
 import java.io.File
 import java.io.FileInputStream
 
+data class MessageRoutePreview(
+    val title: String,
+    val pathHex: String,
+    val pathHashBytes: Int,
+    val peerLat: Double?,
+    val peerLon: Double?,
+    val readableRoute: String
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MapScreen(
@@ -84,8 +93,10 @@ fun MapScreen(
     selfInfo: SelfInfo?,
     prefs: AppPreferences,
     focusedContactKey: String?,
+    highlightedRoute: MessageRoutePreview? = null,
     isPolish: Boolean,
     onConsumeFocus: () -> Unit,
+    onClearHighlightedRoute: () -> Unit = {},
     onSetTileSource: (String) -> Unit,
     onSetOfflinePath: (String) -> Unit,
     onToggleRoutes: (Boolean) -> Unit,
@@ -161,12 +172,43 @@ fun MapScreen(
     }
 
     // Redraw overlays when nodes, routes, or theme colors change
-    LaunchedEffect(geoContacts, selfInfo, prefs.mapShowRoutes, c.themeId) {
+    LaunchedEffect(geoContacts, selfInfo, prefs.mapShowRoutes, highlightedRoute, c.themeId) {
         mapView.overlays.clear()
 
         val selfPoint = if (selfInfo != null && (selfInfo.latitude != 0.0 || selfInfo.longitude != 0.0)) {
             GeoPoint(selfInfo.latitude, selfInfo.longitude)
         } else null
+
+        if (highlightedRoute != null) {
+            val pts = mutableListOf<GeoPoint>()
+            if (highlightedRoute.peerLat != null && highlightedRoute.peerLon != null) {
+                pts.add(GeoPoint(highlightedRoute.peerLat, highlightedRoute.peerLon))
+            }
+            GeoHelpers.resolveRawPathHops(
+                highlightedRoute.pathHex,
+                highlightedRoute.pathHashBytes,
+                contacts
+            ).forEach { (_, hopContact) ->
+                if (hopContact?.latitude != null && hopContact.longitude != null) {
+                    pts.add(GeoPoint(hopContact.latitude, hopContact.longitude))
+                }
+            }
+            if (selfPoint != null) pts.add(selfPoint)
+            if (pts.size >= 2) {
+                val hl = Polyline().apply {
+                    setPoints(pts)
+                    outlinePaint.color = c.warn.toArgb()
+                    outlinePaint.strokeWidth = 9f
+                }
+                mapView.overlays.add(hl)
+                if (pts.size > 1) {
+                    mapView.zoomToBoundingBox(BoundingBox.fromGeoPoints(pts), true, 140)
+                }
+            } else if (pts.size == 1) {
+                mapView.controller.animateTo(pts.first())
+                mapView.controller.setZoom(14.0)
+            }
+        }
 
         if (prefs.mapShowRoutes && selfPoint != null) {
             geoContacts.forEach { node ->
@@ -312,6 +354,45 @@ fun MapScreen(
                     }
                 }
             )
+        }
+
+        if (highlightedRoute != null) {
+            Surface(
+                shape = RoundedCornerShape(CairnRadii.sm),
+                color = c.surface.copy(alpha = 0.95f),
+                border = BorderStroke(1.5.dp, c.warn),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = highlightedRoute.title,
+                            style = t.labelCaps,
+                            color = c.warn
+                        )
+                        Text(
+                            text = highlightedRoute.readableRoute,
+                            style = t.monoData,
+                            color = c.textPrimary
+                        )
+                    }
+                    Text(
+                        text = "✕",
+                        style = t.titleCard,
+                        color = c.warn,
+                        modifier = Modifier
+                            .clickable { onClearHighlightedRoute() }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            }
         }
     }
 

@@ -40,12 +40,14 @@ import com.cairn.meshcore.ui.components.tabLabelFor
 import com.cairn.meshcore.ui.i18n.LocalCairnStrings
 import com.cairn.meshcore.ui.i18n.stringsForTag
 import com.cairn.meshcore.data.chat.ChatHelpers
+import com.cairn.meshcore.data.geo.GeoHelpers
 import com.cairn.meshcore.ui.screens.ChatThreadScreen
 import com.cairn.meshcore.ui.screens.ChatsScreen
 import com.cairn.meshcore.ui.screens.ConnectScreen
 import com.cairn.meshcore.ui.screens.ConversationSummary
 import com.cairn.meshcore.ui.screens.HomeScreen
 import com.cairn.meshcore.ui.screens.MapScreen
+import com.cairn.meshcore.ui.screens.MessageRoutePreview
 import com.cairn.meshcore.ui.screens.NodesScreen
 import com.cairn.meshcore.ui.screens.QuickRepliesScreen
 import com.cairn.meshcore.ui.screens.RadioSettingsScreen
@@ -139,6 +141,7 @@ private fun CairnRootContent(
     var activeConversationKey by remember { mutableStateOf<String?>(null) }
     var pendingConversation by remember { mutableStateOf<ConversationSummary?>(null) }
     var focusedMapContactKey by remember { mutableStateOf<String?>(null) }
+    var highlightedMapRoute by remember { mutableStateOf<MessageRoutePreview?>(null) }
     var adminTargetContact by remember { mutableStateOf<com.cairn.meshcore.data.local.ContactEntity?>(null) }
 
     val summaries = remember(contacts, channels, messages) {
@@ -290,12 +293,16 @@ private fun CairnRootContent(
                     SubRoute.RADIO_SETTINGS -> RadioSettingsScreen(
                         session = session,
                         batteryHistory = batteryHistory,
+                        pathHashMode = prefs.pathHashMode,
                         isPolish = isPolish,
                         onLoadConfig = {
                             scope.launch { app.sessionManager.loadAutoAddAndScope() }
                         },
                         onSaveLora = { f, bw, sf, cr, tx ->
                             scope.launch { app.sessionManager.setRadioParams(f, bw, sf, cr, tx) }
+                        },
+                        onSetPathHashMode = { mode ->
+                            scope.launch { app.sessionManager.setPathHashMode(mode) }
                         },
                         onSaveIdentity = { name, lat, lon, manualAdd, locPolicy ->
                             scope.launch { app.sessionManager.setAdvertIdentity(name, lat, lon, manualAdd, locPolicy) }
@@ -400,6 +407,9 @@ private fun CairnRootContent(
                                     selfName = session.selfInfo?.nodeName,
                                     quickReplies = quickReplies,
                                     recentEmojis = recentEmojis,
+                                    contacts = contacts,
+                                    pathHashBytes = (prefs.pathHashMode + 1).coerceIn(1, 3),
+                                    defaultScopeRegion = prefs.defaultFloodScope.ifBlank { null },
                                     isPolish = isPolish,
                                     onMarkRead = {
                                         scope.launch {
@@ -436,6 +446,22 @@ private fun CairnRootContent(
                                     },
                                     onDeleteMessage = { msg ->
                                         scope.launch { app.database.messageDao().deleteById(msg.id) }
+                                    },
+                                    onShowRouteOnMap = { msg ->
+                                        val hashWidth = if (msg.pathHashBytes in 1..3) msg.pathHashBytes else (prefs.pathHashMode + 1).coerceIn(1, 3)
+                                        val readable = GeoHelpers.formatRouteReadable(msg.pathHex, hashWidth, contacts)
+                                        val peer = currentConv.contact ?: contacts.firstOrNull {
+                                            it.name.equals(msg.senderName, ignoreCase = true)
+                                        }
+                                        highlightedMapRoute = MessageRoutePreview(
+                                            title = if (isPolish) "Trasa pakietu (${msg.senderName ?: currentConv.title})" else "Packet route",
+                                            pathHex = msg.pathHex,
+                                            pathHashBytes = hashWidth,
+                                            peerLat = peer?.latitude,
+                                            peerLon = peer?.longitude,
+                                            readableRoute = readable
+                                        )
+                                        selectedTab = CairnTab.MAP
                                     },
                                     onResetPath = {
                                         val contact = currentConv.contact ?: return@ChatThreadScreen
@@ -518,8 +544,10 @@ private fun CairnRootContent(
                             selfInfo = session.selfInfo,
                             prefs = prefs,
                             focusedContactKey = focusedMapContactKey,
+                            highlightedRoute = highlightedMapRoute,
                             isPolish = isPolish,
                             onConsumeFocus = { focusedMapContactKey = null },
+                            onClearHighlightedRoute = { highlightedMapRoute = null },
                             onSetTileSource = { src ->
                                 scope.launch { app.settingsDataStore.setMapTileSource(src) }
                             },

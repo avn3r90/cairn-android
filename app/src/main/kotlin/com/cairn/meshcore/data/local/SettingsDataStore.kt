@@ -29,7 +29,8 @@ data class AppPreferences(
     val mapTileSource: String = "OSM_ONLINE",
     val offlineTilesPath: String = "",
     val mapShowRoutes: Boolean = true,
-    val mapShowOnlyFavorites: Boolean = false
+    val mapShowOnlyFavorites: Boolean = false,
+    val pathHashMode: Int = 0
 )
 
 class SettingsDataStore(private val context: Context) {
@@ -51,6 +52,7 @@ class SettingsDataStore(private val context: Context) {
         val OFFLINE_TILES_PATH = stringPreferencesKey("offline_tiles_path")
         val MAP_SHOW_ROUTES = booleanPreferencesKey("map_show_routes")
         val MAP_SHOW_ONLY_FAVS = booleanPreferencesKey("map_show_only_favs")
+        val PATH_HASH_MODE = intPreferencesKey("path_hash_mode")
     }
 
     val preferences: Flow<AppPreferences> = context.dataStore.data.map { p ->
@@ -71,7 +73,8 @@ class SettingsDataStore(private val context: Context) {
             mapTileSource = p[Keys.MAP_TILE_SOURCE] ?: "OSM_ONLINE",
             offlineTilesPath = p[Keys.OFFLINE_TILES_PATH] ?: "",
             mapShowRoutes = p[Keys.MAP_SHOW_ROUTES] ?: true,
-            mapShowOnlyFavorites = p[Keys.MAP_SHOW_ONLY_FAVS] ?: false
+            mapShowOnlyFavorites = p[Keys.MAP_SHOW_ONLY_FAVS] ?: false,
+            pathHashMode = (p[Keys.PATH_HASH_MODE] ?: 0).coerceIn(0, 2)
         )
     }
 
@@ -121,6 +124,10 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setMapShowOnlyFavorites(onlyFavs: Boolean) {
         context.dataStore.edit { it[Keys.MAP_SHOW_ONLY_FAVS] = onlyFavs }
+    }
+
+    suspend fun setPathHashMode(mode: Int) {
+        context.dataStore.edit { it[Keys.PATH_HASH_MODE] = mode.coerceIn(0, 2) }
     }
 
     suspend fun saveLastBle(address: String, name: String) {

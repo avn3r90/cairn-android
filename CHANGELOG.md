@@ -2,6 +2,11 @@
 
 Wszystkie istotne zmiany w projekcie **CAIRN MeshCore Android** są dokumentowane w tym pliku.
 
+## [0.0.10] - 2026-12-29
+### Dodano
+- Pełnoekranowy widok **Spectrum** (`SpectrumScreen`, otwierany po kliknięciu kafelka `SPECTRUM · CH` na Home) z obsługą orientacji pionowej i poziomej, osią dBm, legendą `live · avg · peak`, przyciskiem `Pauza / Wznów` oraz pełnym wykresem waterfall.
+- Podgląd 3 ostatnich wiadomości z nazwą nadawcy w kafelku **Czaty** na ekranie głównym.
+
 ## [0.0.9] - 2026-12-29
 ### Zmieniono
 - Przebudowano ekran **Ustawienia** (`SettingsScreen`) z widoku kafelkowego na klasyczne menu listowe z podziałem na sekcje (`Połączenie i radio`, `Wygląd i język`, `Zachowanie`, `Licencje`).

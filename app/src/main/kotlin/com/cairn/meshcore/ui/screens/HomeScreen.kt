@@ -64,7 +64,8 @@ fun HomeScreen(
     batteryHistory: List<BatterySampleEntity>,
     onNavigateTab: (CairnTab) -> Unit,
     onOpenConnect: () -> Unit,
-    onOpenQuickPanel: () -> Unit
+    onOpenQuickPanel: () -> Unit,
+    onOpenSpectrum: () -> Unit = {}
 ) {
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
@@ -215,18 +216,25 @@ fun HomeScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 if (recentMessages.isEmpty()) {
                     Text(text = s.noData, style = t.bodySmall, color = c.textDim)
                 } else {
-                    recentMessages.take(2).forEach { msg ->
-                        Text(
-                            text = msg.text,
-                            style = t.bodySmall,
-                            color = c.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        recentMessages.take(3).forEach { msg ->
+                            val prefix = when {
+                                msg.isOutgoing -> if (s.cardChats == "CZATY") "Ja" else "Me"
+                                !msg.senderName.isNullOrBlank() -> msg.senderName
+                                else -> msg.conversationKey.take(6)
+                            }
+                            Text(
+                                text = "$prefix: ${msg.text}",
+                                style = t.bodySmall,
+                                color = c.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
@@ -386,7 +394,7 @@ fun HomeScreen(
                 session = session,
                 recentPackets = recentPackets,
                 modifier = Modifier.fillMaxWidth().height(spectrumHeight),
-                onClick = { onNavigateTab(CairnTab.NODES) }
+                onClick = onOpenSpectrum
             )
         }
     }

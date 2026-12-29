@@ -53,6 +53,7 @@ import com.cairn.meshcore.ui.screens.QuickRepliesScreen
 import com.cairn.meshcore.ui.screens.RadioSettingsScreen
 import com.cairn.meshcore.ui.screens.RepeaterAdminScreen
 import com.cairn.meshcore.ui.screens.SettingsScreen
+import com.cairn.meshcore.ui.screens.SpectrumScreen
 import com.cairn.meshcore.ui.screens.ThemePickerScreen
 import com.cairn.meshcore.ui.screens.buildConversationSummaries
 import com.cairn.meshcore.ui.theme.CairnTheme
@@ -62,7 +63,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 enum class SubRoute {
-    NONE, CONNECT, THEMES, QUICK_REPLIES, RADIO_SETTINGS, REPEATER_ADMIN
+    NONE, CONNECT, THEMES, QUICK_REPLIES, RADIO_SETTINGS, REPEATER_ADMIN, SPECTRUM
 }
 
 class MainActivity : ComponentActivity() {
@@ -197,6 +198,7 @@ private fun CairnRootContent(
         SubRoute.QUICK_REPLIES -> if (isPolish) "Szybkie odpowiedzi" else "Quick replies"
         SubRoute.RADIO_SETTINGS -> if (isPolish) "Ustawienia radia" else "Radio settings"
         SubRoute.REPEATER_ADMIN -> adminTargetContact?.name ?: "Admin"
+        SubRoute.SPECTRUM -> "Spectrum"
         SubRoute.NONE -> when {
             selectedTab == CairnTab.CHATS && activeConversation != null -> activeConversation.title
             selectedTab == CairnTab.HOME -> session.selfInfo?.nodeName ?: "CAIRN"
@@ -373,6 +375,12 @@ private fun CairnRootContent(
                         }
                     }
 
+                    SubRoute.SPECTRUM -> SpectrumScreen(
+                        session = session,
+                        recentPackets = packets,
+                        isPolish = isPolish
+                    )
+
                     SubRoute.NONE -> when (selectedTab) {
                         CairnTab.HOME -> HomeScreen(
                             isWideScreen = isWide,
@@ -387,7 +395,8 @@ private fun CairnRootContent(
                                 if (tab == CairnTab.NODES) app.sessionManager.clearNewAdverts()
                             },
                             onOpenConnect = { subRoute = SubRoute.CONNECT },
-                            onOpenQuickPanel = { showQuickPanel = true }
+                            onOpenQuickPanel = { showQuickPanel = true },
+                            onOpenSpectrum = { subRoute = SubRoute.SPECTRUM }
                         )
                         CairnTab.CHATS -> {
                             val currentConv = activeConversation

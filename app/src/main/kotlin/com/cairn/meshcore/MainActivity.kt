@@ -45,8 +45,8 @@ import com.cairn.meshcore.ui.screens.ChatsScreen
 import com.cairn.meshcore.ui.screens.ConnectScreen
 import com.cairn.meshcore.ui.screens.ConversationSummary
 import com.cairn.meshcore.ui.screens.HomeScreen
-import com.cairn.meshcore.ui.screens.MapPlaceholderScreen
-import com.cairn.meshcore.ui.screens.NodesPreviewScreen
+import com.cairn.meshcore.ui.screens.MapScreen
+import com.cairn.meshcore.ui.screens.NodesScreen
 import com.cairn.meshcore.ui.screens.QuickRepliesScreen
 import com.cairn.meshcore.ui.screens.SettingsScreen
 import com.cairn.meshcore.ui.screens.ThemePickerScreen
@@ -136,6 +136,7 @@ private fun CairnRootContent(
     var showQuickPanel by remember { mutableStateOf(false) }
     var activeConversationKey by remember { mutableStateOf<String?>(null) }
     var pendingConversation by remember { mutableStateOf<ConversationSummary?>(null) }
+    var focusedMapContactKey by remember { mutableStateOf<String?>(null) }
 
     val summaries = remember(contacts, channels, messages) {
         buildConversationSummaries(contacts, channels, messages)
@@ -391,8 +392,113 @@ private fun CairnRootContent(
                                 )
                             }
                         }
-                        CairnTab.NODES -> NodesPreviewScreen(contacts = contacts, packets = packets)
-                        CairnTab.MAP -> MapPlaceholderScreen(contacts = contacts)
+                        CairnTab.NODES -> NodesScreen(
+                            contacts = contacts,
+                            packets = packets,
+                            selfInfo = session.selfInfo,
+                            lastTraceSummary = session.lastTraceSummary,
+                            isPolish = isPolish,
+                            onOpenChat = { contact ->
+                                pendingConversation = summaries.firstOrNull { it.key == contact.publicKeyHex }
+                                    ?: ConversationSummary(
+                                        key = contact.publicKeyHex,
+                                        title = contact.name,
+                                        isChannel = false,
+                                        isPublicChannel = false,
+                                        isRoom = contact.typeCode == 3,
+                                        isMuted = false,
+                                        lastMessage = null,
+                                        unreadCount = 0,
+                                        contact = contact,
+                                        channel = null
+                                    )
+                                activeConversationKey = contact.publicKeyHex
+                                selectedTab = CairnTab.CHATS
+                            },
+                            onShowOnMap = { contact ->
+                                focusedMapContactKey = contact.publicKeyHex
+                                selectedTab = CairnTab.MAP
+                            },
+                            onToggleFavorite = { contact ->
+                                scope.launch { app.sessionManager.toggleFavorite(contact) }
+                            },
+                            onDiscoverPath = { contact ->
+                                scope.launch { app.sessionManager.discoverContactPath(contact) }
+                            },
+                            onResetPath = { contact ->
+                                scope.launch { app.sessionManager.resetContactPath(contact) }
+                            },
+                            onTracePath = { contact ->
+                                scope.launch { app.sessionManager.tracePath(contact) }
+                            },
+                            onShareZeroHop = { contact ->
+                                scope.launch { app.sessionManager.shareContactZeroHop(contact) }
+                            },
+                            onRemoveContact = { contact ->
+                                scope.launch { app.sessionManager.removeContact(contact) }
+                            },
+                            onExportUri = { contact ->
+                                app.sessionManager.exportContactUri(contact)
+                            },
+                            onImportUri = { raw, name ->
+                                app.sessionManager.importContactFromInput(raw, name)
+                            }
+                        )
+                        CairnTab.MAP -> MapScreen(
+                            contacts = contacts,
+                            selfInfo = session.selfInfo,
+                            prefs = prefs,
+                            focusedContactKey = focusedMapContactKey,
+                            isPolish = isPolish,
+                            onConsumeFocus = { focusedMapContactKey = null },
+                            onSetTileSource = { src ->
+                                scope.launch { app.settingsDataStore.setMapTileSource(src) }
+                            },
+                            onSetOfflinePath = { path ->
+                                scope.launch { app.settingsDataStore.setOfflineTilesPath(path) }
+                            },
+                            onToggleRoutes = { show ->
+                                scope.launch { app.settingsDataStore.setMapShowRoutes(show) }
+                            },
+                            onToggleOnlyFavorites = { only ->
+                                scope.launch { app.settingsDataStore.setMapShowOnlyFavorites(only) }
+                            },
+                            onOpenChat = { contact ->
+                                pendingConversation = summaries.firstOrNull { it.key == contact.publicKeyHex }
+                                    ?: ConversationSummary(
+                                        key = contact.publicKeyHex,
+                                        title = contact.name,
+                                        isChannel = false,
+                                        isPublicChannel = false,
+                                        isRoom = contact.typeCode == 3,
+                                        isMuted = false,
+                                        lastMessage = null,
+                                        unreadCount = 0,
+                                        contact = contact,
+                                        channel = null
+                                    )
+                                activeConversationKey = contact.publicKeyHex
+                                selectedTab = CairnTab.CHATS
+                            },
+                            onToggleFavorite = { contact ->
+                                scope.launch { app.sessionManager.toggleFavorite(contact) }
+                            },
+                            onDiscoverPath = { contact ->
+                                scope.launch { app.sessionManager.discoverContactPath(contact) }
+                            },
+                            onResetPath = { contact ->
+                                scope.launch { app.sessionManager.resetContactPath(contact) }
+                            },
+                            onTracePath = { contact ->
+                                scope.launch { app.sessionManager.tracePath(contact) }
+                            },
+                            onShareZeroHop = { contact ->
+                                scope.launch { app.sessionManager.shareContactZeroHop(contact) }
+                            },
+                            onRemoveContact = { contact ->
+                                scope.launch { app.sessionManager.removeContact(contact) }
+                            }
+                        )
                         CairnTab.SETTINGS -> SettingsScreen(
                             isWideScreen = isWide,
                             session = session,

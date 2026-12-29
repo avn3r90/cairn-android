@@ -16,6 +16,7 @@ import com.cairn.meshcore.data.local.PacketLogEntity
 import com.cairn.meshcore.data.local.SettingsDataStore
 import com.cairn.meshcore.protocol.BatteryAndStorage
 import com.cairn.meshcore.protocol.CompanionStats
+import com.cairn.meshcore.protocol.ContactType
 import com.cairn.meshcore.protocol.DeviceInfo
 import com.cairn.meshcore.protocol.MeshCoreCommandBuilder
 import com.cairn.meshcore.protocol.MeshCoreConstants
@@ -74,7 +75,8 @@ data class RadioSessionState(
     val newAdvertCount: Int = 0,
     val isSyncing: Boolean = false,
     val reconnectAttempt: Int = 0,
-    val notice: EphemeralNotice? = null
+    val notice: EphemeralNotice? = null,
+    val lastTraceSummary: String? = null
 ) {
     val isConnected: Boolean get() = transportState is TransportState.Connected
 }
@@ -549,6 +551,160 @@ class RadioSessionManager(
         }
     }
 
+    suspend fun toggleFavorite(contact: ContactEntity) {
+        val newFlags = contact.flags xor MeshCoreConstants.CONTACT_FLAG_FAVORITE
+        val isFav = (newFlags and MeshCoreConstants.CONTACT_FLAG_FAVORITE) != 0
+        val pathBytes = if (contact.outPathHex.isNotEmpty()) contact.outPathHex.hexToBytes() else ByteArray(0)
+        val res = sendCommandExpecting(
+            MeshCoreCommandBuilder.addUpdateContact(
+                pubKey = contact.publicKeyHex.hexToBytes(),
+                type = ContactType.fromCode(contact.typeCode),
+                flags = newFlags,
+                pathLen = contact.outPathLen,
+                path = pathBytes,
+                name = contact.name,
+                lastAdvertSeconds = contact.lastAdvertTimestamp,
+                lat = contact.latitude,
+                lon = contact.longitude
+            )
+        ) {
+            it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+        }
+        if (res is MeshCoreFrame.Ok) {
+            db.contactDao().setFlags(contact.publicKeyHex, newFlags)
+            showNotice(if (isFav) "Dodano ${contact.name} do ulubionych ★" else "Usunięto ${contact.name} z ulubionych")
+        }
+    }
+
+    suspend fun shareContactZeroHop(contact: ContactEntity) {
+        val res = sendCommandExpecting(MeshCoreCommandBuilder.shareContact(contact.publicKeyHex.hexToBytes())) {
+            it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+        }
+        showNotice(
+            if (res is MeshCoreFrame.Ok) "Udostępniono kontakt ${contact.name} (0-hop)" else "Błąd udostępniania",
+            isError = res !is MeshCoreFrame.Ok
+        )
+    }
+
+    suspend fun removeContact(contact: ContactEntity) {
+        val res = sendCommandExpecting(MeshCoreCommandBuilder.removeContact(contact.publicKeyHex.hexToBytes())) {
+            it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+        }
+        if (res is MeshCoreFrame.Ok) {
+            db.contactDao().deleteByPubKey(contact.publicKeyHex)
+            showNotice("Usunięto węzeł ${contact.name}")
+        } else {
+            showNotice("Nie udało się usunąć węzła", isError = true)
+        }
+    }
+
+    suspend fun exportContactUri(contact: ContactEntity?): String? {
+        val keyBytes = contact?.publicKeyHex?.hexToBytes()
+        val res = sendCommandExpecting(MeshCoreCommandBuilder.exportContact(keyBytes)) {
+            it is MeshCoreFrame.ExportedContact || it is MeshCoreFrame.Error
+        }
+        return if (res is MeshCoreFrame.ExportedContact) {
+            "meshcore://${res.rawAdvertPacket.toHex()}"
+        } else {
+            null
+        }
+    }
+
+    suspend fun importContactFromInput(rawInput: String, customName: String? = null): Boolean {
+        val trimmed = rawInput.trim()
+        val payloadHex = when {
+            trimmed.startsWith("meshcore://", ignoreCase = true) -> trimmed.substringAfter("://").trim()
+            else -> trimmed
+        }
+        val cleanHex = payloadHex.replace(" ", "").replace(":", "")
+        if (cleanHex.length == 64 && cleanHex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+            val pubKey = cleanHex.hexToBytes()
+            val name = customName?.takeIf { it.isNotBlank() } ?: "Node-${cleanHex.take(6).uppercase()}"
+            val now = System.currentTimeMillis() / 1000L
+            val res = sendCommandExpecting(
+                MeshCoreCommandBuilder.addUpdateContact(
+                    pubKey = pubKey,
+                    type = ContactType.CHAT,
+                    flags = 0,
+                    pathLen = 0xFF,
+                    path = ByteArray(0),
+                    name = name,
+                    lastAdvertSeconds = now
+                )
+            ) {
+                it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+            }
+            if (res is MeshCoreFrame.Ok) {
+                db.contactDao().upsert(
+                    ContactEntity(
+                        publicKeyHex = cleanHex.lowercase(),
+                        prefixHex = cleanHex.take(12).lowercase(),
+                        name = name,
+                        typeCode = ContactType.CHAT.code,
+                        flags = 0,
+                        outPathLen = 0xFF,
+                        outPathHex = "",
+                        lastAdvertTimestamp = now,
+                        latitude = null,
+                        longitude = null,
+                        lastModified = now
+                    )
+                )
+                showNotice("Dodano kontakt $name")
+                return true
+            }
+            return false
+        }
+        if (cleanHex.length > 64 && cleanHex.length % 2 == 0 && cleanHex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+            val bytes = cleanHex.hexToBytes()
+            val res = sendCommandExpecting(MeshCoreCommandBuilder.importContact(bytes)) {
+                it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+            }
+            if (res is MeshCoreFrame.Ok) {
+                // Re-sync contacts list from radio
+                val total = sendCommandExpecting(MeshCoreCommandBuilder.getContacts()) {
+                    it is MeshCoreFrame.EndOfContacts || it is MeshCoreFrame.Error
+                }
+                if (total is MeshCoreFrame.EndOfContacts) {
+                    showNotice("Zaimportowano kontakt z ramki")
+                } else {
+                    showNotice("Zaimportowano kontakt")
+                }
+                return true
+            }
+        }
+        showNotice("Nieprawidłowy format URI/klucza", isError = true)
+        return false
+    }
+
+    suspend fun tracePath(contact: ContactEntity?) {
+        val tag = (System.currentTimeMillis() and 0x7FFFFFFFL)
+        val pathBytes = if (contact != null && contact.outPathLen != 0xFF && contact.outPathHex.isNotEmpty()) {
+            contact.outPathHex.hexToBytes()
+        } else {
+            ByteArray(0)
+        }
+        val res = sendCommandExpecting(
+            MeshCoreCommandBuilder.sendTracePath(tag = tag, authCode = 0L, flags = 0, path = pathBytes),
+            timeoutMs = 10_000L
+        ) {
+            it is MeshCoreFrame.PushTraceData || it is MeshCoreFrame.Error
+        }
+        if (res is MeshCoreFrame.PushTraceData) {
+            val hopsStr = if (res.result.pathHashes.isEmpty()) {
+                "bezpośrednio"
+            } else {
+                res.result.pathHashes.joinToString(" → ") { "%02X".format(it) }
+            }
+            val snrsStr = res.result.hopSnrsDb.joinToString(", ") { "${"%.1f".format(it)} dB" }
+            val summary = "Trace (${res.result.pathLen} hop): $hopsStr [$snrsStr]"
+            _state.update { it.copy(lastTraceSummary = summary) }
+            showNotice(summary)
+        } else {
+            showNotice("Brak odpowiedzi na śledzenie trasy", isError = true)
+        }
+    }
+
     suspend fun sendSelfAdvert(flood: Boolean) {
         val res = sendCommandExpecting(MeshCoreCommandBuilder.sendSelfAdvert(flood)) {
             it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
@@ -784,6 +940,17 @@ class RadioSessionManager(
                         db.messageDao().incrementHeard(lastId)
                     }
                 }
+            }
+            is MeshCoreFrame.PushContactDeleted -> {
+                db.contactDao().deleteByPubKey(frame.publicKey.toHex())
+            }
+            is MeshCoreFrame.PushTraceData -> {
+                val hopsStr = if (frame.result.pathHashes.isEmpty()) {
+                    "bezpośrednio"
+                } else {
+                    frame.result.pathHashes.joinToString(" → ") { "%02X".format(it) }
+                }
+                _state.update { it.copy(lastTraceSummary = "Trace: $hopsStr") }
             }
             else -> Unit
         }

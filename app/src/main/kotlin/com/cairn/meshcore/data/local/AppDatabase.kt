@@ -91,8 +91,17 @@ interface ContactDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(contacts: List<ContactEntity>)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(contact: ContactEntity)
+
+    @Query("UPDATE contacts SET flags = :flags WHERE publicKeyHex = :pubKeyHex")
+    suspend fun setFlags(pubKeyHex: String, flags: Int)
+
     @Query("UPDATE contacts SET outPathLen = :outPathLen, outPathHex = :outPathHex WHERE publicKeyHex = :pubKeyHex")
     suspend fun setPath(pubKeyHex: String, outPathLen: Int, outPathHex: String)
+
+    @Query("DELETE FROM contacts WHERE publicKeyHex = :pubKeyHex")
+    suspend fun deleteByPubKey(pubKeyHex: String)
 
     @Query("DELETE FROM contacts")
     suspend fun clearAll()

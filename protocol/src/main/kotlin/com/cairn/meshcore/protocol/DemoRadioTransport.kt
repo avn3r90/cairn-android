@@ -269,6 +269,42 @@ class DemoRadioTransport(
             MeshCoreConstants.CMD_RESET_PATH -> {
                 _incomingFrames.emit(byteArrayOf(MeshCoreConstants.RESP_CODE_OK.toByte()))
             }
+            MeshCoreConstants.CMD_EXPORT_CONTACT -> {
+                val targetKey = if (frame.size >= 33) frame.copyOfRange(1, 33) else selfPubKey
+                val match = demoContacts.firstOrNull { it.publicKey.contentEquals(targetKey) }
+                val w = BufferWriter()
+                w.writeByte(MeshCoreConstants.RESP_CODE_EXPORT_CONTACT)
+                w.writeBytes(targetKey)
+                w.writeByte(match?.type?.code ?: ContactType.CHAT.code)
+                w.writeString(match?.name ?: nodeName)
+                _incomingFrames.emit(w.toBytes())
+            }
+            MeshCoreConstants.CMD_SHARE_CONTACT,
+            MeshCoreConstants.CMD_REMOVE_CONTACT,
+            MeshCoreConstants.CMD_ADD_UPDATE_CONTACT,
+            MeshCoreConstants.CMD_IMPORT_CONTACT -> {
+                _incomingFrames.emit(byteArrayOf(MeshCoreConstants.RESP_CODE_OK.toByte()))
+            }
+            MeshCoreConstants.CMD_SEND_TRACE_PATH -> {
+                val tag = if (frame.size >= 5) BufferReader(frame.copyOfRange(1, 5)).readUInt32LE() else 1L
+                val auth = if (frame.size >= 9) BufferReader(frame.copyOfRange(5, 9)).readUInt32LE() else 0L
+                _incomingFrames.emit(byteArrayOf(MeshCoreConstants.RESP_CODE_SENT.toByte(), 0, 1, 2, 3, 4, 0x88.toByte(), 0x13, 0, 0))
+                scope.launch {
+                    delay(400)
+                    val w = BufferWriter()
+                    w.writeByte(MeshCoreConstants.PUSH_CODE_TRACE_DATA)
+                    w.writeByte(0)
+                    w.writeByte(2) // pathLen = 2 hops
+                    w.writeByte(0) // flags
+                    w.writeUInt32LE(tag)
+                    w.writeUInt32LE(auth)
+                    w.writeByte(0x4E) // RPT-Giewont
+                    w.writeByte(0x10) // Bob
+                    w.writeByte((8.5 * 4).toInt())
+                    w.writeByte((6.0 * 4).toInt())
+                    _incomingFrames.emit(w.toBytes())
+                }
+            }
             MeshCoreConstants.CMD_SEND_PATH_DISCOVERY_REQ -> {
                 val prefix = if (frame.size >= 8) frame.copyOfRange(2, 8) else ByteArray(6)
                 _incomingFrames.emit(byteArrayOf(MeshCoreConstants.RESP_CODE_SENT.toByte(), 1, 5, 6, 7, 8, 0x88.toByte(), 0x13, 0, 0))

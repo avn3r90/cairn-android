@@ -12,6 +12,7 @@ import com.cairn.meshcore.ui.screens.ChatThreadScreen
 import com.cairn.meshcore.ui.screens.ChatsScreen
 import com.cairn.meshcore.ui.screens.ConversationSummary
 import com.cairn.meshcore.ui.screens.HomeScreen
+import com.cairn.meshcore.ui.screens.NodesScreen
 import com.cairn.meshcore.ui.screens.ThemePickerScreen
 import com.cairn.meshcore.ui.theme.CairnTheme
 import com.cairn.meshcore.ui.theme.CairnThemeId
@@ -185,5 +186,47 @@ class MainUiTest {
         }
         composeRule.onNodeWithText("Test sygnału ąęółżźćń").assertIsDisplayed()
         composeRule.onNodeWithText("Aa").assertIsDisplayed()
+    }
+
+    @Test
+    fun nodesScreenDisplaysNodesAndTrafficTab() {
+        val rpt = ContactEntity(
+            publicKeyHex = "4e".repeat(32),
+            prefixHex = "4e".repeat(6),
+            name = "RPT-Giewont",
+            typeCode = 2,
+            flags = 1,
+            outPathLen = 1,
+            outPathHex = "4e",
+            lastAdvertTimestamp = System.currentTimeMillis() / 1000L - 60,
+            latitude = 49.2510,
+            longitude = 19.9340,
+            lastModified = 0L
+        )
+        composeRule.setContent {
+            CairnTheme(themeId = CairnThemeId.DARK) {
+                NodesScreen(
+                    contacts = listOf(rpt),
+                    packets = emptyList(),
+                    selfInfo = null,
+                    lastTraceSummary = null,
+                    isPolish = true,
+                    onOpenChat = {},
+                    onShowOnMap = {},
+                    onToggleFavorite = {},
+                    onDiscoverPath = {},
+                    onResetPath = {},
+                    onTracePath = {},
+                    onShareZeroHop = {},
+                    onRemoveContact = {},
+                    onExportUri = { null },
+                    onImportUri = { _, _ -> true }
+                )
+            }
+        }
+        composeRule.onNodeWithText("Mój QR").assertIsDisplayed()
+        composeRule.onNodeWithText("+ Dodaj / QR").assertIsDisplayed()
+        composeRule.onNodeWithText("RPT-Giewont").assertIsDisplayed()
+        composeRule.onNodeWithText("Log ruchu (0)").assertIsDisplayed()
     }
 }

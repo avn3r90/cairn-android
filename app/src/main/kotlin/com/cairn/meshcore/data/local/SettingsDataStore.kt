@@ -25,7 +25,11 @@ data class AppPreferences(
     val lastTcpPort: Int = MeshCoreConstants.DEFAULT_TCP_PORT,
     val quickRepliesRaw: String = "",
     val recentEmojisRaw: String = "",
-    val defaultFloodScope: String = ""
+    val defaultFloodScope: String = "",
+    val mapTileSource: String = "OSM_ONLINE",
+    val offlineTilesPath: String = "",
+    val mapShowRoutes: Boolean = true,
+    val mapShowOnlyFavorites: Boolean = false
 )
 
 class SettingsDataStore(private val context: Context) {
@@ -43,6 +47,10 @@ class SettingsDataStore(private val context: Context) {
         val QUICK_REPLIES = stringPreferencesKey("quick_replies")
         val RECENT_EMOJIS = stringPreferencesKey("recent_emojis")
         val DEFAULT_SCOPE = stringPreferencesKey("default_flood_scope")
+        val MAP_TILE_SOURCE = stringPreferencesKey("map_tile_source")
+        val OFFLINE_TILES_PATH = stringPreferencesKey("offline_tiles_path")
+        val MAP_SHOW_ROUTES = booleanPreferencesKey("map_show_routes")
+        val MAP_SHOW_ONLY_FAVS = booleanPreferencesKey("map_show_only_favs")
     }
 
     val preferences: Flow<AppPreferences> = context.dataStore.data.map { p ->
@@ -59,7 +67,11 @@ class SettingsDataStore(private val context: Context) {
             lastTcpPort = p[Keys.LAST_TCP_PORT] ?: MeshCoreConstants.DEFAULT_TCP_PORT,
             quickRepliesRaw = p[Keys.QUICK_REPLIES] ?: "",
             recentEmojisRaw = p[Keys.RECENT_EMOJIS] ?: "",
-            defaultFloodScope = p[Keys.DEFAULT_SCOPE] ?: ""
+            defaultFloodScope = p[Keys.DEFAULT_SCOPE] ?: "",
+            mapTileSource = p[Keys.MAP_TILE_SOURCE] ?: "OSM_ONLINE",
+            offlineTilesPath = p[Keys.OFFLINE_TILES_PATH] ?: "",
+            mapShowRoutes = p[Keys.MAP_SHOW_ROUTES] ?: true,
+            mapShowOnlyFavorites = p[Keys.MAP_SHOW_ONLY_FAVS] ?: false
         )
     }
 
@@ -93,6 +105,22 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setDefaultFloodScope(region: String) {
         context.dataStore.edit { it[Keys.DEFAULT_SCOPE] = region }
+    }
+
+    suspend fun setMapTileSource(source: String) {
+        context.dataStore.edit { it[Keys.MAP_TILE_SOURCE] = source }
+    }
+
+    suspend fun setOfflineTilesPath(path: String) {
+        context.dataStore.edit { it[Keys.OFFLINE_TILES_PATH] = path }
+    }
+
+    suspend fun setMapShowRoutes(show: Boolean) {
+        context.dataStore.edit { it[Keys.MAP_SHOW_ROUTES] = show }
+    }
+
+    suspend fun setMapShowOnlyFavorites(onlyFavs: Boolean) {
+        context.dataStore.edit { it[Keys.MAP_SHOW_ONLY_FAVS] = onlyFavs }
     }
 
     suspend fun saveLastBle(address: String, name: String) {

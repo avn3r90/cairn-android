@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.core.content.ContextCompat
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -61,8 +62,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -324,26 +327,63 @@ fun ChatThreadScreen(
                         val region = msg.scopeRegion?.takeIf { it.isNotBlank() }
                             ?: defaultScopeRegion?.takeIf { it.isNotBlank() }
                         val hashSize = if (msg.pathHashBytes in 1..3) msg.pathHashBytes else pathHashBytes.coerceIn(1, 3)
-                        val statusText = buildString {
-                            append("${msg.heardCount} rpt")
-                            if (region != null) append(" · $region")
-                            append(" · ${hashSize}B")
-                            append(" · $timeStr")
-                            if (msg.isOutgoing && !msg.isChannel) {
-                                when (msg.deliveryStatus) {
-                                    0 -> append(if (msg.retryLabel != null) " · ${msg.retryLabel}" else " · …")
-                                    1 -> append(" ✓")
-                                    2 -> append(" ✓✓")
-                                    3 -> append(if (isPolish) " · nie dostarczono !" else " · not delivered !")
+                        val hopsVal = msg.hopCount ?: 0
+                        val metaColor = if (msg.deliveryStatus == 3) c.danger else c.textSecondary
+                        val hashColor = when (hashSize) {
+                            1 -> c.danger
+                            2 -> c.warn
+                            else -> c.ok
+                        }
+                        Row(
+                            modifier = Modifier.padding(top = 3.dp, start = 4.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "$timeStr / ${hopsVal}h /",
+                                style = t.monoData.copy(fontSize = 10.sp),
+                                color = metaColor
+                            )
+                            Text(
+                                text = "${hashSize}B",
+                                style = t.monoData.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                color = hashColor
+                            )
+                            val suffixText = buildString {
+                                if (region != null) append("/ $region")
+                                if (msg.isOutgoing && !msg.isChannel) {
+                                    when (msg.deliveryStatus) {
+                                        0 -> append(if (msg.retryLabel != null) " / ${msg.retryLabel}" else " / …")
+                                        1 -> append(" ✓")
+                                        2 -> append(" ✓✓")
+                                        3 -> append(if (isPolish) " / nie dostarczono !" else " / not delivered !")
+                                    }
                                 }
                             }
+                            if (suffixText.isNotEmpty()) {
+                                Text(
+                                    text = suffixText,
+                                    style = t.monoData.copy(fontSize = 10.sp),
+                                    color = metaColor
+                                )
+                            }
+                            if (msg.altPathsCount > 0) {
+                                Text(
+                                    text = "/",
+                                    style = t.monoData.copy(fontSize = 10.sp),
+                                    color = metaColor
+                                )
+                                BranchedArrowIcon(
+                                    color = c.accent,
+                                    modifier = Modifier.size(11.dp)
+                                )
+                                Text(
+                                    text = "${msg.altPathsCount}",
+                                    style = t.monoData.copy(fontSize = 10.sp),
+                                    color = c.accent
+                                )
+                            }
                         }
-                        Text(
-                            text = statusText,
-                            style = t.monoData.copy(fontSize = 10.sp),
-                            color = if (msg.deliveryStatus == 3) c.danger else c.textSecondary,
-                            modifier = Modifier.padding(top = 3.dp, start = 4.dp, end = 4.dp)
-                        )
 
                         if (reactions.isNotEmpty()) {
                             FlowRow(
@@ -475,11 +515,20 @@ fun ChatThreadScreen(
                 .border(1.dp, c.border)
                 .padding(horizontal = 8.dp, vertical = 6.dp)
         ) {
-            if (remainingBytes <= 20) {
+            if (draft.isNotEmpty()) {
+                val counterColor = when {
+                    remainingBytes < 0 -> c.danger
+                    remainingBytes <= 20 -> c.warn
+                    else -> c.textSecondary
+                }
                 Text(
-                    text = if (isPolish) "Pozostało $remainingBytes B" else "$remainingBytes B left",
-                    style = t.monoData,
-                    color = if (remainingBytes < 0) c.danger else c.warn,
+                    text = if (isPolish) {
+                        "${draft.length} zn. · $draftBytes/$maxBytes B (pozostało $remainingBytes B)"
+                    } else {
+                        "${draft.length} ch · $draftBytes/$maxBytes B ($remainingBytes B left)"
+                    },
+                    style = t.monoData.copy(fontSize = 10.sp),
+                    color = counterColor,
                     modifier = Modifier.align(Alignment.End).padding(bottom = 4.dp)
                 )
             }
@@ -759,6 +808,15 @@ fun ChatThreadScreen(
                     onValueChange = { pass = it },
                     label = { Text(if (isPolish) "Hasło (puste = gość)" else "Password (blank = guest)") },
                     singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = c.accent,
+                        unfocusedBorderColor = c.border,
+                        focusedTextColor = c.textPrimary,
+                        unfocusedTextColor = c.textPrimary,
+                        focusedLabelColor = c.accent,
+                        unfocusedLabelColor = c.textSecondary,
+                        cursorColor = c.accent
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Button(
@@ -792,6 +850,15 @@ fun ChatThreadScreen(
                     onValueChange = { region = it },
                     label = { Text(if (isPolish) "np. pl-south (puste = brak)" else "e.g. us-west (blank = none)") },
                     singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = c.accent,
+                        unfocusedBorderColor = c.border,
+                        focusedTextColor = c.textPrimary,
+                        unfocusedTextColor = c.textPrimary,
+                        focusedLabelColor = c.accent,
+                        unfocusedLabelColor = c.textSecondary,
+                        cursorColor = c.accent
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Button(
@@ -990,4 +1057,22 @@ private fun getBestLastKnownLocation(context: Context): android.location.Locatio
     return providers
         .mapNotNull { p -> runCatching { lm.getLastKnownLocation(p) }.getOrNull() }
         .maxByOrNull { it.time }
+}
+
+@Composable
+private fun BranchedArrowIcon(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val sw = 1.6f
+        // Stem from left-center splitting into two arrows (top-right and bottom-right)
+        drawLine(color, Offset(w * 0.10f, h * 0.50f), Offset(w * 0.45f, h * 0.50f), sw, StrokeCap.Round)
+        drawLine(color, Offset(w * 0.45f, h * 0.50f), Offset(w * 0.85f, h * 0.22f), sw, StrokeCap.Round)
+        drawLine(color, Offset(w * 0.45f, h * 0.50f), Offset(w * 0.85f, h * 0.78f), sw, StrokeCap.Round)
+        // Arrowheads
+        drawLine(color, Offset(w * 0.65f, h * 0.18f), Offset(w * 0.85f, h * 0.22f), sw, StrokeCap.Round)
+        drawLine(color, Offset(w * 0.76f, h * 0.40f), Offset(w * 0.85f, h * 0.22f), sw, StrokeCap.Round)
+        drawLine(color, Offset(w * 0.65f, h * 0.82f), Offset(w * 0.85f, h * 0.78f), sw, StrokeCap.Round)
+        drawLine(color, Offset(w * 0.76f, h * 0.60f), Offset(w * 0.85f, h * 0.78f), sw, StrokeCap.Round)
+    }
 }

@@ -244,8 +244,21 @@ class RadioSessionManager(
             sendCommandExpecting(MeshCoreCommandBuilder.deviceQuery()) {
                 it is MeshCoreFrame.DeviceInfoFrame
             }
-            sendCommandExpecting(MeshCoreCommandBuilder.setDeviceTime(System.currentTimeMillis() / 1000L)) {
-                it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+            val prefs = settings.preferences.first()
+            if (prefs.autoSyncClock) {
+                sendCommandExpecting(MeshCoreCommandBuilder.setDeviceTime(System.currentTimeMillis() / 1000L)) {
+                    it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+                }
+            }
+            if (prefs.pathHashMode > 0) {
+                sendCommandExpecting(MeshCoreCommandBuilder.setPathHashMode(prefs.pathHashMode)) {
+                    it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+                }
+            }
+            if (prefs.defaultFloodScope.isNotBlank()) {
+                sendCommandExpecting(MeshCoreCommandBuilder.setDefaultFloodScope(prefs.defaultFloodScope)) {
+                    it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+                }
             }
             pendingContacts.clear()
             sendCommandExpecting(MeshCoreCommandBuilder.getContacts(), timeoutMs = 8_000L) {
@@ -288,6 +301,11 @@ class RadioSessionManager(
             while (isActive) {
                 delay(15_000L)
                 if (_state.value.isConnected) {
+                    if (settings.preferences.first().autoSyncClock) {
+                        sendCommandExpecting(MeshCoreCommandBuilder.setDeviceTime(System.currentTimeMillis() / 1000L)) {
+                            it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+                        }
+                    }
                     drainOfflineMessages()
                     refreshTelemetrySnapshot()
                 }
@@ -1039,11 +1057,14 @@ class RadioSessionManager(
             }
             is MeshCoreFrame.ChannelInfoFrame -> {
                 if (!frame.channel.isEmpty) {
+                    val existing = db.channelDao().observeAll().first().firstOrNull { it.index == frame.channel.index }
                     db.channelDao().upsert(
                         ChannelEntity(
                             index = frame.channel.index,
                             name = frame.channel.name,
-                            secretHex = frame.channel.secret.toHex()
+                            secretHex = frame.channel.secret.toHex(),
+                            isMuted = existing?.isMuted ?: false,
+                            scopeRegion = existing?.scopeRegion
                         )
                     )
                 }
@@ -1218,15 +1239,24 @@ class RadioSessionManager(
                 ) {
                     lastRxTextPacket = pkt
                     lastRxTextTimeMs = System.currentTimeMillis()
-                }
 
-                // Correlate heard repeats for recently sent message
-                val lastId = lastOutgoingMessageId
-                if (lastId != null && System.currentTimeMillis() - lastOutgoingTimeMs < 20_000L) {
-                    if (pkt?.payloadType == MeshCoreConstants.PAYLOAD_TYPE_TXT_MSG ||
-                        pkt?.payloadType == MeshCoreConstants.PAYLOAD_TYPE_GRP_TXT
-                    ) {
-                        db.messageDao().incrementHeard(lastId)
+                    // Correlate alternative paths by exact packetHashHex
+                    val hash = pkt.packetHashHex
+                    val newPath = pkt.pathBytes.toHex()
+                    if (hash.isNotEmpty() && newPath.isNotEmpty()) {
+                        val existing = db.messageDao().findByPacketHash(hash)
+                        if (existing != null && !newPath.equals(existing.pathHex, ignoreCase = true)) {
+                            val knownAlts = existing.altPathsJson.split("|").filter { it.isNotEmpty() }
+                            if (knownAlts.none { it.equals(newPath, ignoreCase = true) }) {
+                                val updatedAlts = (knownAlts + newPath).joinToString("|")
+                                db.messageDao().upsert(
+                                    existing.copy(
+                                        altPathsCount = existing.altPathsCount + 1,
+                                        altPathsJson = updatedAlts
+                                    )
+                                )
+                            }
+                        }
                     }
                 }
             }

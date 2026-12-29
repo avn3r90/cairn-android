@@ -2,6 +2,19 @@
 
 Wszystkie istotne zmiany w projekcie **CAIRN MeshCore Android** są dokumentowane w tym pliku.
 
+## [0.0.14] - 2026-12-29
+### Dodano
+- Stały licznik znaków i bajtów UTF-8 podczas pisania wiadomości zgodnie z limitami protokołu MeshCore.
+- Informacja o liczbie hopów (`Nh`) i liczbie alternatywnych ścieżek (z rozgałęzioną strzałką przy `packetHashHex`) pod chmurką wiadomości.
+- Kolorowanie rozmiaru hasha ścieżki: `1B` (czerwony), `2B` (żółty), `3B` (zielony).
+- Format stopki pod wiadomością rozdzielony ukośnikiem: `HH:mm / Nh / XB / region`.
+- Kafelek **Ostatnie adverty (ADV)** na dole ekranu głównego, **uptime** urządzenia obok godziny u góry ekranu oraz domyślnie włączona opcja **Auto-synchronizacja zegara radia**.
+- Ekran zarządzania regionami (`RegionsScreen`) w Ustawieniach umożliwiający tworzenie regionów (np. `waw`), ustawianie domyślnego regionu i przypisywanie wybranych kanałów do regionu.
+
+### Naprawiono
+- Zachowywanie `scopeRegion` i `isMuted` kanałów przy ponownym połączeniu z radiem (`ChannelInfoFrame`) oraz odtwarzanie `pathHashMode` i `defaultFloodScope` podczas handshake'u.
+- Kolor tekstu wpisywanego w polach `OutlinedTextField` (region kanału i hasło pokoju).
+
 ## [0.0.13] - 2026-12-29
 ### Zmieniono
 - Usunięto przycisk i szufladę „Szybkie odpowiedzi” (`Aa`) z ekranu rozmowy (`ChatThreadScreen`).

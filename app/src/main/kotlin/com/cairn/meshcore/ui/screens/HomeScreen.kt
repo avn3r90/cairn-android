@@ -39,11 +39,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cairn.meshcore.data.geo.GeoHelpers
 import com.cairn.meshcore.data.local.BatterySampleEntity
 import com.cairn.meshcore.data.local.ContactEntity
 import com.cairn.meshcore.data.local.MessageEntity
 import com.cairn.meshcore.data.local.PacketLogEntity
 import com.cairn.meshcore.data.session.RadioSessionState
+import com.cairn.meshcore.protocol.ContactType
 import com.cairn.meshcore.ui.components.CairnCard
 import com.cairn.meshcore.ui.components.CairnIcons
 import com.cairn.meshcore.ui.components.CairnTab
@@ -359,12 +361,15 @@ fun HomeScreen(
             }
         }
 
-        // 8. WadaMesh-style RF Spectrum & Waterfall tile
+        // 8. Recent Adverts (ADV) adaptive bottom tile
         item(span = { GridItemSpan(columns) }) {
-            CairnSpectrumTile(
-                session = session,
-                recentPackets = recentPackets,
-                modifier = Modifier.fillMaxWidth().height(spectrumHeight)
+            val maxVisibleRows = ((spectrumHeight.value - 42f) / 24f).toInt().coerceIn(3, 6)
+            RecentAdvertsTile(
+                contacts = contacts,
+                isPolish = s.cardChats == "CZATY",
+                maxRows = maxVisibleRows,
+                modifier = Modifier.fillMaxWidth().height(spectrumHeight),
+                onClick = { onNavigateTab(CairnTab.NODES) }
             )
         }
     }
@@ -372,174 +377,93 @@ fun HomeScreen(
 }
 
 @Composable
-private fun CairnSpectrumTile(
-    session: RadioSessionState,
-    recentPackets: List<PacketLogEntity>,
-    modifier: Modifier = Modifier
+private fun RecentAdvertsTile(
+    contacts: List<ContactEntity>,
+    isPolish: Boolean,
+    maxRows: Int,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
 ) {
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
-    val freqLabel = session.selfInfo?.let { "${"%.3f".format(Locale.US, it.freqMHz)} MHz" } ?: "---.--- MHz"
-    val rbwLabel = session.selfInfo?.let { "RBW ${it.bwKHz.toInt()}k" } ?: "RBW --"
-    val noiseDbm = session.radioStats?.noiseFloorDbm ?: -134
-    val lastRssi = session.radioStats?.lastRssiDbm ?: recentPackets.firstOrNull()?.rssiDbm ?: noiseDbm
-    val peakDbm = recentPackets.take(24).maxOfOrNull { it.rssiDbm } ?: session.radioStats?.lastRssiDbm
+    val recent = remember(contacts, maxRows) {
+        contacts
+            .filter { it.lastAdvertTimestamp > 0L }
+            .sortedByDescending { it.lastAdvertTimestamp }
+            .take(maxRows)
+    }
 
     CairnCard(
         modifier = modifier,
-        accentOverride = c.accent
+        accentOverride = c.tabNodes,
+        onClick = onClick
     ) {
-        // WadaMesh top bar: RBW, span/CH, peak
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(text = rbwLabel, style = t.monoData, color = c.textSecondary)
-                Text(text = "CH $freqLabel", style = t.monoData, color = c.textSecondary)
-            }
             Text(
-                text = if (peakDbm != null) "peak $peakDbm" else "peak --",
+                text = if (isPolish) "OSTATNIE ADVERTY (ADV)" else "RECENT ADVERTS (ADV)",
+                style = t.labelCaps,
+                color = c.tabNodes
+            )
+            Text(
+                text = "${contacts.size} węzłów",
                 style = t.monoData,
-                color = c.warn
+                color = c.textSecondary
             )
         }
-        Spacer(Modifier.height(4.dp))
-
-        val bins = 64
-        val packetSamples = remember(recentPackets, noiseDbm, lastRssi) {
-            val base = FloatArray(bins) { noiseDbm.toFloat().coerceIn(-134f, -80f) }
-            val recent = recentPackets.take(bins)
-            recent.forEachIndexed { idx, pkt ->
-                val targetBin = ((bins / 2) + ((idx - recent.size / 2) / 2)).coerceIn(2, bins - 3)
-                base[targetBin] = maxOf(base[targetBin], pkt.rssiDbm.toFloat())
-                base[targetBin - 1] = maxOf(base[targetBin - 1], (pkt.rssiDbm - 8).toFloat())
-                base[targetBin + 1] = maxOf(base[targetBin + 1], (pkt.rssiDbm - 8).toFloat())
-            }
-            base[bins / 2] = maxOf(base[bins / 2], lastRssi.toFloat())
-            base
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            // Left dBm axis + rainbow color legend bar (WadaMesh style)
-            Column(
-                modifier = Modifier
-                    .width(28.dp)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.SpaceBetween,
-                horizontalAlignment = Alignment.End
-            ) {
-                Column(
-                    modifier = Modifier.weight(0.45f),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                    horizontalAlignment = Alignment.End
-                ) {
-                    Text("-80", style = t.monoData.copy(fontSize = 9.sp), color = c.textSecondary)
-                    Text("-107", style = t.monoData.copy(fontSize = 9.sp), color = c.textSecondary)
-                    Text("-134", style = t.monoData.copy(fontSize = 9.sp), color = c.textSecondary)
-                }
-                Spacer(Modifier.height(4.dp))
-                Column(
-                    modifier = Modifier
-                        .weight(0.55f)
-                        .width(10.dp)
-                        .clip(RoundedCornerShape(2.dp)),
-                    verticalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    listOf(
-                        Color(0xFFFF1E1E),
-                        Color(0xFFFFFF00),
-                        Color(0xFF00FF3B),
-                        Color(0xFF00F0FF),
-                        Color(0xFF002BFF)
-                    ).forEach { barCol ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .background(barCol)
-                        )
+        Spacer(Modifier.height(6.dp))
+        if (recent.isEmpty()) {
+            Text(
+                text = if (isPolish) "Brak odebranych advertów" else "No adverts received yet",
+                style = t.bodySmall,
+                color = c.textDim
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                recent.forEach { node ->
+                    val type = ContactType.fromCode(node.typeCode)
+                    val typeColor = when (type) {
+                        ContactType.REPEATER -> c.warn
+                        ContactType.ROOM -> c.tabChats
+                        ContactType.SENSOR -> c.ok
+                        else -> c.tabNodes
                     }
-                }
-            }
-
-            // Right plots: top cyan line + bottom blue rainbow waterfall
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(0.45f)
-                        .clip(RoundedCornerShape(CairnRadii.xs))
-                        .background(Color(0xFF070C10))
-                        .border(1.dp, c.border, RoundedCornerShape(CairnRadii.xs))
-                ) {
-                    val w = size.width
-                    val h = size.height
-                    fun dbmToY(dbm: Float): Float {
-                        val clamped = dbm.coerceIn(-134f, -80f)
-                        val norm = (clamped - (-134f)) / 54f
-                        return h - (norm * h * 0.88f) - 3f
+                    val pathStr = when {
+                        node.outPathLen == 0xFF -> "Flood"
+                        node.outPathLen == 0 -> "0h"
+                        else -> "${node.outPathLen and 63}h"
                     }
-                    listOf(-80f, -107f, -134f).forEach { lvl ->
-                        val y = dbmToY(lvl)
-                        drawLine(
-                            color = Color.White.copy(alpha = 0.09f),
-                            start = Offset(0f, y),
-                            end = Offset(w, y),
-                            strokeWidth = 1f
-                        )
-                    }
-                    val stepW = w / bins
-                    val livePath = Path()
-                    packetSamples.forEachIndexed { idx, dbm ->
-                        val x = idx * stepW
-                        val y = dbmToY(dbm)
-                        if (idx == 0) livePath.moveTo(x, y) else livePath.lineTo(x, y)
-                    }
-                    drawPath(livePath, color = Color(0xFF22D3EE), style = Stroke(width = 2.0f))
-                }
-
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(0.55f)
-                        .clip(RoundedCornerShape(CairnRadii.xs))
-                        .background(Color(0xFF0012FF))
-                ) {
-                    val rows = 16
-                    val rowH = size.height / rows
-                    val colW = size.width / bins
-                    for (r in 0 until rows) {
-                        val pkt = recentPackets.getOrNull(r)
-                        val rowBase = noiseDbm.toFloat().coerceIn(-134f, -80f)
-                        for (col in 0 until bins) {
-                            val isCenter = kotlin.math.abs(col - bins / 2) <= 2
-                            val dbm = if (pkt != null && isCenter) pkt.rssiDbm.toFloat() else rowBase
-                            val norm = ((dbm - (-134f)) / 54f).coerceIn(0f, 1f)
-                            val cellColor = when {
-                                norm > 0.78f -> Color(0xFFFF1E1E)
-                                norm > 0.58f -> Color(0xFFFFFF00)
-                                norm > 0.40f -> Color(0xFF00FF3B)
-                                norm > 0.24f -> Color(0xFF00F0FF)
-                                else -> Color(0xFF0012FF)
-                            }
-                            drawRect(
-                                color = cellColor,
-                                topLeft = Offset(col * colW, r * rowH),
-                                size = Size(colW + 0.5f, rowH + 0.5f)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = type.name.take(3),
+                                style = t.monoData.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                color = typeColor
+                            )
+                            Text(
+                                text = node.name,
+                                style = t.bodySmall,
+                                color = c.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
+                        Text(
+                            text = "$pathStr · ${GeoHelpers.formatRelativeTime(node.lastAdvertTimestamp, isPolish)}",
+                            style = t.monoData.copy(fontSize = 10.sp),
+                            color = c.textSecondary
+                        )
                     }
                 }
             }

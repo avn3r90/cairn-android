@@ -45,11 +45,13 @@ fun SettingsScreen(
     prefs: AppPreferences,
     onOpenConnect: () -> Unit,
     onOpenRadioSettings: () -> Unit,
+    onOpenRegions: () -> Unit = {},
     onOpenThemes: () -> Unit,
     onToggleLanguage: (String) -> Unit,
     onToggleAutoReconnect: (Boolean) -> Unit,
     onToggleBackgroundService: (Boolean) -> Unit,
-    onToggleAutoRetry: (Boolean) -> Unit
+    onToggleAutoRetry: (Boolean) -> Unit,
+    onToggleAutoSyncClock: (Boolean) -> Unit = {}
 ) {
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
@@ -92,6 +94,19 @@ fun SettingsScreen(
                 subtitle = session.selfInfo?.let { "${"%.3f".format(it.freqMHz)} MHz · SF${it.sf}" } ?: s.noData,
                 subtitleColor = c.textSecondary,
                 onClick = onOpenRadioSettings
+            )
+        }
+
+        item {
+            val savedCount = prefs.savedRegionsRaw.split("\n").count { it.isNotBlank() }
+            val defTxt = prefs.defaultFloodScope.ifBlank { if (isPolish) "brak domyślnego" else "none" }
+            SettingsMenuRow(
+                icon = CairnIcons.MapGps,
+                iconTint = c.tabChats,
+                title = if (isPolish) "Regiony (Flood Scope)" else "Regions (Flood Scope)",
+                subtitle = if (isPolish) "Domyślny: $defTxt · Zapisanych: $savedCount" else "Default: $defTxt · Saved: $savedCount",
+                subtitleColor = c.accent,
+                onClick = onOpenRegions
             )
         }
 
@@ -158,6 +173,14 @@ fun SettingsScreen(
                 title = if (isPolish) "Auto-ponawianie (3× trasa · 2× flood)" else "Auto-retry (3× path · 2× flood)",
                 checked = prefs.autoRetryEnabled,
                 onCheckedChange = onToggleAutoRetry
+            )
+        }
+
+        item {
+            SettingsToggleRow(
+                title = if (isPolish) "Auto-synchronizacja zegara radia" else "Auto-sync radio clock",
+                checked = prefs.autoSyncClock,
+                onCheckedChange = onToggleAutoSyncClock
             )
         }
 

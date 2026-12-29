@@ -51,6 +51,7 @@ import com.cairn.meshcore.ui.screens.MessageRoutePreview
 import com.cairn.meshcore.ui.screens.NodesScreen
 import com.cairn.meshcore.ui.screens.QuickRepliesScreen
 import com.cairn.meshcore.ui.screens.RadioSettingsScreen
+import com.cairn.meshcore.ui.screens.RegionsScreen
 import com.cairn.meshcore.ui.screens.RepeaterAdminScreen
 import com.cairn.meshcore.ui.screens.SettingsScreen
 import com.cairn.meshcore.ui.screens.SpectrumScreen
@@ -63,7 +64,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 enum class SubRoute {
-    NONE, CONNECT, THEMES, QUICK_REPLIES, RADIO_SETTINGS, REPEATER_ADMIN, SPECTRUM
+    NONE, CONNECT, THEMES, QUICK_REPLIES, RADIO_SETTINGS, REPEATER_ADMIN, SPECTRUM, REGIONS
 }
 
 class MainActivity : ComponentActivity() {
@@ -199,6 +200,7 @@ private fun CairnRootContent(
         SubRoute.RADIO_SETTINGS -> if (isPolish) "Ustawienia radia" else "Radio settings"
         SubRoute.REPEATER_ADMIN -> adminTargetContact?.name ?: "Admin"
         SubRoute.SPECTRUM -> "Spectrum"
+        SubRoute.REGIONS -> if (isPolish) "Regiony" else "Regions"
         SubRoute.NONE -> when {
             selectedTab == CairnTab.CHATS && activeConversation != null -> activeConversation.title
             selectedTab == CairnTab.HOME -> session.selfInfo?.nodeName ?: "CAIRN"
@@ -380,6 +382,47 @@ private fun CairnRootContent(
                         recentPackets = packets,
                         isPolish = isPolish
                     )
+
+                    SubRoute.REGIONS -> {
+                        val savedRegions = remember(prefs.savedRegionsRaw) {
+                            prefs.savedRegionsRaw.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
+                        }
+                        RegionsScreen(
+                            savedRegions = savedRegions,
+                            defaultRegion = prefs.defaultFloodScope,
+                            channels = channels,
+                            isPolish = isPolish,
+                            onAddRegion = { region ->
+                                scope.launch {
+                                    app.settingsDataStore.setSavedRegions(savedRegions + region)
+                                }
+                            },
+                            onRemoveRegion = { region ->
+                                scope.launch {
+                                    app.settingsDataStore.setSavedRegions(savedRegions.filterNot { it.equals(region, ignoreCase = true) })
+                                    if (prefs.defaultFloodScope.equals(region, ignoreCase = true)) {
+                                        app.sessionManager.setDefaultFloodScope("")
+                                    }
+                                    channels.filter { it.scopeRegion.equals(region, ignoreCase = true) }.forEach { ch ->
+                                        app.database.channelDao().setScope(ch.index, null)
+                                    }
+                                }
+                            },
+                            onSetDefaultRegion = { region ->
+                                scope.launch {
+                                    app.sessionManager.setDefaultFloodScope(region)
+                                    if (region.isNotBlank() && savedRegions.none { it.equals(region, ignoreCase = true) }) {
+                                        app.settingsDataStore.setSavedRegions(savedRegions + region)
+                                    }
+                                }
+                            },
+                            onAssignChannelRegion = { chIdx, region ->
+                                scope.launch {
+                                    app.database.channelDao().setScope(chIdx, region)
+                                }
+                            }
+                        )
+                    }
 
                     SubRoute.NONE -> when (selectedTab) {
                         CairnTab.HOME -> HomeScreen(
@@ -631,6 +674,7 @@ private fun CairnRootContent(
                             prefs = prefs,
                             onOpenConnect = { subRoute = SubRoute.CONNECT },
                             onOpenRadioSettings = { subRoute = SubRoute.RADIO_SETTINGS },
+                            onOpenRegions = { subRoute = SubRoute.REGIONS },
                             onOpenThemes = { subRoute = SubRoute.THEMES },
                             onToggleLanguage = { tag ->
                                 scope.launch { app.settingsDataStore.setLanguageTag(tag) }
@@ -643,6 +687,14 @@ private fun CairnRootContent(
                             },
                             onToggleAutoRetry = { en ->
                                 scope.launch { app.settingsDataStore.setAutoRetry(en) }
+                            },
+                            onToggleAutoSyncClock = { en ->
+                                scope.launch {
+                                    app.settingsDataStore.setAutoSyncClock(en)
+                                    if (en && session.isConnected) {
+                                        app.sessionManager.syncDeviceClock()
+                                    }
+                                }
                             }
                         )
                     }

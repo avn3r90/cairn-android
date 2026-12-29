@@ -56,6 +56,8 @@ data class MessageEntity(
     val scopeRegion: String? = null,
     val pathHashBytes: Int = 1,
     val heardCount: Int = 0,
+    val altPathsCount: Int = 0,
+    val altPathsJson: String = "",
     val snrDb: Double? = null,
     val hopCount: Int? = null,
     val isRead: Boolean = false
@@ -145,6 +147,9 @@ interface MessageDao {
     @Query("SELECT * FROM messages WHERE expectedAckHash = :ackHash AND isOutgoing = 1 LIMIT 1")
     suspend fun findByAckHash(ackHash: Long): MessageEntity?
 
+    @Query("SELECT * FROM messages WHERE packetHashHex = :packetHashHex LIMIT 1")
+    suspend fun findByPacketHash(packetHashHex: String): MessageEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(message: MessageEntity)
 
@@ -193,7 +198,7 @@ interface BatteryDao {
         PacketLogEntity::class,
         BatterySampleEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -215,6 +220,13 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE messages ADD COLUMN altPathsCount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE messages ADD COLUMN altPathsJson TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -222,7 +234,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "cairn_meshcore.db"
                 )
-                    .addMigrations(MIGRATION_2_3)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
                     .fallbackToDestructiveMigrationFrom(1)
                     .build()
                     .also { instance = it }

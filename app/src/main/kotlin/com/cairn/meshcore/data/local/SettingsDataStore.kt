@@ -30,7 +30,9 @@ data class AppPreferences(
     val offlineTilesPath: String = "",
     val mapShowRoutes: Boolean = true,
     val mapShowOnlyFavorites: Boolean = false,
-    val pathHashMode: Int = 0
+    val pathHashMode: Int = 0,
+    val autoSyncClock: Boolean = true,
+    val savedRegionsRaw: String = ""
 )
 
 class SettingsDataStore(private val context: Context) {
@@ -53,6 +55,8 @@ class SettingsDataStore(private val context: Context) {
         val MAP_SHOW_ROUTES = booleanPreferencesKey("map_show_routes")
         val MAP_SHOW_ONLY_FAVS = booleanPreferencesKey("map_show_only_favs")
         val PATH_HASH_MODE = intPreferencesKey("path_hash_mode")
+        val AUTO_SYNC_CLOCK = booleanPreferencesKey("auto_sync_clock")
+        val SAVED_REGIONS = stringPreferencesKey("saved_regions")
     }
 
     val preferences: Flow<AppPreferences> = context.dataStore.data.map { p ->
@@ -74,7 +78,9 @@ class SettingsDataStore(private val context: Context) {
             offlineTilesPath = p[Keys.OFFLINE_TILES_PATH] ?: "",
             mapShowRoutes = p[Keys.MAP_SHOW_ROUTES] ?: true,
             mapShowOnlyFavorites = p[Keys.MAP_SHOW_ONLY_FAVS] ?: false,
-            pathHashMode = (p[Keys.PATH_HASH_MODE] ?: 0).coerceIn(0, 2)
+            pathHashMode = (p[Keys.PATH_HASH_MODE] ?: 0).coerceIn(0, 2),
+            autoSyncClock = p[Keys.AUTO_SYNC_CLOCK] ?: true,
+            savedRegionsRaw = p[Keys.SAVED_REGIONS] ?: ""
         )
     }
 
@@ -128,6 +134,16 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setPathHashMode(mode: Int) {
         context.dataStore.edit { it[Keys.PATH_HASH_MODE] = mode.coerceIn(0, 2) }
+    }
+
+    suspend fun setAutoSyncClock(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_SYNC_CLOCK] = enabled }
+    }
+
+    suspend fun setSavedRegions(regions: List<String>) {
+        context.dataStore.edit {
+            it[Keys.SAVED_REGIONS] = regions.map { r -> r.trim() }.filter { r -> r.isNotEmpty() }.distinct().joinToString("\n")
+        }
     }
 
     suspend fun saveLastBle(address: String, name: String) {

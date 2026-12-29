@@ -165,6 +165,23 @@ fun CairnStatusBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                val uptimeText = session.coreStats?.uptimeSeconds?.let { sec ->
+                    val d = sec / 86400
+                    val h = (sec % 86400) / 3600
+                    val m = (sec % 3600) / 60
+                    when {
+                        d > 0 -> "up ${d}d${h}h"
+                        h > 0 -> "up ${h}h${m}m"
+                        else -> "up ${m}m"
+                    }
+                }
+                if (uptimeText != null && session.isConnected) {
+                    Text(
+                        text = uptimeText,
+                        style = t.monoData.copy(fontSize = 10.sp),
+                        color = c.accent
+                    )
+                }
                 Text(
                     text = clockText,
                     style = t.monoData,

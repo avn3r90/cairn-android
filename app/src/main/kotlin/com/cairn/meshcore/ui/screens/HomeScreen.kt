@@ -25,7 +25,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,20 +78,21 @@ fun HomeScreen(
     val t = LocalCairnTypography.current
     val s = LocalCairnStrings.current
     val columns = if (isWideScreen) 3 else 2
+    var showPin by remember { mutableStateOf(false) }
 
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(c.background)
     ) {
-        val spectrumHeight = (maxHeight - 475.dp).coerceIn(155.dp, 240.dp)
+        val advertsHeight = (maxHeight - 448.dp).coerceIn(106.dp, 180.dp)
 
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            contentPadding = PaddingValues(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
         // Telemetry strip & connect prompt
         item(span = { GridItemSpan(columns) }) {
@@ -138,14 +142,14 @@ fun HomeScreen(
         // 1. Battery
         item {
             CairnCard(
-                modifier = Modifier.fillMaxWidth().height(126.dp),
+                modifier = Modifier.fillMaxWidth().height(108.dp),
                 onClick = onOpenQuickPanel
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(CairnIcons.Power, null, tint = c.ok, modifier = Modifier.size(16.dp))
                     Text(text = s.cardBattery, style = t.labelCaps, color = c.textSecondary)
                 }
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(2.dp))
                 val pctStr = session.batteryPercent?.let { "$it%" } ?: "--%"
                 val mvStr = session.battery?.let { "${"%.2f".format(it.batteryVolts)} V" } ?: s.noData
                 Text(text = pctStr, style = t.metricLarge, color = c.textPrimary)
@@ -154,7 +158,7 @@ fun HomeScreen(
                 BatterySparkline(
                     samples = batteryHistory,
                     lineColor = c.ok,
-                    modifier = Modifier.fillMaxWidth().height(22.dp)
+                    modifier = Modifier.fillMaxWidth().height(16.dp)
                 )
             }
         }
@@ -162,7 +166,7 @@ fun HomeScreen(
         // 2. Chats
         item {
             CairnCard(
-                modifier = Modifier.fillMaxWidth().height(126.dp),
+                modifier = Modifier.fillMaxWidth().height(108.dp),
                 onClick = { onNavigateTab(CairnTab.CHATS) }
             ) {
                 Row(
@@ -216,7 +220,7 @@ fun HomeScreen(
         // 3. Nodes
         item {
             CairnCard(
-                modifier = Modifier.fillMaxWidth().height(126.dp),
+                modifier = Modifier.fillMaxWidth().height(108.dp),
                 onClick = { onNavigateTab(CairnTab.NODES) }
             ) {
                 Row(
@@ -248,7 +252,7 @@ fun HomeScreen(
         // 4. Radio LoRa
         item {
             CairnCard(
-                modifier = Modifier.fillMaxWidth().height(126.dp),
+                modifier = Modifier.fillMaxWidth().height(108.dp),
                 onClick = onOpenQuickPanel
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -270,7 +274,7 @@ fun HomeScreen(
         // 5. GPS / Map
         item {
             CairnCard(
-                modifier = Modifier.fillMaxWidth().height(126.dp),
+                modifier = Modifier.fillMaxWidth().height(108.dp),
                 onClick = { onNavigateTab(CairnTab.MAP) }
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -297,15 +301,30 @@ fun HomeScreen(
 
         // 6. Connection
         item {
+            val pin = session.deviceInfo?.blePin?.takeIf { it > 0 }
             CairnCard(
-                modifier = Modifier.fillMaxWidth().height(126.dp),
-                onClick = onOpenConnect
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(CairnIcons.Wifi, null, tint = c.accent, modifier = Modifier.size(16.dp))
-                    Text(text = s.cardConnection, style = t.labelCaps, color = c.textSecondary)
+                modifier = Modifier.fillMaxWidth().height(108.dp),
+                onClick = {
+                    if (pin != null) showPin = !showPin else onOpenConnect()
                 }
-                Spacer(Modifier.height(6.dp))
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(CairnIcons.Wifi, null, tint = c.accent, modifier = Modifier.size(16.dp))
+                        Text(text = s.cardConnection, style = t.labelCaps, color = c.textSecondary)
+                    }
+                    Text(
+                        text = "›",
+                        style = t.titleCard,
+                        color = c.accent,
+                        modifier = Modifier.clickable { onOpenConnect() }.padding(horizontal = 4.dp)
+                    )
+                }
+                Spacer(Modifier.height(2.dp))
                 val statusLabel = if (session.isConnected) s.connected else s.disconnected
                 Text(
                     text = statusLabel,
@@ -320,9 +339,12 @@ fun HomeScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                val pin = session.deviceInfo?.blePin?.takeIf { it > 0 }
                 if (pin != null) {
-                    Text(text = "PIN: $pin", style = t.monoData, color = c.accent)
+                    Text(
+                        text = if (showPin) "PIN: $pin" else "PIN: ******",
+                        style = t.monoData,
+                        color = c.accent
+                    )
                 }
             }
         }
@@ -363,12 +385,12 @@ fun HomeScreen(
 
         // 8. Recent Adverts (ADV) adaptive bottom tile
         item(span = { GridItemSpan(columns) }) {
-            val maxVisibleRows = ((spectrumHeight.value - 42f) / 24f).toInt().coerceIn(3, 6)
+            val maxVisibleRows = ((advertsHeight.value - 40f) / 22f).toInt().coerceIn(3, 5)
             RecentAdvertsTile(
                 contacts = contacts,
                 isPolish = s.cardChats == "CZATY",
                 maxRows = maxVisibleRows,
-                modifier = Modifier.fillMaxWidth().height(spectrumHeight),
+                modifier = Modifier.fillMaxWidth().height(advertsHeight),
                 onClick = { onNavigateTab(CairnTab.NODES) }
             )
         }

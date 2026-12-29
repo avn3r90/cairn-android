@@ -2,6 +2,11 @@
 
 Wszystkie istotne zmiany w projekcie **CAIRN MeshCore Android** są dokumentowane w tym pliku.
 
+## [0.0.17] - 2026-12-29
+### Zmieniono
+- Zmniejszono wysokość głównych kafelków na ekranie `Home` (`108.dp`) i dopasowano rozmiar kafelka `Ostatnie adverty (ADV)` do wolnego miejsca na dole ekranu.
+- Ukryto PIN BLE na kafelku `Połączenie` jako `PIN: ******` — tapnięcie w kafelek odsłania/ukrywa PIN.
+
 ## [0.0.16] - 2026-12-29
 ### Naprawiono
 - Automatyczne przewijanie listy wiadomości do samego dołu po wysunięciu klawiatury (`WindowInsets.ime` + `onSizeChanged`), aby ostatnie wiadomości pozostawały widoczne podczas pisania.

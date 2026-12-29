@@ -125,6 +125,7 @@ fun ChatThreadScreen(
     onReact: (MessageEntity, String) -> Unit,
     onDeleteMessage: (MessageEntity) -> Unit,
     onMentionClick: (String) -> Unit = {},
+    onOpenDirectChat: (String) -> Unit = {},
     onHashtagClick: (String) -> Unit = {},
     onShowRouteOnMap: (MessageEntity) -> Unit = {},
     onResetPath: () -> Unit,
@@ -873,6 +874,18 @@ fun ChatThreadScreen(
                 }) {
                     Text(if (isPolish) "Odpowiedz (Reply)" else "Reply", style = t.titleCard, color = c.textPrimary)
                 }
+                if (!msg.isOutgoing && msg.isChannel && !msg.senderName.isNullOrBlank()) {
+                    CairnCard(modifier = Modifier.fillMaxWidth(), onClick = {
+                        onOpenDirectChat(msg.senderName)
+                        selectedMessage = null
+                    }) {
+                        Text(
+                            text = if (isPolish) "Wyślij wiadomość prywatną (${msg.senderName})" else "Send private message (${msg.senderName})",
+                            style = t.titleCard,
+                            color = c.accent
+                        )
+                    }
+                }
                 if (msg.isOutgoing && msg.deliveryStatus != 2) {
                     CairnCard(modifier = Modifier.fillMaxWidth(), onClick = {
                         onResend(msg)
@@ -883,18 +896,22 @@ fun ChatThreadScreen(
                 }
                 val hashSize = if (msg.pathHashBytes in 1..3) msg.pathHashBytes else pathHashBytes.coerceIn(1, 3)
                 val routeReadable = GeoHelpers.formatRouteReadable(msg.pathHex, hashSize, contacts)
-                if (routeReadable.isNotEmpty()) {
-                    Text(
-                        text = if (isPolish) "Trasa: $routeReadable" else "Route: $routeReadable",
-                        style = t.monoData,
-                        color = c.accent
-                    )
+                val routeHashes = GeoHelpers.formatRouteHashes(msg.pathHex, hashSize)
+                if (routeReadable.isNotEmpty() || routeHashes.isNotEmpty()) {
+                    if (routeReadable.isNotEmpty()) {
+                        Text(
+                            text = if (isPolish) "Trasa: $routeReadable" else "Route: $routeReadable",
+                            style = t.monoData,
+                            color = c.accent
+                        )
+                    }
+                    val copyText = routeHashes.ifEmpty { routeReadable }
                     CairnCard(modifier = Modifier.fillMaxWidth(), onClick = {
-                        clipboard.setText(AnnotatedString(routeReadable))
+                        clipboard.setText(AnnotatedString(copyText))
                         selectedMessage = null
                     }) {
                         Text(
-                            text = if (isPolish) "Kopiuj ścieżkę ($routeReadable)" else "Copy route ($routeReadable)",
+                            text = if (isPolish) "Kopiuj ścieżkę ($copyText)" else "Copy route ($copyText)",
                             style = t.titleCard,
                             color = c.accent
                         )

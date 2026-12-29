@@ -111,6 +111,18 @@ object GeoHelpers {
         val hops = resolveRawPathHops(pathHex, pathHashBytes, allContacts)
         return hops.joinToString(" > ") { (prefix, contact) -> contact?.name ?: prefix }
     }
+
+    fun formatRouteHashes(
+        pathHex: String,
+        pathHashBytes: Int
+    ): String {
+        val hexCharsPerHop = (pathHashBytes.coerceIn(1, 3)) * 2
+        val clean = pathHex.trim().lowercase()
+        if (clean.length < hexCharsPerHop) return ""
+        return clean.chunked(hexCharsPerHop)
+            .filter { it.length == hexCharsPerHop }
+            .joinToString(" > ")
+    }
 }
 
 /**

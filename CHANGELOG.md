@@ -2,6 +2,13 @@
 
 Wszystkie istotne zmiany w projekcie **CAIRN MeshCore Android** są dokumentowane w tym pliku.
 
+## [0.0.27] - 2026-12-29
+### Dodano
+- Opcja **Wyślij wiadomość prywatną (`nick`)** w menu po przytrzymaniu wiadomości na kanale.
+
+### Zmieniono
+- Kopiowanie ścieżki RPT pakietu kopiuje wyłącznie hashe w formacie `ab42 > cd51 > ff11` (dla `1B`/`2B`/`3B`) bez nazw węzłów.
+
 ## [0.0.26] - 2026-12-29
 ### Dodano
 - Lista wcześniej podłączanych Companionów pod aktywnym urządzeniem i przyciskiem **Rozłącz** na ekranie połączenia (z możliwością szybkiego przełączenia).

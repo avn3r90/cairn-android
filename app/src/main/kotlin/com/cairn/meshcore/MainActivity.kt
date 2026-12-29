@@ -689,6 +689,33 @@ private fun CairnRootContent(
                                             inspectedMentionContact = match
                                         }
                                     },
+                                    onOpenDirectChat = { nick ->
+                                        val match = contacts.firstOrNull { it.name.equals(nick, ignoreCase = true) }
+                                        if (match == null) {
+                                            app.sessionManager.showNotice(
+                                                if (isPolish) "Nie odebrano Advert od tego użytkownika" else "No Advert received from this user",
+                                                isError = true
+                                            )
+                                        } else {
+                                            val dmKey = match.prefixHex
+                                            pendingConversation = summaries.firstOrNull {
+                                                it.key == dmKey || it.key == match.publicKeyHex
+                                            } ?: ConversationSummary(
+                                                key = dmKey,
+                                                title = match.name,
+                                                isChannel = false,
+                                                isPublicChannel = false,
+                                                isRoom = match.typeCode == 3,
+                                                isMuted = false,
+                                                lastMessage = null,
+                                                unreadCount = 0,
+                                                contact = match,
+                                                channel = null
+                                            )
+                                            activeConversationKey = dmKey
+                                            selectedTab = CairnTab.CHATS
+                                        }
+                                    },
                                     onHashtagClick = { rawTag ->
                                         val normalized = if (rawTag.startsWith("#")) rawTag else "#$rawTag"
                                         val existing = channels.firstOrNull { ch ->

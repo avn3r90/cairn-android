@@ -3,6 +3,7 @@ package com.cairn.meshcore
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import com.cairn.meshcore.data.chat.ChatHelpers
 import com.cairn.meshcore.data.local.ChannelEntity
 import com.cairn.meshcore.data.local.ContactEntity
@@ -260,8 +261,14 @@ class MainUiTest {
             }
         }
         composeRule.onNodeWithText("RPT-Giewont").assertIsDisplayed()
-        composeRule.onNodeWithText("Telemetria LPP").assertIsDisplayed()
-        composeRule.onNodeWithText("KONSOLA CLI REPEATERA").assertIsDisplayed()
+        composeRule.onNodeWithText("Przegląd").assertIsDisplayed()
+        composeRule.onNodeWithText("Ustawienia RPT").assertIsDisplayed()
+        composeRule.onNodeWithText("CLI + Polecenia").assertIsDisplayed()
+        composeRule.onNodeWithText("Telemetria").assertIsDisplayed()
+        composeRule.onNodeWithText("CLI + Polecenia").performClick()
+        composeRule.onNodeWithText("KATALOG GOTOWYCH POLECEŃ").assertIsDisplayed()
+        composeRule.onNodeWithText("Ustawienia RPT").performClick()
+        composeRule.onNodeWithText("PODSTAWOWE").assertIsDisplayed()
     }
 
     @Test

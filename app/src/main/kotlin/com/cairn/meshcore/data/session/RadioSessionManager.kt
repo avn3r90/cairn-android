@@ -100,6 +100,8 @@ data class RadioSessionState(
     val repeaterStatus: RepeaterStatus? = null,
     val repeaterTelemetry: List<LppReading> = emptyList(),
     val repeaterCliHistory: List<Pair<String, String>> = emptyList(),
+    val repeaterSettingsCache: Map<String, String> = emptyMap(),
+    val repeaterIsAdmin: Boolean? = null,
     val autoAddFlags: Int = 0x0F,
     val autoAddMaxHops: Int = 3,
     val defaultFloodScope: String = "",
@@ -148,6 +150,7 @@ class RadioSessionManager(
         isAppInForeground = inForeground
         activeConversationKey = conversationKey
     }
+    private var lastRepeaterGetKey: String? = null
     private var activeDiscoverTag: Long? = null
     private var discoverTimeoutJob: Job? = null
     private var pollJob: Job? = null
@@ -672,6 +675,9 @@ class RadioSessionManager(
             it is MeshCoreFrame.PushLoginSuccess || it is MeshCoreFrame.PushLoginFail || it is MeshCoreFrame.Error
         }
         val ok = res is MeshCoreFrame.PushLoginSuccess
+        if (res is MeshCoreFrame.PushLoginSuccess) {
+            _state.update { it.copy(repeaterIsAdmin = res.permissions > 0) }
+        }
         showNotice(
             if (ok) "Zalogowano do ${contact.name}" else "Brak odpowiedzi z pokoju ${contact.name}",
             isError = !ok
@@ -902,7 +908,9 @@ class RadioSessionManager(
             it.copy(
                 repeaterStatus = null,
                 repeaterTelemetry = emptyList(),
-                repeaterCliHistory = emptyList()
+                repeaterCliHistory = emptyList(),
+                repeaterSettingsCache = emptyMap(),
+                repeaterIsAdmin = null
             )
         }
     }
@@ -947,6 +955,9 @@ class RadioSessionManager(
     suspend fun sendRepeaterCli(contact: ContactEntity, command: String) {
         val cmd = command.trim()
         if (cmd.isEmpty()) return
+        lastRepeaterGetKey = if (cmd.startsWith("get ", ignoreCase = true)) {
+            cmd.substring(4).trim()
+        } else null
         _state.update { it.copy(repeaterCliHistory = (it.repeaterCliHistory + (">" to cmd)).takeLast(40)) }
         val res = sendCommandExpecting(
             MeshCoreCommandBuilder.sendTextMsg(
@@ -1238,8 +1249,19 @@ class RadioSessionManager(
                 if (contact?.isBlocked == true) return
 
                 if (m.txtType == MeshCoreConstants.TXT_TYPE_CLI_DATA) {
+                    val replyText = m.text
+                    val getKey = lastRepeaterGetKey
+                    if (getKey != null && replyText.startsWith(">")) {
+                        val value = replyText.removePrefix(">").trim()
+                        lastRepeaterGetKey = null
+                        _state.update {
+                            it.copy(repeaterSettingsCache = it.repeaterSettingsCache + (getKey to value))
+                        }
+                    } else if (replyText.contains("reboot", ignoreCase = true)) {
+                        showNotice("Zapisano — wymagany reboot repeatera!")
+                    }
                     _state.update {
-                        it.copy(repeaterCliHistory = (it.repeaterCliHistory + ("<" to m.text)).takeLast(40))
+                        it.copy(repeaterCliHistory = (it.repeaterCliHistory + ("<" to replyText)).takeLast(40))
                     }
                     return
                 }

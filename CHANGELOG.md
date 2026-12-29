@@ -2,6 +2,12 @@
 
 Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
 
+## [0.0.31] - 2026-12-29
+### Dodano
+- Rozbudowany 3-zakładkowy panel administracji repeaterem (RPT) na wzór `meshcore-open` i oficjalnego klienta MeshCore: **Przegląd** (szybkie akcje, status, telemetria CayenneLPP, ostatnie odpowiedzi), **Ustawienia RPT** (pogrupowane formularze `get`/`set` dla parametrów podstawowych, radia LoRa, lokalizacji/advertów i haseł) oraz **CLI + Polecenia** (konsola + przeszukiwalny katalog gotowych poleceń w kategoriach).
+- Cache odpowiedzi `get <klucz>` oraz wskaźnik uprawnień sesji (`ADMIN` / `GOŚĆ`) w `RadioSessionManager`.
+- Uporządkowany `README.md` z podsumowaniem projektu, nawiązaniem stylistycznym do CAIRN, pełną listą funkcji oraz zrzutami ekranu w `docs/screenshots/`.
+
 ## [0.0.30] - 2026-12-29
 ### Zmieniono
 - Ostrzegawcze kolory czcionki, licznika i ramki przy kończącym się limicie znaków (`≤ 20` stonowany bursztynowy, `≤ 5` czerwony), dostosowane do motywów ciemnych i jasnych.

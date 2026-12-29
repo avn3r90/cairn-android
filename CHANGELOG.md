@@ -2,6 +2,10 @@
 
 Wszystkie istotne zmiany w projekcie **CAIRN MeshCore Android** są dokumentowane w tym pliku.
 
+## [0.0.7] - 2026-12-29
+### Naprawiono
+- Naprawiono zapis parametrów radia LoRa (`CMD_SET_RADIO_PARAMS`): częstotliwość jest teraz wysyłana w kHz (`freqHz / 1000`) zgodnie z firmware'em MeshCore (`150000..2500000`), oraz ograniczono moc TX do `maxTxPowerDbm` urządzenia.
+
 ## [0.0.6] - 2026-12-29
 ### Naprawiono
 - Zachowywanie historii rozmów po aktualizacji i restarcie aplikacji (dodano jawną migrację Room `MIGRATION_2_3`, zwiększono limit `observeRecent` do 2000 oraz dodano automatyczne wznawianie połączenia z ostatnim urządzeniem przy starcie).

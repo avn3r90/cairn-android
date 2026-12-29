@@ -177,7 +177,7 @@ object MeshCoreCommandBuilder {
     ): ByteArray {
         val w = BufferWriter()
         w.writeByte(MeshCoreConstants.CMD_SET_RADIO_PARAMS)
-        w.writeUInt32LE(freqHz)
+        w.writeUInt32LE(freqHz / 1000L) // MeshCore firmware expects frequency in kHz (150000..2500000)
         w.writeUInt32LE(bwHz)
         w.writeByte(sf)
         w.writeByte(cr)

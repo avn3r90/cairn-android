@@ -187,7 +187,8 @@ fun RadioSettingsScreen(
                         val b = ((bwKHz.replace(",", ".").toDoubleOrNull() ?: 62.5) * 1_000.0).toLong()
                         val s = (sf.toIntOrNull() ?: 8).coerceIn(7, 12)
                         val cRate = (cr.toIntOrNull() ?: 5).coerceIn(5, 8)
-                        val tx = (txPower.toIntOrNull() ?: 22).coerceIn(1, 30)
+                        val maxTx = (self?.maxTxPowerDbm ?: 22).coerceAtLeast(1)
+                        val tx = (txPower.toIntOrNull() ?: maxTx).coerceIn(-9, maxTx)
                         onSaveLora(f, b, s, cRate, tx)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = c.tabRadio, contentColor = c.onAccent),

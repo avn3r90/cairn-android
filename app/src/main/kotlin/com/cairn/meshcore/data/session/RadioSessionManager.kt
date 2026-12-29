@@ -112,6 +112,7 @@ class RadioSessionManager(
     val rfPulse: SharedFlow<RfPulseType> = _rfPulse.asSharedFlow()
 
     private val commandMutex = Mutex()
+    private val drainMutex = Mutex()
     private var activeTransport: RadioTransport? = null
     private var transportFactory: (() -> RadioTransport)? = null
     private var manualDisconnect = false
@@ -186,9 +187,13 @@ class RadioSessionManager(
 
         frameCollectJob = scope.launch {
             transport.incomingFrames.collect { raw ->
-                _rfPulse.tryEmit(RfPulseType.RX)
-                val parsed = MeshCoreFrameParser.parse(raw)
-                handleIncomingFrame(parsed)
+                try {
+                    _rfPulse.tryEmit(RfPulseType.RX)
+                    val parsed = MeshCoreFrameParser.parse(raw)
+                    handleIncomingFrame(parsed)
+                } catch (_: Throwable) {
+                    // Never allow a single malformed frame or DB error to kill the RX collector
+                }
             }
         }
 
@@ -261,16 +266,18 @@ class RadioSessionManager(
     }
 
     private suspend fun drainOfflineMessages() {
-        repeat(64) {
-            val reply = sendCommandExpecting(MeshCoreCommandBuilder.syncNextMessage(), timeoutMs = 3_000L) {
-                it is MeshCoreFrame.ContactMsgRecv ||
-                    it is MeshCoreFrame.ChannelMsgRecv ||
-                    it is MeshCoreFrame.ChannelDataRecv ||
-                    it is MeshCoreFrame.NoMoreMessages ||
-                    it is MeshCoreFrame.Error
-            }
-            if (reply == null || reply is MeshCoreFrame.NoMoreMessages || reply is MeshCoreFrame.Error) {
-                return
+        drainMutex.withLock {
+            repeat(64) {
+                val reply = sendCommandExpecting(MeshCoreCommandBuilder.syncNextMessage(), timeoutMs = 3_000L) {
+                    it is MeshCoreFrame.ContactMsgRecv ||
+                        it is MeshCoreFrame.ChannelMsgRecv ||
+                        it is MeshCoreFrame.ChannelDataRecv ||
+                        it is MeshCoreFrame.NoMoreMessages ||
+                        it is MeshCoreFrame.Error
+                }
+                if (reply == null || reply is MeshCoreFrame.NoMoreMessages || reply is MeshCoreFrame.Error) {
+                    return
+                }
             }
         }
     }
@@ -281,6 +288,7 @@ class RadioSessionManager(
             while (isActive) {
                 delay(15_000L)
                 if (_state.value.isConnected) {
+                    drainOfflineMessages()
                     refreshTelemetrySnapshot()
                 }
             }

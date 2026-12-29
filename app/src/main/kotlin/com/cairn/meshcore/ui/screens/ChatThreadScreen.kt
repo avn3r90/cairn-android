@@ -306,33 +306,33 @@ fun ChatThreadScreen(
                             }
 
                             Text(text = msg.text, style = t.body, color = c.textPrimary)
+                        }
 
-                            Spacer(Modifier.height(4.dp))
-                            val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault())
-                                .format(Date(msg.timestampSeconds * 1000L))
-                            val region = msg.scopeRegion?.takeIf { it.isNotBlank() }
-                                ?: defaultScopeRegion?.takeIf { it.isNotBlank() }
-                            val hashSize = if (msg.pathHashBytes in 1..3) msg.pathHashBytes else pathHashBytes.coerceIn(1, 3)
-                            val statusText = buildString {
-                                append("${msg.heardCount} rpt")
-                                if (region != null) append(" · $region")
-                                append(" · ${hashSize}B")
-                                append(" · $timeStr")
-                                if (msg.isOutgoing && !msg.isChannel) {
-                                    when (msg.deliveryStatus) {
-                                        0 -> append(if (msg.retryLabel != null) " · ${msg.retryLabel}" else " · …")
-                                        1 -> append(" ✓")
-                                        2 -> append(" ✓✓")
-                                        3 -> append(if (isPolish) " · nie dostarczono !" else " · not delivered !")
-                                    }
+                        val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault())
+                            .format(Date(msg.timestampSeconds * 1000L))
+                        val region = msg.scopeRegion?.takeIf { it.isNotBlank() }
+                            ?: defaultScopeRegion?.takeIf { it.isNotBlank() }
+                        val hashSize = if (msg.pathHashBytes in 1..3) msg.pathHashBytes else pathHashBytes.coerceIn(1, 3)
+                        val statusText = buildString {
+                            append("${msg.heardCount} rpt")
+                            if (region != null) append(" · $region")
+                            append(" · ${hashSize}B")
+                            append(" · $timeStr")
+                            if (msg.isOutgoing && !msg.isChannel) {
+                                when (msg.deliveryStatus) {
+                                    0 -> append(if (msg.retryLabel != null) " · ${msg.retryLabel}" else " · …")
+                                    1 -> append(" ✓")
+                                    2 -> append(" ✓✓")
+                                    3 -> append(if (isPolish) " · nie dostarczono !" else " · not delivered !")
                                 }
                             }
-                            Text(
-                                text = statusText,
-                                style = t.monoData.copy(fontSize = 10.sp),
-                                color = if (msg.deliveryStatus == 3) c.danger else c.textSecondary
-                            )
                         }
+                        Text(
+                            text = statusText,
+                            style = t.monoData.copy(fontSize = 10.sp),
+                            color = if (msg.deliveryStatus == 3) c.danger else c.textSecondary,
+                            modifier = Modifier.padding(top = 3.dp, start = 4.dp, end = 4.dp)
+                        )
 
                         if (reactions.isNotEmpty()) {
                             FlowRow(

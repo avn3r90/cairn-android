@@ -2,6 +2,14 @@
 
 Wszystkie istotne zmiany w projekcie **CAIRN MeshCore Android** są dokumentowane w tym pliku.
 
+## [0.0.6] - 2026-12-29
+### Naprawiono
+- Zachowywanie historii rozmów po aktualizacji i restarcie aplikacji (dodano jawną migrację Room `MIGRATION_2_3`, zwiększono limit `observeRecent` do 2000 oraz dodano automatyczne wznawianie połączenia z ostatnim urządzeniem przy starcie).
+- Zabezpieczono pętlę odbioru ramek RX przed przerwaniem oraz zsynchronizowano `drainOfflineMessages` z `drainMutex` i okresowym odpytywaniem w `startPolling()`, aby wiadomości przychodzące zawsze docierały do aplikacji.
+
+### Zmieniono
+- Przeniesiono stopkę wiadomości (`rpt`, region, `1B`/`2B`/`3B`, godzina, status) pod chmurkę wiadomości — w chmurce pozostaje sama treść wiadomości.
+
 ## [0.0.5] - 2026-12-29
 ### Dodano
 - Podpowiadanie nicków użytkowników po wpisaniu `@` w polu wiadomości (wstawia `@[Nick] `).

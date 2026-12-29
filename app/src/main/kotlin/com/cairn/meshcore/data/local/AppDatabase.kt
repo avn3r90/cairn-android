@@ -130,7 +130,7 @@ interface ChannelDao {
 
 @Dao
 interface MessageDao {
-    @Query("SELECT * FROM messages ORDER BY timestampSeconds DESC LIMIT 300")
+    @Query("SELECT * FROM messages ORDER BY timestampSeconds DESC LIMIT 2000")
     fun observeRecent(): Flow<List<MessageEntity>>
 
     @Query("SELECT * FROM messages WHERE conversationKey = :conversationKey ORDER BY timestampSeconds ASC")
@@ -207,13 +207,25 @@ abstract class AppDatabase : RoomDatabase() {
         @Volatile
         private var instance: AppDatabase? = null
 
+        private val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE messages ADD COLUMN pathHex TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE messages ADD COLUMN scopeRegion TEXT")
+                db.execSQL("ALTER TABLE messages ADD COLUMN pathHashBytes INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "cairn_meshcore.db"
-                ).fallbackToDestructiveMigration().build().also { instance = it }
+                )
+                    .addMigrations(MIGRATION_2_3)
+                    .fallbackToDestructiveMigrationFrom(1)
+                    .build()
+                    .also { instance = it }
             }
     }
 }

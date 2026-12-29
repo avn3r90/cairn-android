@@ -58,6 +58,7 @@ import com.cairn.meshcore.ui.screens.buildConversationSummaries
 import com.cairn.meshcore.ui.theme.CairnTheme
 import com.cairn.meshcore.ui.theme.CairnThemeId
 import com.cairn.meshcore.ui.theme.LocalCairnColors
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 enum class SubRoute {
@@ -94,6 +95,25 @@ class MainActivity : ComponentActivity() {
                     MeshForegroundService.start(this@MainActivity)
                 } else if (!prefs.backgroundServiceEnabled) {
                     MeshForegroundService.stop(this@MainActivity)
+                }
+            }
+
+            // Auto-reconnect on app restart if enabled and last device is saved
+            LaunchedEffect(Unit) {
+                val p = app.settingsDataStore.preferences.first()
+                if (p.autoReconnect && !app.sessionManager.state.value.isConnected) {
+                    when (p.lastTransportType) {
+                        "BLE" -> if (p.lastBleAddress.isNotBlank()) {
+                            app.sessionManager.connectWith {
+                                BleRadioTransport(app, p.lastBleAddress, p.lastBleName.ifBlank { p.lastBleAddress })
+                            }
+                        }
+                        "TCP" -> if (p.lastTcpHost.isNotBlank()) {
+                            app.sessionManager.connectWith {
+                                TcpRadioTransport(p.lastTcpHost, p.lastTcpPort)
+                            }
+                        }
+                    }
                 }
             }
 

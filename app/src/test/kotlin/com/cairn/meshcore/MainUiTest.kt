@@ -121,8 +121,7 @@ class MainUiTest {
                 )
             }
         }
-        composeRule.onNodeWithText("+ Nowa").assertIsDisplayed()
-        composeRule.onNodeWithText("+ Kanał").assertIsDisplayed()
+        composeRule.onNodeWithText("⋮").assertIsDisplayed()
         composeRule.onNodeWithText("#Public").assertIsDisplayed()
     }
 

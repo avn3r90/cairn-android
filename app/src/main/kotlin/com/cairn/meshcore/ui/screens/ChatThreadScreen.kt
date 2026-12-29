@@ -191,12 +191,24 @@ fun ChatThreadScreen(
         visibleMessages.indexOfFirst { !it.isRead && !it.isOutgoing }
     }
 
-    LaunchedEffect(conversation.key, visibleMessages.size) {
-        onMarkRead()
+    var jumpedToInitialUnread by remember(conversation.key) { mutableStateOf(false) }
+
+    LaunchedEffect(conversation.key) {
+        val unreadIdx = visibleMessages.indexOfFirst { !it.isRead && !it.isOutgoing }
         if (visibleMessages.isNotEmpty()) {
-            val target = if (firstUnreadIdx >= 0) firstUnreadIdx else visibleMessages.lastIndex
+            val target = if (unreadIdx >= 0) unreadIdx else visibleMessages.lastIndex
+            jumpedToInitialUnread = unreadIdx >= 0
             listState.scrollToItem(target)
         }
+        onMarkRead()
+    }
+
+    LaunchedEffect(visibleMessages.size) {
+        onMarkRead()
+        if (visibleMessages.isNotEmpty() && !jumpedToInitialUnread) {
+            listState.scrollToItem(visibleMessages.lastIndex)
+        }
+        jumpedToInitialUnread = false
     }
 
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0

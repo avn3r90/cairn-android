@@ -2,6 +2,15 @@
 
 Wszystkie istotne zmiany w projekcie **CAIRN MeshCore Android** są dokumentowane w tym pliku.
 
+## [0.0.23] - 2026-12-29
+### Dodano
+- Menu `⋮` w zakładce **Czaty** zamiast dużych przycisków `+ Nowa` / `+ Kanał` (opcje: *Nowy kanał*, *Nowa wiadomość PW*, *Advert 0-hop*, *Advert Flood*, *Ustawienia*).
+- Podświetlanie całego wiersza kanału/rozmowy przy nieprzeczytanych wiadomościach wraz z dwoma licznikami: ogólnych nieprzeczytanych oraz wzmianek do mnie (`@N`), oraz automatyczne przewinięcie do pierwszej nieprzeczytanej wiadomości po wejściu na kanał.
+- Bezpośrednie przejście do rozmowy/kanału po tapnięciu w powiadomienie systemowe.
+
+### Zmieniono
+- Gdy użytkownik jest w aktywnym oknie danego kanału/rozmowy, nie wyskakuje powiadomienie banerowe u góry ekranu — odtwarzany jest wyłącznie dźwięk powiadomienia.
+
 ## [0.0.22] - 2026-12-29
 ### Naprawiono
 - Przebudowano obsługę danych węzłów na wzór `meshcore-open`:

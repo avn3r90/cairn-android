@@ -4,6 +4,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.RingtoneManager
 import androidx.core.app.NotificationCompat
 import com.cairn.meshcore.MainActivity
 import com.cairn.meshcore.data.chat.ChatHelpers
@@ -135,6 +136,15 @@ class RadioSessionManager(
 
     private var stateCollectJob: Job? = null
     private var frameCollectJob: Job? = null
+    @Volatile
+    private var activeConversationKey: String? = null
+    @Volatile
+    private var isAppInForeground: Boolean = false
+
+    fun setUiContext(inForeground: Boolean, conversationKey: String?) {
+        isAppInForeground = inForeground
+        activeConversationKey = conversationKey
+    }
     private var activeDiscoverTag: Long? = null
     private var discoverTimeoutJob: Job? = null
     private var pollJob: Job? = null
@@ -1255,9 +1265,12 @@ class RadioSessionManager(
                     )
                 )
                 val senderLabel = contact?.name ?: prefixHex.take(8)
-                showNotice("Nowa wiadomość od $senderLabel")
+                val inSameChat = isAppInForeground && activeConversationKey == prefixHex
+                if (!inSameChat) {
+                    showNotice("Nowa wiadomość od $senderLabel")
+                }
                 if (prefs.notifyDm) {
-                    notifyIncomingMessage(senderLabel, body)
+                    notifyIncomingMessage(senderLabel, body, conversationKey = prefixHex)
                 }
             }
             is MeshCoreFrame.ChannelMsgRecv -> {
@@ -1307,11 +1320,14 @@ class RadioSessionManager(
                         body.contains("@$selfNick", ignoreCase = true)
                     )
                 val title = ch?.name ?: "#Kanał ${m.channelIndex}"
+                val inSameChat = isAppInForeground && activeConversationKey == convKey
                 if (isMention && prefs.notifyMentions) {
-                    showNotice("Wzmianka od ${sender ?: "?"} ($title)")
-                    notifyIncomingMessage("Wzmianka · $title", "${sender ?: "?"}: $body")
+                    if (!inSameChat) {
+                        showNotice("Wzmianka od ${sender ?: "?"} ($title)")
+                    }
+                    notifyIncomingMessage("Wzmianka · $title", "${sender ?: "?"}: $body", conversationKey = convKey)
                 } else if (prefs.notifyChannel && ch?.isMuted != true) {
-                    notifyIncomingMessage(title, "${sender ?: "?"}: $body")
+                    notifyIncomingMessage(title, "${sender ?: "?"}: $body", conversationKey = convKey)
                 }
             }
             is MeshCoreFrame.BattAndStorage -> {
@@ -1509,12 +1525,29 @@ class RadioSessionManager(
         db.messageDao().upsert(target.copy(reactionsJson = ChatHelpers.addReaction(target.reactionsJson, emoji)))
     }
 
-    private fun notifyIncomingMessage(title: String, body: String) {
+    private fun notifyIncomingMessage(
+        title: String,
+        body: String,
+        conversationKey: String? = null
+    ) {
+        if (isAppInForeground && conversationKey != null && conversationKey == activeConversationKey) {
+            runCatching {
+                val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                RingtoneManager.getRingtone(appContext, uri)?.play()
+            }
+            return
+        }
         val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val intent = Intent(appContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (conversationKey != null) {
+                putExtra("open_conversation_key", conversationKey)
+            }
+        }
         val pi = PendingIntent.getActivity(
             appContext,
-            title.hashCode(),
-            Intent(appContext, MainActivity::class.java),
+            (conversationKey ?: title).hashCode(),
+            intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val notif = NotificationCompat.Builder(appContext, MeshForegroundService.CHANNEL_MESSAGES)

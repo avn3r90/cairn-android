@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,10 +20,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -82,6 +86,7 @@ data class ConversationSummary(
     val isMuted: Boolean,
     val lastMessage: MessageEntity?,
     val unreadCount: Int,
+    val unreadMentionCount: Int = 0,
     val contact: ContactEntity?,
     val channel: ChannelEntity?
 )
@@ -92,6 +97,7 @@ fun ChatsScreen(
     contacts: List<ContactEntity>,
     channels: List<ChannelEntity>,
     messages: List<MessageEntity>,
+    selfName: String? = null,
     isPolish: Boolean,
     channelSortMode: ChannelSortMode = ChannelSortMode.LATEST,
     channelManualOrder: List<Int> = emptyList(),
@@ -99,6 +105,9 @@ fun ChatsScreen(
     onChangeChannelSortMode: (ChannelSortMode) -> Unit = {},
     onUpdateChannelManualOrder: (List<Int>) -> Unit = {},
     onToggleFavoriteChannel: (Int) -> Unit = {},
+    onAdvertZeroHop: () -> Unit = {},
+    onAdvertFlood: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     onOpenConversation: (ConversationSummary) -> Unit,
     onJoinChannel: (String, ByteArray) -> Unit,
     onMarkAllRead: () -> Unit,
@@ -112,11 +121,12 @@ fun ChatsScreen(
     var filter by remember { mutableStateOf(ChatFilter.ALL) }
     var showNewPicker by remember { mutableStateOf(false) }
     var showJoinChannel by remember { mutableStateOf(false) }
+    var showTopMenu by remember { mutableStateOf(false) }
     var menuTarget by remember { mutableStateOf<ConversationSummary?>(null) }
 
-    val summaries = remember(contacts, channels, messages, channelSortMode, channelManualOrder, favoriteChannelIndices) {
+    val summaries = remember(contacts, channels, messages, selfName, channelSortMode, channelManualOrder, favoriteChannelIndices) {
         sortConversationSummaries(
-            summaries = buildConversationSummaries(contacts, channels, messages),
+            summaries = buildConversationSummaries(contacts, channels, messages, selfName),
             sortMode = channelSortMode,
             manualOrder = channelManualOrder,
             favoriteChannels = favoriteChannelIndices
@@ -139,57 +149,128 @@ fun ChatsScreen(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // + Nowa / + Kanał
+        // Filter chips + vertical 3-dots menu
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Button(
-                onClick = { showNewPicker = true },
-                colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
-                shape = RoundedCornerShape(CairnRadii.sm),
-                modifier = Modifier.weight(1f).height(48.dp)
-            ) {
-                Text(if (isPolish) "+ Nowa" else "+ New", style = t.titleCard)
-            }
-            Button(
-                onClick = { showJoinChannel = true },
-                colors = ButtonDefaults.buttonColors(containerColor = c.surface, contentColor = c.accent),
-                shape = RoundedCornerShape(CairnRadii.sm),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .border(c.borderWidth, c.border, RoundedCornerShape(CairnRadii.sm))
-            ) {
-                Text(if (isPolish) "+ Kanał" else "+ Channel", style = t.titleCard)
-            }
-        }
-
-        // Filter chips
-        Row(
-            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            val items = listOf(
-                ChatFilter.ALL to (if (isPolish) "Wszystkie" else "All"),
-                ChatFilter.UNREAD to (if (isPolish) "Nieprzecz." else "Unread"),
-                ChatFilter.PEOPLE to (if (isPolish) "Osoby" else "People"),
-                ChatFilter.CHANNELS to (if (isPolish) "Kanały" else "Channels")
-            )
-            items.forEach { (f, label) ->
-                val active = filter == f
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val items = listOf(
+                    ChatFilter.ALL to (if (isPolish) "Wszystkie" else "All"),
+                    ChatFilter.UNREAD to (if (isPolish) "Nieprzecz." else "Unread"),
+                    ChatFilter.PEOPLE to (if (isPolish) "Osoby" else "People"),
+                    ChatFilter.CHANNELS to (if (isPolish) "Kanały" else "Channels")
+                )
+                items.forEach { (f, label) ->
+                    val active = filter == f
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(CairnRadii.sm))
+                            .background(if (active) c.tabChats.copy(alpha = 0.2f) else c.surface)
+                            .border(1.dp, if (active) c.tabChats else c.border, RoundedCornerShape(CairnRadii.sm))
+                            .clickable { filter = f }
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            style = t.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (active) c.tabChats else c.textSecondary
+                        )
+                    }
+                }
+            }
+
+            Box {
                 Box(
                     modifier = Modifier
+                        .size(36.dp)
                         .clip(RoundedCornerShape(CairnRadii.sm))
-                        .background(if (active) c.tabChats.copy(alpha = 0.2f) else c.surface)
-                        .border(1.dp, if (active) c.tabChats else c.border, RoundedCornerShape(CairnRadii.sm))
-                        .clickable { filter = f }
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                        .background(c.surface)
+                        .border(1.dp, c.border, RoundedCornerShape(CairnRadii.sm))
+                        .clickable { showTopMenu = true },
+                    contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = label,
-                        style = t.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (active) c.tabChats else c.textSecondary
+                        text = "⋮",
+                        style = t.titlePage,
+                        color = c.textPrimary
+                    )
+                }
+                DropdownMenu(
+                    expanded = showTopMenu,
+                    onDismissRequest = { showTopMenu = false },
+                    modifier = Modifier.background(c.surface)
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = if (isPolish) "Nowy kanał" else "New channel",
+                                style = t.body,
+                                color = c.textPrimary
+                            )
+                        },
+                        onClick = {
+                            showTopMenu = false
+                            showJoinChannel = true
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = if (isPolish) "Nowa wiadomość PW" else "New direct message",
+                                style = t.body,
+                                color = c.textPrimary
+                            )
+                        },
+                        onClick = {
+                            showTopMenu = false
+                            showNewPicker = true
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "Advert 0-hop",
+                                style = t.body,
+                                color = c.accent
+                            )
+                        },
+                        onClick = {
+                            showTopMenu = false
+                            onAdvertZeroHop()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "Advert Flood",
+                                style = t.body,
+                                color = c.warn
+                            )
+                        },
+                        onClick = {
+                            showTopMenu = false
+                            onAdvertFlood()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = if (isPolish) "Ustawienia" else "Settings",
+                                style = t.body,
+                                color = c.textSecondary
+                            )
+                        },
+                        onClick = {
+                            showTopMenu = false
+                            onOpenSettings()
+                        }
                     )
                 }
             }
@@ -266,15 +347,31 @@ fun ChatsScreen(
                     SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(it.timestampSeconds * 1000L))
                 } ?: ""
 
+                val rowBg = when {
+                    item.unreadMentionCount > 0 -> c.warn.copy(alpha = 0.14f)
+                    item.unreadCount > 0 -> c.accentSoft
+                    else -> Color.Transparent
+                }
+                val rowBorder = when {
+                    item.unreadMentionCount > 0 -> c.warn.copy(alpha = 0.65f)
+                    item.unreadCount > 0 -> c.accent.copy(alpha = 0.55f)
+                    else -> Color.Transparent
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(CairnRadii.sm))
+                        .background(rowBg)
+                        .then(
+                            if (rowBorder != Color.Transparent) {
+                                Modifier.border(1.dp, rowBorder, RoundedCornerShape(CairnRadii.sm))
+                            } else Modifier
+                        )
                         .combinedClickable(
                             onClick = { onOpenConversation(item) },
                             onLongClick = { menuTarget = item }
                         )
-                        .padding(horizontal = 6.dp, vertical = 10.dp),
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -339,19 +436,37 @@ fun ChatsScreen(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
-                            if (item.unreadCount > 0) {
+                            if (item.unreadMentionCount > 0 || item.unreadCount > 0) {
                                 Spacer(Modifier.width(8.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(CairnRadii.pill))
-                                        .background(c.ok)
-                                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                                ) {
-                                    Text(
-                                        text = item.unreadCount.toString(),
-                                        style = t.monoData.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                                        color = c.onAccent
-                                    )
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    if (item.unreadMentionCount > 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(CairnRadii.pill))
+                                                .background(c.warn)
+                                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = "@${item.unreadMentionCount}",
+                                                style = t.monoData.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                                color = c.background
+                                            )
+                                        }
+                                    }
+                                    if (item.unreadCount > 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(CairnRadii.pill))
+                                                .background(c.ok)
+                                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = item.unreadCount.toString(),
+                                                style = t.monoData.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                                color = c.onAccent
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -514,10 +629,22 @@ fun ChatsScreen(
 fun buildConversationSummaries(
     contacts: List<ContactEntity>,
     channels: List<ChannelEntity>,
-    messages: List<MessageEntity>
+    messages: List<MessageEntity>,
+    selfName: String? = null
 ): List<ConversationSummary> {
     val result = mutableListOf<ConversationSummary>()
     val byKey = messages.groupBy { it.conversationKey }
+    val myNick = selfName?.trim().orEmpty()
+
+    fun countMentions(msgs: List<MessageEntity>): Int {
+        if (myNick.isEmpty()) return 0
+        return msgs.count {
+            !it.isRead && !it.isOutgoing && (
+                it.text.contains("@[$myNick]", ignoreCase = true) ||
+                    it.text.contains("@$myNick", ignoreCase = true)
+                )
+        }
+    }
 
     // 1. All joined channels (visible even before first message, per Cairn 141)
     for (ch in channels) {
@@ -534,6 +661,7 @@ fun buildConversationSummaries(
                 isMuted = ch.isMuted,
                 lastMessage = msgs.maxByOrNull { it.timestampSeconds },
                 unreadCount = msgs.count { !it.isRead && !it.isOutgoing },
+                unreadMentionCount = countMentions(msgs),
                 contact = null,
                 channel = ch
             )
@@ -555,6 +683,7 @@ fun buildConversationSummaries(
                 isMuted = false,
                 lastMessage = msgs.maxByOrNull { it.timestampSeconds },
                 unreadCount = msgs.count { !it.isRead && !it.isOutgoing },
+                unreadMentionCount = countMentions(msgs),
                 contact = contact,
                 channel = null
             )

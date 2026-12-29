@@ -1,5 +1,6 @@
 package com.cairn.meshcore
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -19,6 +20,7 @@ import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +29,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cairn.meshcore.data.local.AppPreferences
 import com.cairn.meshcore.data.transport.BleRadioTransport
@@ -69,6 +74,7 @@ import com.cairn.meshcore.ui.screens.buildConversationSummaries
 import com.cairn.meshcore.ui.theme.CairnTheme
 import com.cairn.meshcore.ui.theme.CairnThemeId
 import com.cairn.meshcore.ui.theme.LocalCairnColors
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -77,11 +83,23 @@ enum class SubRoute {
 }
 
 class MainActivity : ComponentActivity() {
+    private val pendingOpenConversationKey = MutableStateFlow<String?>(null)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra("open_conversation_key")?.let { key ->
+            pendingOpenConversationKey.value = key
+        }
+    }
 
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        intent?.getStringExtra("open_conversation_key")?.let { key ->
+            pendingOpenConversationKey.value = key
+        }
 
         val app = application as CairnApp
 
@@ -128,6 +146,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val openKey by pendingOpenConversationKey.collectAsStateWithLifecycle()
+
             CairnTheme(themeId = themeId) {
                 CompositionLocalProvider(LocalCairnStrings provides strings) {
                     CairnRootContent(
@@ -140,7 +160,9 @@ class MainActivity : ComponentActivity() {
                         messages = messages,
                         unreadCount = unreadCount,
                         packets = packets,
-                        batteryHistory = batteryHistory
+                        batteryHistory = batteryHistory,
+                        openConversationKey = openKey,
+                        onConsumedOpenConversationKey = { pendingOpenConversationKey.value = null }
                     )
                 }
             }
@@ -159,7 +181,9 @@ private fun CairnRootContent(
     messages: List<com.cairn.meshcore.data.local.MessageEntity>,
     unreadCount: Int,
     packets: List<com.cairn.meshcore.data.local.PacketLogEntity>,
-    batteryHistory: List<com.cairn.meshcore.data.local.BatterySampleEntity>
+    batteryHistory: List<com.cairn.meshcore.data.local.BatterySampleEntity>,
+    openConversationKey: String? = null,
+    onConsumedOpenConversationKey: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val c = LocalCairnColors.current
@@ -180,8 +204,69 @@ private fun CairnRootContent(
     var joinChannelPromptName by remember { mutableStateOf<String?>(null) }
     var nodeFilterState by remember { mutableStateOf(NodeFilterState()) }
 
-    val summaries = remember(contacts, channels, messages) {
-        buildConversationSummaries(contacts, channels, messages)
+    val summaries = remember(contacts, channels, messages, session.selfInfo?.nodeName) {
+        buildConversationSummaries(contacts, channels, messages, session.selfInfo?.nodeName)
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var inForeground by remember { mutableStateOf(true) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> inForeground = true
+                Lifecycle.Event.ON_PAUSE -> inForeground = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(inForeground, selectedTab, subRoute, activeConversationKey) {
+        val openChatKey = if (subRoute == SubRoute.NONE && selectedTab == CairnTab.CHATS) {
+            activeConversationKey
+        } else null
+        app.sessionManager.setUiContext(inForeground, openChatKey)
+    }
+
+    LaunchedEffect(openConversationKey, summaries) {
+        val key = openConversationKey ?: return@LaunchedEffect
+        val existing = summaries.firstOrNull { it.key == key }
+        if (existing != null) {
+            pendingConversation = existing
+        } else if (key.startsWith("ch:")) {
+            val idx = key.removePrefix("ch:").toIntOrNull()
+            val ch = idx?.let { i -> channels.firstOrNull { it.index == i } }
+            pendingConversation = ConversationSummary(
+                key = key,
+                title = ch?.let { if (it.name.startsWith("#")) it.name else "#${it.name}" } ?: "#$idx",
+                isChannel = true,
+                isPublicChannel = idx == 0,
+                isRoom = false,
+                isMuted = ch?.isMuted ?: false,
+                lastMessage = null,
+                unreadCount = 0,
+                contact = null,
+                channel = ch
+            )
+        } else {
+            val contact = contacts.firstOrNull { it.prefixHex == key || it.publicKeyHex == key }
+            pendingConversation = ConversationSummary(
+                key = key,
+                title = contact?.name ?: key.take(8),
+                isChannel = false,
+                isPublicChannel = false,
+                isRoom = contact?.typeCode == 3,
+                isMuted = false,
+                lastMessage = null,
+                unreadCount = 0,
+                contact = contact,
+                channel = null
+            )
+        }
+        activeConversationKey = key
+        subRoute = SubRoute.NONE
+        selectedTab = CairnTab.CHATS
+        onConsumedOpenConversationKey()
     }
     val activeConversation = remember(activeConversationKey, summaries, pendingConversation) {
         activeConversationKey?.let { key ->
@@ -469,6 +554,7 @@ private fun CairnRootContent(
                                     contacts = contacts,
                                     channels = channels,
                                     messages = messages,
+                                    selfName = session.selfInfo?.nodeName,
                                     isPolish = isPolish,
                                     channelSortMode = ChannelSortMode.fromCode(prefs.channelSortMode),
                                     channelManualOrder = remember(prefs.channelManualOrderRaw) {
@@ -486,6 +572,13 @@ private fun CairnRootContent(
                                     onToggleFavoriteChannel = { idx ->
                                         scope.launch { app.settingsDataStore.toggleFavoriteChannel(idx) }
                                     },
+                                    onAdvertZeroHop = {
+                                        scope.launch { app.sessionManager.sendSelfAdvert(flood = false) }
+                                    },
+                                    onAdvertFlood = {
+                                        scope.launch { app.sessionManager.sendSelfAdvert(flood = true) }
+                                    },
+                                    onOpenSettings = { selectedTab = CairnTab.SETTINGS },
                                     onOpenConversation = { summary ->
                                         pendingConversation = summary
                                         activeConversationKey = summary.key

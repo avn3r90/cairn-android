@@ -161,6 +161,7 @@ class RadioSessionManager(
 
     private val retryJobs = ConcurrentHashMap<String, Job>()
     private val pendingChannelAcks = ConcurrentHashMap<String, PendingChannelAck>()
+    private val pendingDmAcks = ConcurrentHashMap<Long, String>()
     private var lastOutgoingMessageId: String? = null
     private var lastOutgoingTimeMs: Long = 0L
     private var lastRxTextPacket: RawPacket? = null
@@ -189,6 +190,7 @@ class RadioSessionManager(
         retryJobs.values.forEach { it.cancel() }
         retryJobs.clear()
         pendingChannelAcks.clear()
+        pendingDmAcks.clear()
         runCatching { activeTransport?.disconnect() }
         activeTransport = null
         _state.update {
@@ -444,8 +446,9 @@ class RadioSessionManager(
             it is MeshCoreFrame.Sent || it is MeshCoreFrame.Error
         }
         if (reply is MeshCoreFrame.Sent) {
+            pendingDmAcks[reply.info.expectedAckHash] = msg.id
             val sent = msg.copy(
-                deliveryStatus = 1,
+                deliveryStatus = 0,
                 expectedAckHash = reply.info.expectedAckHash
             )
             db.messageDao().upsert(sent)
@@ -1217,7 +1220,9 @@ class RadioSessionManager(
                 }
             }
             is MeshCoreFrame.PushSendConfirmed -> {
-                val existing = db.messageDao().findByAckHash(frame.ackHash)
+                val mappedId = pendingDmAcks.remove(frame.ackHash)
+                val existing = (mappedId?.let { db.messageDao().getById(it) })
+                    ?: db.messageDao().findByAckHash(frame.ackHash)
                 if (existing != null) {
                     retryJobs[existing.id]?.cancel()
                     db.messageDao().upsert(existing.copy(deliveryStatus = 2, retryLabel = null))

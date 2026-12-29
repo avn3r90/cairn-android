@@ -1,4 +1,4 @@
-# CAIRN MeshCore Android
+# cairn-android
 
 Natywna aplikacja towarzysząca (**MeshCore Companion App**) dla Androida, której interfejs i funkcje inspirowane są firmware’em **CAIRN** oraz protokołem **MeshCore Companion Protocol**.
 

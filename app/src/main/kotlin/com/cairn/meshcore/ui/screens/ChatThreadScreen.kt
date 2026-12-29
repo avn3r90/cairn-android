@@ -613,7 +613,10 @@ fun ChatThreadScreen(
             }
         }
 
-        if (hasPendingOutgoing) {
+        val pendingOutgoingMsg = remember(messages) {
+            messages.lastOrNull { it.isOutgoing && it.deliveryStatus == 0 }
+        }
+        if (pendingOutgoingMsg != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -628,8 +631,9 @@ fun ChatThreadScreen(
                         .clip(CircleShape)
                         .background(c.warn)
                 )
+                val label = pendingOutgoingMsg.retryLabel?.let { " ($it)" }.orEmpty()
                 Text(
-                    text = if (isPolish) "Wysyłanie… oczekiwanie na ACK" else "Sending… waiting for ACK",
+                    text = if (isPolish) "Wysyłanie… oczekiwanie na ACK$label" else "Sending… waiting for ACK$label",
                     style = t.monoData,
                     color = c.warn
                 )

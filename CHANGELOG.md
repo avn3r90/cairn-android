@@ -1,6 +1,14 @@
 # Changelog
 
-Wszystkie istotne zmiany w projekcie **CAIRN MeshCore Android** są dokumentowane w tym pliku.
+Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
+
+## [0.0.28] - 2026-12-29
+### Zmieniono
+- Rebrand projektu na **cairn-android** (`settings.gradle.kts`, `strings.xml`, `README.md`, `CHANGELOG.md`, nazwa APK `cairn-android-0.0.28.apk`).
+
+### Naprawiono
+- Wiadomości prywatne (PW): ujednolicono klucz rozmowy na `prefixHex` przy otwieraniu PW z zakładki **Węzły**, **Mapy** i `@nick`.
+- Wiadomości prywatne (PW): status oczekiwania na ACK (`deliveryStatus == 0`) pozostaje aktywny aż do `PushSendConfirmed` (pasek `Wysyłanie… oczekiwanie na ACK` na dole ekranu) wraz z pamięcią podręczną `pendingDmAcks` dla szybkich potwierdzeń.
 
 ## [0.0.27] - 2026-12-29
 ### Dodano

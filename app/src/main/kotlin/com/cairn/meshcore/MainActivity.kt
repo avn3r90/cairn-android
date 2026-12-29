@@ -778,20 +778,22 @@ private fun CairnRootContent(
                             filterState = nodeFilterState,
                             onFilterStateChange = { nodeFilterState = it },
                             onOpenChat = { contact ->
-                                pendingConversation = summaries.firstOrNull { it.key == contact.publicKeyHex }
-                                    ?: ConversationSummary(
-                                        key = contact.publicKeyHex,
-                                        title = contact.name,
-                                        isChannel = false,
-                                        isPublicChannel = false,
-                                        isRoom = contact.typeCode == 3,
-                                        isMuted = false,
-                                        lastMessage = null,
-                                        unreadCount = 0,
-                                        contact = contact,
-                                        channel = null
-                                    )
-                                activeConversationKey = contact.publicKeyHex
+                                val dmKey = contact.prefixHex
+                                pendingConversation = summaries.firstOrNull {
+                                    it.key == dmKey || it.key == contact.publicKeyHex
+                                } ?: ConversationSummary(
+                                    key = dmKey,
+                                    title = contact.name,
+                                    isChannel = false,
+                                    isPublicChannel = false,
+                                    isRoom = contact.typeCode == 3,
+                                    isMuted = false,
+                                    lastMessage = null,
+                                    unreadCount = 0,
+                                    contact = contact,
+                                    channel = null
+                                )
+                                activeConversationKey = dmKey
                                 selectedTab = CairnTab.CHATS
                             },
                             onShowOnMap = { contact ->
@@ -850,20 +852,22 @@ private fun CairnRootContent(
                                 scope.launch { app.settingsDataStore.setMapShowOnlyFavorites(only) }
                             },
                             onOpenChat = { contact ->
-                                pendingConversation = summaries.firstOrNull { it.key == contact.publicKeyHex }
-                                    ?: ConversationSummary(
-                                        key = contact.publicKeyHex,
-                                        title = contact.name,
-                                        isChannel = false,
-                                        isPublicChannel = false,
-                                        isRoom = contact.typeCode == 3,
-                                        isMuted = false,
-                                        lastMessage = null,
-                                        unreadCount = 0,
-                                        contact = contact,
-                                        channel = null
-                                    )
-                                activeConversationKey = contact.publicKeyHex
+                                val dmKey = contact.prefixHex
+                                pendingConversation = summaries.firstOrNull {
+                                    it.key == dmKey || it.key == contact.publicKeyHex
+                                } ?: ConversationSummary(
+                                    key = dmKey,
+                                    title = contact.name,
+                                    isChannel = false,
+                                    isPublicChannel = false,
+                                    isRoom = contact.typeCode == 3,
+                                    isMuted = false,
+                                    lastMessage = null,
+                                    unreadCount = 0,
+                                    contact = contact,
+                                    channel = null
+                                )
+                                activeConversationKey = dmKey
                                 selectedTab = CairnTab.CHATS
                             },
                             onToggleFavorite = { contact ->
@@ -988,20 +992,22 @@ private fun CairnRootContent(
             onDismiss = { inspectedMentionContact = null },
             onOpenChat = {
                 inspectedMentionContact = null
-                pendingConversation = summaries.firstOrNull { it.key == latest.publicKeyHex }
-                    ?: ConversationSummary(
-                        key = latest.publicKeyHex,
-                        title = latest.name,
-                        isChannel = false,
-                        isPublicChannel = false,
-                        isRoom = latest.typeCode == 3,
-                        isMuted = false,
-                        lastMessage = null,
-                        unreadCount = 0,
-                        contact = latest,
-                        channel = null
-                    )
-                activeConversationKey = latest.publicKeyHex
+                val dmKey = latest.prefixHex
+                pendingConversation = summaries.firstOrNull {
+                    it.key == dmKey || it.key == latest.publicKeyHex
+                } ?: ConversationSummary(
+                    key = dmKey,
+                    title = latest.name,
+                    isChannel = false,
+                    isPublicChannel = false,
+                    isRoom = latest.typeCode == 3,
+                    isMuted = false,
+                    lastMessage = null,
+                    unreadCount = 0,
+                    contact = latest,
+                    channel = null
+                )
+                activeConversationKey = dmKey
                 selectedTab = CairnTab.CHATS
             },
             onShowOnMap = {

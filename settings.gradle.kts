@@ -20,6 +20,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "cairn-meshcore-android"
+rootProject.name = "cairn-android"
 include(":protocol")
 include(":app")

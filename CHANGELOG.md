@@ -2,6 +2,15 @@
 
 Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
 
+## [0.0.33] - 2026-12-29
+### Dodano
+- Rozwijane menu `⋯` w oknie rozmowy z opcjami ustawienia regionu, wyciszenia kanału i wyczyszczenia okna rozmowy.
+- Wektorowa ikonka przekreślonego dzwonka (`MutedBellIcon`) dla wyciszonych kanałów na liście czatów.
+- Wyświetlanie ustawionego regionu kanału na liście czatów po prawej stronie przed godziną ostatniej wiadomości.
+
+### Zmieniono
+- Licznik i ikonka alternatywnych ścieżek wiadomości w wątku czatu pojawiają się wyłącznie wtedy, gdy wiadomość dotarła więcej niż 1 ścieżką (`totalPaths > 1`), bez liczenia głównej ścieżki jako alternatywnej.
+
 ## [0.0.32] - 2026-12-29
 ### Dodano
 - Kafelek **WZMIANKI** na ekranie głównym (zamiast `CZATY`): wyświetla do 5 ostatnich wiadomości skierowanych do użytkownika (PW i wzmianki `@nick`), a po tapnięciu otwiera okienko wyboru z bezpośrednim przejściem i przewinięciem do wybranej wiadomości.

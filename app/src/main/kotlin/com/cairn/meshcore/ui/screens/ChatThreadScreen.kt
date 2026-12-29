@@ -132,6 +132,8 @@ fun ChatThreadScreen(
     onDiscoverPath: () -> Unit,
     onLoginRoom: (String) -> Unit,
     onSetChannelScope: (String?) -> Unit,
+    onToggleMuteChannel: (Boolean) -> Unit = {},
+    onClearConversation: () -> Unit = {},
     targetMessageId: String? = null,
     onConsumedTargetMessage: () -> Unit = {}
 ) {
@@ -286,13 +288,108 @@ fun ChatThreadScreen(
                 maxLines = 2,
                 modifier = Modifier.weight(1f)
             )
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(CairnRadii.xs))
-                    .clickable { showChatMenu = true }
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                Text(text = "⋯", style = t.titlePage, color = c.accent)
+            Box {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(CairnRadii.xs))
+                        .clickable { showChatMenu = true }
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text(text = "⋯", style = t.titlePage, color = c.accent)
+                }
+                androidx.compose.material3.DropdownMenu(
+                    expanded = showChatMenu,
+                    onDismissRequest = { showChatMenu = false },
+                    containerColor = c.surface
+                ) {
+                    if (conversation.isChannel) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (isPolish) "Ustaw region (Scope)" else "Set channel Scope",
+                                    style = t.bodySmall,
+                                    color = c.textPrimary
+                                )
+                            },
+                            onClick = {
+                                showChatMenu = false
+                                showScopeSheet = true
+                            }
+                        )
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (conversation.isMuted) {
+                                        if (isPolish) "Wyłącz wyciszenie" else "Unmute channel"
+                                    } else {
+                                        if (isPolish) "Wycisz kanał" else "Mute channel"
+                                    },
+                                    style = t.bodySmall,
+                                    color = c.textPrimary
+                                )
+                            },
+                            onClick = {
+                                showChatMenu = false
+                                onToggleMuteChannel(!conversation.isMuted)
+                            }
+                        )
+                    } else if (conversation.contact != null) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (isPolish) "Reset ścieżki (Flood)" else "Reset path",
+                                    style = t.bodySmall,
+                                    color = c.textPrimary
+                                )
+                            },
+                            onClick = {
+                                showChatMenu = false
+                                onResetPath()
+                            }
+                        )
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = if (isPolish) "Wykryj ścieżkę (Find path)" else "Find path",
+                                    style = t.bodySmall,
+                                    color = c.accent
+                                )
+                            },
+                            onClick = {
+                                showChatMenu = false
+                                onDiscoverPath()
+                            }
+                        )
+                        if (conversation.isRoom) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = if (isPolish) "Zaloguj do pokoju" else "Log in to room",
+                                        style = t.bodySmall,
+                                        color = c.tabNodes
+                                    )
+                                },
+                                onClick = {
+                                    showChatMenu = false
+                                    showRoomLoginDialog = true
+                                }
+                            )
+                        }
+                    }
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = if (isPolish) "Wyczyść okno rozmowy" else "Clear conversation",
+                                style = t.bodySmall,
+                                color = c.danger
+                            )
+                        },
+                        onClick = {
+                            showChatMenu = false
+                            onClearConversation()
+                        }
+                    )
+                }
             }
         }
 
@@ -558,7 +655,8 @@ fun ChatThreadScreen(
                                     color = metaColor
                                 )
                             }
-                            if (msg.altPathsCount > 0) {
+                            val totalPaths = (if (msg.pathHex.isNotBlank()) 1 else 0) + msg.altPathsCount
+                            if (totalPaths > 1) {
                                 Text(
                                     text = "/",
                                     style = t.monoData.copy(fontSize = 10.sp),
@@ -569,7 +667,7 @@ fun ChatThreadScreen(
                                     modifier = Modifier.size(11.dp)
                                 )
                                 Text(
-                                    text = "${msg.altPathsCount}",
+                                    text = "$totalPaths",
                                     style = t.monoData.copy(fontSize = 10.sp),
                                     color = c.accent
                                 )
@@ -982,52 +1080,6 @@ fun ChatThreadScreen(
                 }
                 if (meta.isNotBlank()) {
                     Text(text = meta, style = t.monoData, color = c.textSecondary)
-                }
-            }
-        }
-    }
-
-    // Chat ⋯ Menu Sheet
-    if (showChatMenu) {
-        ModalBottomSheet(
-            onDismissRequest = { showChatMenu = false },
-            containerColor = c.surface,
-            contentColor = c.textPrimary
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(text = conversation.title, style = t.titlePage, color = c.accent)
-                if (!conversation.isChannel && conversation.contact != null) {
-                    CairnCard(modifier = Modifier.fillMaxWidth(), onClick = {
-                        showChatMenu = false
-                        onResetPath()
-                    }) {
-                        Text(if (isPolish) "Reset ścieżki (Flood)" else "Reset path", style = t.titleCard, color = c.textPrimary)
-                    }
-                    CairnCard(modifier = Modifier.fillMaxWidth(), onClick = {
-                        showChatMenu = false
-                        onDiscoverPath()
-                    }) {
-                        Text(if (isPolish) "Wykryj ścieżkę (Find path)" else "Find path", style = t.titleCard, color = c.accent)
-                    }
-                    if (conversation.isRoom) {
-                        CairnCard(modifier = Modifier.fillMaxWidth(), onClick = {
-                            showChatMenu = false
-                            showRoomLoginDialog = true
-                        }) {
-                            Text(if (isPolish) "Zaloguj do pokoju" else "Log in to room", style = t.titleCard, color = c.tabNodes)
-                        }
-                    }
-                }
-                if (conversation.isChannel) {
-                    CairnCard(modifier = Modifier.fillMaxWidth(), onClick = {
-                        showChatMenu = false
-                        showScopeSheet = true
-                    }) {
-                        Text(if (isPolish) "Ustaw region (Scope)" else "Set channel Scope", style = t.titleCard, color = c.textPrimary)
-                    }
                 }
             }
         }

@@ -403,7 +403,7 @@ fun ChatsScreen(
                             Row(
                                 modifier = Modifier.weight(1f),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 if (isFavChannel) {
                                     Text(
@@ -413,19 +413,40 @@ fun ChatsScreen(
                                     )
                                 }
                                 Text(
-                                    text = (if (item.isRoom && !item.title.startsWith("@")) "@${item.title}" else item.title) +
-                                        if (item.isMuted) " 🔇" else "",
+                                    text = if (item.isRoom && !item.title.startsWith("@")) "@${item.title}" else item.title,
                                     style = t.titleCard,
                                     color = nameColor,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
                                 )
+                                if (item.isMuted) {
+                                    MutedBellIcon(
+                                        color = c.textDim,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
                             }
-                            Text(
-                                text = timeStr,
-                                style = t.monoData,
-                                color = if (item.unreadCount > 0) c.ok else c.textDim
-                            )
+                            val region = if (item.isChannel) item.channel?.scopeRegion?.trim()?.takeIf { it.isNotEmpty() } else null
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (region != null) {
+                                    Text(
+                                        text = region,
+                                        style = t.monoData,
+                                        color = c.accent
+                                    )
+                                }
+                                if (timeStr.isNotEmpty()) {
+                                    Text(
+                                        text = timeStr,
+                                        style = t.monoData,
+                                        color = if (item.unreadCount > 0) c.ok else c.textDim
+                                    )
+                                }
+                            }
                         }
                         Spacer(Modifier.height(2.dp))
                         Row(
@@ -1022,5 +1043,49 @@ private fun ConversationMenuSheet(
                 Text(if (isPolish) "Usuń historię czatu" else "Delete chat history", style = t.titleCard, color = c.danger)
             }
         }
+    }
+}
+
+@Composable
+private fun MutedBellIcon(
+    color: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier
+) {
+    androidx.compose.foundation.Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = w * 0.11f
+        val bellPath = androidx.compose.ui.graphics.Path().apply {
+            moveTo(w * 0.25f, h * 0.70f)
+            lineTo(w * 0.25f, h * 0.44f)
+            cubicTo(w * 0.25f, h * 0.22f, w * 0.75f, h * 0.22f, w * 0.75f, h * 0.44f)
+            lineTo(w * 0.75f, h * 0.70f)
+            lineTo(w * 0.85f, h * 0.78f)
+            lineTo(w * 0.15f, h * 0.78f)
+            close()
+        }
+        drawPath(
+            path = bellPath,
+            color = color,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = stroke,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                join = androidx.compose.ui.graphics.StrokeJoin.Round
+            )
+        )
+        drawLine(
+            color = color,
+            start = androidx.compose.ui.geometry.Offset(w * 0.42f, h * 0.86f),
+            end = androidx.compose.ui.geometry.Offset(w * 0.58f, h * 0.86f),
+            strokeWidth = stroke,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round
+        )
+        drawLine(
+            color = color,
+            start = androidx.compose.ui.geometry.Offset(w * 0.16f, h * 0.16f),
+            end = androidx.compose.ui.geometry.Offset(w * 0.84f, h * 0.84f),
+            strokeWidth = stroke * 1.15f,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round
+        )
     }
 }

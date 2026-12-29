@@ -798,6 +798,18 @@ private fun CairnRootContent(
                                             app.settingsDataStore.saveChannelScope(activeProfileId, chIdx, scopeName)
                                         }
                                     },
+                                    onToggleMuteChannel = { muted ->
+                                        val chIdx = currentConv.channel?.index ?: return@ChatThreadScreen
+                                        scope.launch {
+                                            app.database.channelDao().setMuted(activeProfileId, chIdx, muted)
+                                            app.settingsDataStore.saveChannelMuted(activeProfileId, chIdx, muted)
+                                        }
+                                    },
+                                    onClearConversation = {
+                                        scope.launch {
+                                            app.database.messageDao().deleteConversation(activeProfileId, currentConv.key)
+                                        }
+                                    },
                                     targetMessageId = targetScrollMessageId,
                                     onConsumedTargetMessage = { targetScrollMessageId = null }
                                 )

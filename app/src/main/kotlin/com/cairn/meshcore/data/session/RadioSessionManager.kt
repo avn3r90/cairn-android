@@ -1567,16 +1567,20 @@ class RadioSessionManager(
                     val newPath = pkt.pathBytes.toHex()
                     if (hash.isNotEmpty() && newPath.isNotEmpty()) {
                         val existing = db.messageDao().findByPacketHash(pid, hash)
-                        if (existing != null && !newPath.equals(existing.pathHex, ignoreCase = true)) {
-                            val knownAlts = existing.altPathsJson.split("|").filter { it.isNotEmpty() }
-                            if (knownAlts.none { it.equals(newPath, ignoreCase = true) }) {
-                                val updatedAlts = (knownAlts + newPath).joinToString("|")
-                                db.messageDao().upsert(
-                                    existing.copy(
-                                        altPathsCount = existing.altPathsCount + 1,
-                                        altPathsJson = updatedAlts
+                        if (existing != null) {
+                            if (existing.pathHex.isEmpty()) {
+                                db.messageDao().upsert(existing.copy(pathHex = newPath))
+                            } else if (!newPath.equals(existing.pathHex, ignoreCase = true)) {
+                                val knownAlts = existing.altPathsJson.split("|").filter { it.isNotEmpty() }
+                                if (knownAlts.none { it.equals(newPath, ignoreCase = true) }) {
+                                    val updatedAlts = (knownAlts + newPath).joinToString("|")
+                                    db.messageDao().upsert(
+                                        existing.copy(
+                                            altPathsCount = existing.altPathsCount + 1,
+                                            altPathsJson = updatedAlts
+                                        )
                                     )
-                                )
+                                }
                             }
                         }
                     }

@@ -572,7 +572,33 @@ fun ChatThreadScreen(
                                             )
                                         }
                                     }
-                                    // 3. #channel hashtags (outside @mentions)
+                                    // 3. Web URLs (http://, https://, www.) outside @mentions
+                                    val urlRegex = Regex("""(?i)\b(?:https?://|www\.)[^\s<>\]\)\"']+""")
+                                    urlRegex.findAll(msg.text).forEach { m ->
+                                        var endIdx = m.range.last
+                                        while (endIdx > m.range.first && msg.text[endIdx] in listOf('.', ',', '!', '?', ';', ':')) {
+                                            endIdx--
+                                        }
+                                        val range = m.range.first..endIdx
+                                        if (occupied.none { o -> range.first <= o.last && range.last >= o.first }) {
+                                            val rawUrl = msg.text.substring(range.first, range.last + 1)
+                                            val targetUrl = if (rawUrl.startsWith("www.", ignoreCase = true)) "https://$rawUrl" else rawUrl
+                                            val style = SpanStyle(
+                                                color = c.accent,
+                                                textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline
+                                            )
+                                            addLink(
+                                                url = LinkAnnotation.Url(
+                                                    url = targetUrl,
+                                                    styles = TextLinkStyles(style = style)
+                                                ),
+                                                start = range.first,
+                                                end = range.last + 1
+                                            )
+                                            occupied += range
+                                        }
+                                    }
+                                    // 4. #channel hashtags (outside @mentions & URLs)
                                     val hashRegex = Regex("""#([a-zA-Z0-9_\-ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]+)""")
                                     hashRegex.findAll(msg.text).forEach { m ->
                                         val range = m.range
@@ -592,6 +618,7 @@ fun ChatThreadScreen(
                                                 start = range.first,
                                                 end = range.last + 1
                                             )
+                                            occupied += range
                                         }
                                     }
                                 }

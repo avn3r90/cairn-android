@@ -2,6 +2,10 @@
 
 Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
 
+## [0.0.34] - 2026-12-29
+### Dodano
+- Klikalne linki URL (`http://`, `https://`, `www.`) w treści wiadomości w oknie rozmowy (`LinkAnnotation.Url` z podkreśleniem i otwieraniem w przeglądarce).
+
 ## [0.0.33] - 2026-12-29
 ### Dodano
 - Rozwijane menu `⋯` w oknie rozmowy z opcjami ustawienia regionu, wyciszenia kanału i wyczyszczenia okna rozmowy.

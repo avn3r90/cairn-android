@@ -102,7 +102,8 @@ data class RadioSessionState(
     val localCliReply: String? = null,
     val pathHashMode: Int = 0,
     val isDiscoveringZeroHop: Boolean = false,
-    val zeroHopDiscovered: List<ZeroHopDiscoveryEntry> = emptyList()
+    val zeroHopDiscovered: List<ZeroHopDiscoveryEntry> = emptyList(),
+    val lastZeroHopScanMs: Long? = null
 ) {
     val isConnected: Boolean get() = transportState is TransportState.Connected
 }
@@ -137,6 +138,7 @@ class RadioSessionManager(
     private var activeDiscoverTag: Long? = null
     private var discoverTimeoutJob: Job? = null
     private var pollJob: Job? = null
+    private var periodicZeroHopJob: Job? = null
     private var reconnectJob: Job? = null
 
     private data class PendingChannelAck(
@@ -170,6 +172,7 @@ class RadioSessionManager(
         manualDisconnect = true
         reconnectJob?.cancel()
         pollJob?.cancel()
+        periodicZeroHopJob?.cancel()
         frameCollectJob?.cancel()
         stateCollectJob?.cancel()
         retryJobs.values.forEach { it.cancel() }
@@ -336,6 +339,19 @@ class RadioSessionManager(
                     }
                     drainOfflineMessages()
                     refreshTelemetrySnapshot()
+                }
+            }
+        }
+        periodicZeroHopJob?.cancel()
+        periodicZeroHopJob = scope.launch {
+            delay(7_000L)
+            if (_state.value.isConnected && !_state.value.isDiscoveringZeroHop) {
+                scanZeroHopRepeaters(clearExisting = false)
+            }
+            while (isActive) {
+                delay(5 * 60_000L)
+                if (_state.value.isConnected && !_state.value.isDiscoveringZeroHop) {
+                    scanZeroHopRepeaters(clearExisting = false)
                 }
             }
         }
@@ -798,14 +814,20 @@ class RadioSessionManager(
         return false
     }
 
-    fun scanZeroHopRepeaters() {
+    fun scanZeroHopRepeaters(clearExisting: Boolean = true) {
         if (!state.value.isConnected) {
             showNotice("Brak połączenia z radiem", isError = true)
             return
         }
         val tag = kotlin.random.Random.nextLong(1L, 0xFFFFFFFFL)
         activeDiscoverTag = tag
-        _state.update { it.copy(isDiscoveringZeroHop = true, zeroHopDiscovered = emptyList()) }
+        _state.update {
+            it.copy(
+                isDiscoveringZeroHop = true,
+                zeroHopDiscovered = if (clearExisting) emptyList() else it.zeroHopDiscovered,
+                lastZeroHopScanMs = System.currentTimeMillis()
+            )
+        }
         discoverTimeoutJob?.cancel()
         discoverTimeoutJob = scope.launch {
             delay(5_000L)

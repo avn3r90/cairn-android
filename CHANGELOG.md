@@ -2,6 +2,15 @@
 
 Wszystkie istotne zmiany w projekcie **CAIRN MeshCore Android** są dokumentowane w tym pliku.
 
+## [0.0.20] - 2026-12-29
+### Dodano
+- Przebudowano zakładkę **Węzły** o wspólne filtry i sortowanie: typ (`COMP`, `RPT`, `ROOM`, `SENS`, `★`), sortowanie (`Najnowsze`, `Najstarsze`, `Skoki ↑`, `Skoki ↓`), zakres skoków (`0-hop`, `1-2h`, `3+h`, `Flood`), okno czasowe (`1h`, `24h`) oraz filtr `GPS` — aktywne filtry i sortowanie automatycznie rzutują na kafelek **Ostatnie Adverty** na ekranie głównym.
+- Automatyczne skanowanie `0-hop` w tle: pierwszy skan 7 s po zakończeniu synchronizacji z Companionem, a następnie co 5 minut; w arkuszu repeaterów `0-hop` dodano czas ostatniego widzenia (`teraz` / `X min temu`).
+
+### Naprawiono
+- Kursor przy wyborze `@nick` (odpowiedź / przesunięcie / autouzupełnianie `@`) ustawia się na końcu za `@[nick] `, a pole wpisywania otrzymuje fokus.
+- Globalna obsługa `imePadding()` i ukrywanie dolnego paska nawigacji przy wysuniętej klawiaturze ekranowej we wszystkich ekranach aplikacji.
+
 ## [0.0.19] - 2026-12-29
 ### Dodano
 - Klikalne wzmianki `@nick` / `@[nick]` w wiadomościach — otwierają szczegóły kontaktu (`NodeDetailSheet`) lub wyświetlają komunikat „Nie odebrano Advert od tego użytkownika”.

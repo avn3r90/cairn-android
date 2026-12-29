@@ -64,7 +64,77 @@ import com.cairn.meshcore.ui.theme.LocalCairnTypography
 import kotlinx.coroutines.launch
 
 enum class NodeFilter { ALL, FAVORITES, CHAT, REPEATER, ROOM, SENSOR }
+enum class NodeSort { NEWEST, OLDEST, HOPS_ASC, HOPS_DESC }
+enum class HopFilter { ALL, ZERO_HOP, ONE_TWO, THREE_PLUS, FLOOD }
+enum class TimeWindowFilter { ALL, ONE_HOUR, TWENTY_FOUR_HOURS }
 enum class NodesSubTab { NODES, TRAFFIC }
+
+data class NodeFilterState(
+    val typeFilter: NodeFilter = NodeFilter.ALL,
+    val hopFilter: HopFilter = HopFilter.ALL,
+    val timeFilter: TimeWindowFilter = TimeWindowFilter.ALL,
+    val onlyWithGps: Boolean = false,
+    val sort: NodeSort = NodeSort.NEWEST
+) {
+    val hasActiveFilters: Boolean
+        get() = typeFilter != NodeFilter.ALL ||
+            hopFilter != HopFilter.ALL ||
+            timeFilter != TimeWindowFilter.ALL ||
+            onlyWithGps
+}
+
+fun filterAndSortNodes(
+    contacts: List<ContactEntity>,
+    state: NodeFilterState,
+    search: String = "",
+    onlyWithTimestamp: Boolean = false,
+    nowSec: Long = System.currentTimeMillis() / 1000L
+): List<ContactEntity> {
+    val q = search.trim()
+    val filtered = contacts.filter { node ->
+        if (onlyWithTimestamp && node.lastAdvertTimestamp <= 0L) return@filter false
+        val matchesType = when (state.typeFilter) {
+            NodeFilter.ALL -> true
+            NodeFilter.FAVORITES -> (node.flags and MeshCoreConstants.CONTACT_FLAG_FAVORITE) != 0
+            NodeFilter.CHAT -> ContactType.fromCode(node.typeCode) == ContactType.CHAT
+            NodeFilter.REPEATER -> ContactType.fromCode(node.typeCode) == ContactType.REPEATER
+            NodeFilter.ROOM -> ContactType.fromCode(node.typeCode) == ContactType.ROOM
+            NodeFilter.SENSOR -> ContactType.fromCode(node.typeCode) == ContactType.SENSOR
+        }
+        val hops = node.outPathLen
+        val matchesHops = when (state.hopFilter) {
+            HopFilter.ALL -> true
+            HopFilter.ZERO_HOP -> hops == 0
+            HopFilter.ONE_TWO -> hops in 1..2
+            HopFilter.THREE_PLUS -> hops in 3..63
+            HopFilter.FLOOD -> hops == 0xFF
+        }
+        val matchesTime = when (state.timeFilter) {
+            TimeWindowFilter.ALL -> true
+            TimeWindowFilter.ONE_HOUR -> node.lastAdvertTimestamp >= nowSec - 3600L
+            TimeWindowFilter.TWENTY_FOUR_HOURS -> node.lastAdvertTimestamp >= nowSec - 86400L
+        }
+        val matchesGps = !state.onlyWithGps || (node.latitude != null && node.longitude != null)
+        val matchesSearch = q.isEmpty() ||
+            node.name.contains(q, ignoreCase = true) ||
+            node.publicKeyHex.contains(q, ignoreCase = true)
+        matchesType && matchesHops && matchesTime && matchesGps && matchesSearch
+    }
+    return when (state.sort) {
+        NodeSort.NEWEST -> filtered.sortedByDescending { it.lastAdvertTimestamp }
+        NodeSort.OLDEST -> filtered.sortedWith(
+            compareBy<ContactEntity> { if (it.lastAdvertTimestamp <= 0L) Long.MAX_VALUE else it.lastAdvertTimestamp }
+        )
+        NodeSort.HOPS_ASC -> filtered.sortedWith(
+            compareBy<ContactEntity> { if (it.outPathLen == 0xFF) Int.MAX_VALUE else (it.outPathLen and 63) }
+                .thenByDescending { it.lastAdvertTimestamp }
+        )
+        NodeSort.HOPS_DESC -> filtered.sortedWith(
+            compareByDescending<ContactEntity> { if (it.outPathLen == 0xFF) 1000 else (it.outPathLen and 63) }
+                .thenByDescending { it.lastAdvertTimestamp }
+        )
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -74,6 +144,8 @@ fun NodesScreen(
     selfInfo: SelfInfo?,
     lastTraceSummary: String?,
     isPolish: Boolean,
+    filterState: NodeFilterState = NodeFilterState(),
+    onFilterStateChange: (NodeFilterState) -> Unit = {},
     onOpenChat: (ContactEntity) -> Unit,
     onShowOnMap: (ContactEntity) -> Unit,
     onOpenAdmin: (ContactEntity) -> Unit,
@@ -91,29 +163,14 @@ fun NodesScreen(
     val scope = rememberCoroutineScope()
 
     var subTab by remember { mutableStateOf(NodesSubTab.NODES) }
-    var filter by remember { mutableStateOf(NodeFilter.ALL) }
     var search by remember { mutableStateOf("") }
     var selectedNode by remember { mutableStateOf<ContactEntity?>(null) }
     var qrUriToShow by remember { mutableStateOf<Pair<String, String>?>(null) }
     var showImportSheet by remember { mutableStateOf(false) }
     var expandedPacketId by remember { mutableStateOf<Long?>(null) }
 
-    val filteredContacts = remember(contacts, filter, search) {
-        contacts.filter { node ->
-            val matchesFilter = when (filter) {
-                NodeFilter.ALL -> true
-                NodeFilter.FAVORITES -> (node.flags and MeshCoreConstants.CONTACT_FLAG_FAVORITE) != 0
-                NodeFilter.CHAT -> ContactType.fromCode(node.typeCode) == ContactType.CHAT
-                NodeFilter.REPEATER -> ContactType.fromCode(node.typeCode) == ContactType.REPEATER
-                NodeFilter.ROOM -> ContactType.fromCode(node.typeCode) == ContactType.ROOM
-                NodeFilter.SENSOR -> ContactType.fromCode(node.typeCode) == ContactType.SENSOR
-            }
-            val q = search.trim()
-            val matchesSearch = q.isEmpty() ||
-                node.name.contains(q, ignoreCase = true) ||
-                node.publicKeyHex.contains(q, ignoreCase = true)
-            matchesFilter && matchesSearch
-        }
+    val filteredContacts = remember(contacts, filterState, search) {
+        filterAndSortNodes(contacts = contacts, state = filterState, search = search)
     }
 
     Column(
@@ -263,21 +320,21 @@ fun NodesScreen(
                 val chips = listOf(
                     NodeFilter.ALL to (if (isPolish) "Wszystkie" else "All"),
                     NodeFilter.FAVORITES to "★",
-                    NodeFilter.CHAT to (if (isPolish) "Ludzie" else "People"),
-                    NodeFilter.REPEATER to "Repeatery",
-                    NodeFilter.ROOM to "Room",
-                    NodeFilter.SENSOR to "Sensory"
+                    NodeFilter.CHAT to "COMP",
+                    NodeFilter.REPEATER to "RPT",
+                    NodeFilter.ROOM to "ROOM",
+                    NodeFilter.SENSOR to "SENS"
                 )
                 chips.forEach { (f, label) ->
-                    val active = filter == f
+                    val active = filterState.typeFilter == f
                     Surface(
                         shape = RoundedCornerShape(CairnRadii.sm),
                         color = if (active) c.tabNodes.copy(alpha = 0.22f) else c.surfaceAlt,
                         border = BorderStroke(1.dp, if (active) c.tabNodes else c.border),
                         modifier = Modifier
-                            .height(36.dp)
+                            .height(34.dp)
                             .clip(RoundedCornerShape(CairnRadii.sm))
-                            .clickable { filter = f }
+                            .clickable { onFilterStateChange(filterState.copy(typeFilter = f)) }
                     ) {
                         Box(
                             modifier = Modifier.padding(horizontal = 12.dp),
@@ -287,6 +344,139 @@ fun NodesScreen(
                                 text = label,
                                 style = t.labelCaps,
                                 color = if (active) c.tabNodes else c.textSecondary
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val sortLabel = when (filterState.sort) {
+                    NodeSort.NEWEST -> if (isPolish) "Sort: Najnowsze" else "Sort: Newest"
+                    NodeSort.OLDEST -> if (isPolish) "Sort: Najstarsze" else "Sort: Oldest"
+                    NodeSort.HOPS_ASC -> if (isPolish) "Sort: Skoki ↑" else "Sort: Hops ↑"
+                    NodeSort.HOPS_DESC -> if (isPolish) "Sort: Skoki ↓" else "Sort: Hops ↓"
+                }
+                val sortActive = filterState.sort != NodeSort.NEWEST
+                Surface(
+                    shape = RoundedCornerShape(CairnRadii.sm),
+                    color = if (sortActive) c.accentSoft else c.surfaceAlt,
+                    border = BorderStroke(1.dp, if (sortActive) c.accent else c.border),
+                    modifier = Modifier
+                        .height(32.dp)
+                        .clip(RoundedCornerShape(CairnRadii.sm))
+                        .clickable {
+                            val values = NodeSort.entries
+                            val next = values[(filterState.sort.ordinal + 1) % values.size]
+                            onFilterStateChange(filterState.copy(sort = next))
+                        }
+                ) {
+                    Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = sortLabel,
+                            style = t.monoData,
+                            color = if (sortActive) c.accent else c.textPrimary
+                        )
+                    }
+                }
+
+                val hopChips = listOf(
+                    HopFilter.ZERO_HOP to "0-hop",
+                    HopFilter.ONE_TWO to "1-2h",
+                    HopFilter.THREE_PLUS to "3+h",
+                    HopFilter.FLOOD to "Flood"
+                )
+                hopChips.forEach { (hf, label) ->
+                    val active = filterState.hopFilter == hf
+                    Surface(
+                        shape = RoundedCornerShape(CairnRadii.sm),
+                        color = if (active) c.tabNodes.copy(alpha = 0.22f) else c.surfaceAlt,
+                        border = BorderStroke(1.dp, if (active) c.tabNodes else c.border),
+                        modifier = Modifier
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(CairnRadii.sm))
+                            .clickable {
+                                val next = if (active) HopFilter.ALL else hf
+                                onFilterStateChange(filterState.copy(hopFilter = next))
+                            }
+                    ) {
+                        Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = label,
+                                style = t.monoData,
+                                color = if (active) c.tabNodes else c.textSecondary
+                            )
+                        }
+                    }
+                }
+
+                val timeChips = listOf(
+                    TimeWindowFilter.ONE_HOUR to "1h",
+                    TimeWindowFilter.TWENTY_FOUR_HOURS to "24h"
+                )
+                timeChips.forEach { (tf, label) ->
+                    val active = filterState.timeFilter == tf
+                    Surface(
+                        shape = RoundedCornerShape(CairnRadii.sm),
+                        color = if (active) c.warn.copy(alpha = 0.20f) else c.surfaceAlt,
+                        border = BorderStroke(1.dp, if (active) c.warn else c.border),
+                        modifier = Modifier
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(CairnRadii.sm))
+                            .clickable {
+                                val next = if (active) TimeWindowFilter.ALL else tf
+                                onFilterStateChange(filterState.copy(timeFilter = next))
+                            }
+                    ) {
+                        Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = label,
+                                style = t.monoData,
+                                color = if (active) c.warn else c.textSecondary
+                            )
+                        }
+                    }
+                }
+
+                val gpsActive = filterState.onlyWithGps
+                Surface(
+                    shape = RoundedCornerShape(CairnRadii.sm),
+                    color = if (gpsActive) c.ok.copy(alpha = 0.20f) else c.surfaceAlt,
+                    border = BorderStroke(1.dp, if (gpsActive) c.ok else c.border),
+                    modifier = Modifier
+                        .height(32.dp)
+                        .clip(RoundedCornerShape(CairnRadii.sm))
+                        .clickable { onFilterStateChange(filterState.copy(onlyWithGps = !gpsActive)) }
+                ) {
+                    Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "GPS",
+                            style = t.monoData,
+                            color = if (gpsActive) c.ok else c.textSecondary
+                        )
+                    }
+                }
+
+                if (filterState.hasActiveFilters || filterState.sort != NodeSort.NEWEST) {
+                    Surface(
+                        shape = RoundedCornerShape(CairnRadii.sm),
+                        color = c.danger.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, c.danger.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(CairnRadii.sm))
+                            .clickable { onFilterStateChange(NodeFilterState()) }
+                    ) {
+                        Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "Reset",
+                                style = t.monoData,
+                                color = c.danger
                             )
                         }
                     }

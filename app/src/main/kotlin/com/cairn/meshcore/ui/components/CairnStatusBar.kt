@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cairn.meshcore.data.geo.GeoHelpers
 import com.cairn.meshcore.data.local.ContactEntity
 import com.cairn.meshcore.data.session.RadioSessionState
 import com.cairn.meshcore.data.session.RfPulseType
@@ -400,10 +401,21 @@ fun ZeroHopRepeatersSheet(
                         color = c.textPrimary
                     )
                     Text(
-                        text = if (isPolish) {
-                            "Węzły RPT słyszane bezpośrednio przez Companiona"
-                        } else {
-                            "RPT nodes heard directly by Companion"
+                        text = buildString {
+                            append(
+                                if (isPolish) "Węzły RPT słyszane bezpośrednio przez Companiona"
+                                else "RPT nodes heard directly by Companion"
+                            )
+                            val lastScan = session.lastZeroHopScanMs
+                            if (lastScan != null) {
+                                val mins = ((System.currentTimeMillis() - lastScan) / 60_000L).coerceAtLeast(0L)
+                                val ago = if (mins == 0L) {
+                                    if (isPolish) "teraz" else "just now"
+                                } else {
+                                    if (isPolish) "$mins min temu" else "${mins}m ago"
+                                }
+                                append(if (isPolish) " · skan: $ago" else " · scan: $ago")
+                            }
                         },
                         style = t.bodySmall,
                         color = c.textSecondary
@@ -462,6 +474,7 @@ fun ZeroHopRepeatersSheet(
                         }
                         ZeroHopScanRow(
                             entry = entry,
+                            isPolish = isPolish,
                             onClick = { if (matched != null) onSelectContact(matched) }
                         )
                     }
@@ -510,7 +523,13 @@ fun ZeroHopRepeatersSheet(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = rpt.prefixHex.uppercase(),
+                                    text = buildString {
+                                        append(rpt.prefixHex.uppercase())
+                                        if (rpt.lastAdvertTimestamp > 0L) {
+                                            append(" • ")
+                                            append(GeoHelpers.formatRelativeTime(rpt.lastAdvertTimestamp, isPolish))
+                                        }
+                                    },
                                     style = t.monoData.copy(fontSize = 10.sp),
                                     color = c.textSecondary
                                 )
@@ -531,10 +550,17 @@ fun ZeroHopRepeatersSheet(
 @Composable
 private fun ZeroHopScanRow(
     entry: ZeroHopDiscoveryEntry,
+    isPolish: Boolean,
     onClick: () -> Unit
 ) {
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
+    val mins = ((System.currentTimeMillis() - entry.seenAtMs) / 60_000L).coerceAtLeast(0L)
+    val seenAgo = if (mins == 0L) {
+        if (isPolish) "teraz" else "just now"
+    } else {
+        if (isPolish) "$mins min temu" else "${mins}m ago"
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -555,7 +581,7 @@ private fun ZeroHopScanRow(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "${entry.publicKeyHex.take(12).uppercase()} • RSSI ${entry.rssiDbm} dBm",
+                text = "${entry.publicKeyHex.take(12).uppercase()} • RSSI ${entry.rssiDbm} dBm • $seenAgo",
                 style = t.monoData.copy(fontSize = 10.sp),
                 color = c.textSecondary
             )

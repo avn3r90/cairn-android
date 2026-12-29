@@ -65,6 +65,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -80,8 +82,10 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -134,7 +138,8 @@ fun ChatThreadScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
-    var draft by remember(conversation.key) { mutableStateOf("") }
+    var draft by remember(conversation.key) { mutableStateOf(TextFieldValue("")) }
+    val composerFocusRequester = remember { FocusRequester() }
     var replyTarget by remember(conversation.key) { mutableStateOf<MessageEntity?>(null) }
     var showLocationSheet by remember { mutableStateOf(false) }
     var showEmojiPicker by remember { mutableStateOf(false) }
@@ -142,15 +147,23 @@ fun ChatThreadScreen(
     var readerMessage by remember { mutableStateOf<MessageEntity?>(null) }
     var showChatMenu by remember { mutableStateOf(false) }
 
+    fun setDraftAtEnd(newText: String) {
+        draft = TextFieldValue(text = newText, selection = TextRange(newText.length))
+    }
+
     fun triggerReply(msg: MessageEntity) {
         val targetAuthor = if (msg.isChannel) {
             msg.senderName?.trim()?.takeIf { it.isNotEmpty() }
         } else null
         if (targetAuthor != null) {
             val mention = "@[$targetAuthor] "
-            if (!draft.contains(mention)) {
-                draft = if (draft.isBlank()) mention else "$mention$draft"
+            if (!draft.text.contains(mention)) {
+                val updated = if (draft.text.isBlank()) mention else "${draft.text.trimEnd()} $mention"
+                setDraftAtEnd(updated)
+            } else {
+                setDraftAtEnd(draft.text)
             }
+            runCatching { composerFocusRequester.requestFocus() }
         }
         replyTarget = null
     }
@@ -164,7 +177,7 @@ fun ChatThreadScreen(
             MeshCoreProtocolHelper.maxContactMessageBytes(attempt = 0)
         }
     }
-    val draftBytes = draft.toByteArray(Charsets.UTF_8).size
+    val draftBytes = draft.text.toByteArray(Charsets.UTF_8).size
     val remainingBytes = maxBytes - draftBytes
 
     val firstUnreadIdx = remember(messages) {
@@ -200,7 +213,6 @@ fun ChatThreadScreen(
             .fillMaxSize()
             .background(c.background)
             .navigationBarsPadding()
-            .imePadding()
     ) {
         // Sub-header bar with route & menu
         Row(
@@ -582,10 +594,11 @@ fun ChatThreadScreen(
         }
 
         // @mention autocomplete bar
-        val mentionQuery = remember(draft) {
-            val atIdx = draft.lastIndexOf('@')
-            if (atIdx >= 0 && (atIdx == 0 || draft[atIdx - 1].isWhitespace())) {
-                val tail = draft.substring(atIdx + 1)
+        val mentionQuery = remember(draft.text) {
+            val text = draft.text
+            val atIdx = text.lastIndexOf('@')
+            if (atIdx >= 0 && (atIdx == 0 || text[atIdx - 1].isWhitespace())) {
+                val tail = text.substring(atIdx + 1)
                 if (!tail.contains(' ') && !tail.contains('\n') && !tail.contains('[')) tail else null
             } else null
         }
@@ -616,9 +629,10 @@ fun ChatThreadScreen(
                             .background(c.surfaceAlt)
                             .border(1.dp, c.accent, RoundedCornerShape(CairnRadii.md))
                             .clickable {
-                                val atIdx = draft.lastIndexOf('@')
+                                val atIdx = draft.text.lastIndexOf('@')
                                 if (atIdx >= 0) {
-                                    draft = draft.substring(0, atIdx) + "@[$nick] "
+                                    setDraftAtEnd(draft.text.substring(0, atIdx) + "@[$nick] ")
+                                    runCatching { composerFocusRequester.requestFocus() }
                                 }
                             }
                             .padding(horizontal = 10.dp, vertical = 6.dp)
@@ -646,7 +660,7 @@ fun ChatThreadScreen(
                             .size(42.dp)
                             .clip(RoundedCornerShape(CairnRadii.sm))
                             .background(c.surfaceAlt)
-                            .clickable { draft += emoji },
+                            .clickable { setDraftAtEnd(draft.text + emoji) },
                         contentAlignment = Alignment.Center
                     ) {
                         Text(text = emoji, fontSize = 20.sp)
@@ -663,7 +677,7 @@ fun ChatThreadScreen(
                 .border(1.dp, c.border)
                 .padding(horizontal = 8.dp, vertical = 6.dp)
         ) {
-            if (draft.isNotEmpty()) {
+            if (draft.text.isNotEmpty()) {
                 val counterColor = when {
                     remainingBytes < 0 -> c.danger
                     remainingBytes <= 20 -> c.warn
@@ -671,9 +685,9 @@ fun ChatThreadScreen(
                 }
                 Text(
                     text = if (isPolish) {
-                        "${draft.length} zn. · $draftBytes/$maxBytes B (pozostało $remainingBytes B)"
+                        "${draft.text.length} zn. · $draftBytes/$maxBytes B (pozostało $remainingBytes B)"
                     } else {
-                        "${draft.length} ch · $draftBytes/$maxBytes B ($remainingBytes B left)"
+                        "${draft.text.length} ch · $draftBytes/$maxBytes B ($remainingBytes B left)"
                     },
                     style = t.monoData.copy(fontSize = 10.sp),
                     color = counterColor,
@@ -722,13 +736,13 @@ fun ChatThreadScreen(
                         .background(c.surfaceAlt)
                         .border(
                             1.dp,
-                            if (draft.isNotEmpty()) c.accent else c.border,
+                            if (draft.text.isNotEmpty()) c.accent else c.border,
                             RoundedCornerShape(CairnRadii.md)
                         )
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
-                    if (draft.isEmpty()) {
+                    if (draft.text.isEmpty()) {
                         Text(
                             text = if (isPolish) "Wiadomość..." else "Message...",
                             style = t.body,
@@ -741,20 +755,22 @@ fun ChatThreadScreen(
                         textStyle = t.body.copy(color = c.textPrimary),
                         cursorBrush = SolidColor(c.accent),
                         maxLines = 3,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(composerFocusRequester)
                     )
                 }
 
                 Button(
                     onClick = {
-                        if (draft.isNotBlank() && remainingBytes >= 0) {
-                            onSendText(draft.trim(), null)
-                            draft = ""
+                        if (draft.text.isNotBlank() && remainingBytes >= 0) {
+                            onSendText(draft.text.trim(), null)
+                            setDraftAtEnd("")
                             replyTarget = null
                             showEmojiPicker = false
                         }
                     },
-                    enabled = draft.isNotBlank() && remainingBytes >= 0,
+                    enabled = draft.text.isNotBlank() && remainingBytes >= 0,
                     colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
                     shape = RoundedCornerShape(CairnRadii.md),
                     modifier = Modifier.height(42.dp)
@@ -771,7 +787,7 @@ fun ChatThreadScreen(
             isPolish = isPolish,
             onDismiss = { showLocationSheet = false },
             onInsert = { text ->
-                draft = if (draft.isBlank()) text else "$draft $text"
+                setDraftAtEnd(if (draft.text.isBlank()) text else "${draft.text} $text")
                 showLocationSheet = false
             },
             onSendNow = { text ->

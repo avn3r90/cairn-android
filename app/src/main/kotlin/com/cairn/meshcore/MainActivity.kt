@@ -9,8 +9,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
@@ -23,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cairn.meshcore.data.local.AppPreferences
 import com.cairn.meshcore.data.transport.BleRadioTransport
@@ -50,6 +54,7 @@ import com.cairn.meshcore.ui.screens.HomeScreen
 import com.cairn.meshcore.ui.screens.MapScreen
 import com.cairn.meshcore.ui.screens.MessageRoutePreview
 import com.cairn.meshcore.ui.screens.NodeDetailSheet
+import com.cairn.meshcore.ui.screens.NodeFilterState
 import com.cairn.meshcore.ui.screens.NodesScreen
 import com.cairn.meshcore.ui.screens.QrDisplaySheet
 import com.cairn.meshcore.ui.screens.QuickRepliesScreen
@@ -172,6 +177,7 @@ private fun CairnRootContent(
     var inspectedMentionContact by remember { mutableStateOf<com.cairn.meshcore.data.local.ContactEntity?>(null) }
     var inspectedMentionQr by remember { mutableStateOf<Pair<String, String>?>(null) }
     var joinChannelPromptName by remember { mutableStateOf<String?>(null) }
+    var nodeFilterState by remember { mutableStateOf(NodeFilterState()) }
 
     val summaries = remember(contacts, channels, messages) {
         buildConversationSummaries(contacts, channels, messages)
@@ -215,11 +221,13 @@ private fun CairnRootContent(
         }
     }
     val tabColor = tabColorFor(selectedTab)
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(c.background)
+            .imePadding()
     ) {
         CairnStatusBar(
             title = title,
@@ -443,6 +451,8 @@ private fun CairnRootContent(
                             unreadCount = unreadCount,
                             recentPackets = packets,
                             batteryHistory = batteryHistory,
+                            nodeFilterState = nodeFilterState,
+                            onUpdateNodeFilter = { nodeFilterState = it },
                             onNavigateTab = { tab ->
                                 selectedTab = tab
                                 if (tab == CairnTab.NODES) app.sessionManager.clearNewAdverts()
@@ -602,6 +612,8 @@ private fun CairnRootContent(
                             selfInfo = session.selfInfo,
                             lastTraceSummary = session.lastTraceSummary,
                             isPolish = isPolish,
+                            filterState = nodeFilterState,
+                            onFilterStateChange = { nodeFilterState = it },
                             onOpenChat = { contact ->
                                 pendingConversation = summaries.firstOrNull { it.key == contact.publicKeyHex }
                                     ?: ConversationSummary(
@@ -761,7 +773,7 @@ private fun CairnRootContent(
             }
         }
 
-        if (!isWide && !(selectedTab == CairnTab.CHATS && activeConversation != null && subRoute == SubRoute.NONE)) {
+        if (!isWide && !imeVisible && !(selectedTab == CairnTab.CHATS && activeConversation != null && subRoute == SubRoute.NONE)) {
             CairnBottomBar(
                 selectedTab = selectedTab,
                 unreadCount = unreadCount,

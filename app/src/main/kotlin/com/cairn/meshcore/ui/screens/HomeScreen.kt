@@ -1,5 +1,6 @@
 package com.cairn.meshcore.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -69,6 +71,8 @@ fun HomeScreen(
     unreadCount: Int,
     recentPackets: List<PacketLogEntity>,
     batteryHistory: List<BatterySampleEntity>,
+    nodeFilterState: NodeFilterState = NodeFilterState(),
+    onUpdateNodeFilter: (NodeFilterState) -> Unit = {},
     onNavigateTab: (CairnTab) -> Unit,
     onOpenConnect: () -> Unit,
     onOpenQuickPanel: () -> Unit,
@@ -385,9 +389,15 @@ fun HomeScreen(
 
         // 8. Recent Adverts (ADV) adaptive bottom tile
         item(span = { GridItemSpan(columns) }) {
-            val maxVisibleRows = ((advertsHeight.value - 40f) / 22f).toInt().coerceIn(3, 5)
+            val maxVisibleRows = ((advertsHeight.value - 44f) / 22f).toInt().coerceIn(3, 5)
             RecentAdvertsTile(
                 contacts = contacts,
+                filterState = nodeFilterState,
+                onCycleSort = {
+                    val values = NodeSort.entries
+                    val next = values[(nodeFilterState.sort.ordinal + 1) % values.size]
+                    onUpdateNodeFilter(nodeFilterState.copy(sort = next))
+                },
                 isPolish = s.cardChats == "CZATY",
                 maxRows = maxVisibleRows,
                 modifier = Modifier.fillMaxWidth().height(advertsHeight),
@@ -401,6 +411,8 @@ fun HomeScreen(
 @Composable
 private fun RecentAdvertsTile(
     contacts: List<ContactEntity>,
+    filterState: NodeFilterState,
+    onCycleSort: () -> Unit,
     isPolish: Boolean,
     maxRows: Int,
     modifier: Modifier = Modifier,
@@ -408,11 +420,43 @@ private fun RecentAdvertsTile(
 ) {
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
-    val recent = remember(contacts, maxRows) {
-        contacts
-            .filter { it.lastAdvertTimestamp > 0L }
-            .sortedByDescending { it.lastAdvertTimestamp }
-            .take(maxRows)
+    val filteredAll = remember(contacts, filterState) {
+        filterAndSortNodes(
+            contacts = contacts,
+            state = filterState,
+            onlyWithTimestamp = true
+        )
+    }
+    val recent = remember(filteredAll, maxRows) { filteredAll.take(maxRows) }
+
+    val sortLabel = when (filterState.sort) {
+        NodeSort.NEWEST -> if (isPolish) "Czas ↓" else "Time ↓"
+        NodeSort.OLDEST -> if (isPolish) "Czas ↑" else "Time ↑"
+        NodeSort.HOPS_ASC -> if (isPolish) "Skoki ↑" else "Hops ↑"
+        NodeSort.HOPS_DESC -> if (isPolish) "Skoki ↓" else "Hops ↓"
+    }
+    val filterBadges = buildList {
+        when (filterState.typeFilter) {
+            NodeFilter.FAVORITES -> add("★")
+            NodeFilter.CHAT -> add("COMP")
+            NodeFilter.REPEATER -> add("RPT")
+            NodeFilter.ROOM -> add("ROOM")
+            NodeFilter.SENSOR -> add("SENS")
+            NodeFilter.ALL -> Unit
+        }
+        when (filterState.hopFilter) {
+            HopFilter.ZERO_HOP -> add("0h")
+            HopFilter.ONE_TWO -> add("1-2h")
+            HopFilter.THREE_PLUS -> add("3+h")
+            HopFilter.FLOOD -> add("Flood")
+            HopFilter.ALL -> Unit
+        }
+        when (filterState.timeFilter) {
+            TimeWindowFilter.ONE_HOUR -> add("1h")
+            TimeWindowFilter.TWENTY_FOUR_HOURS -> add("24h")
+            TimeWindowFilter.ALL -> Unit
+        }
+        if (filterState.onlyWithGps) add("GPS")
     }
 
     CairnCard(
@@ -425,16 +469,60 @@ private fun RecentAdvertsTile(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = if (isPolish) "OSTATNIE ADVERTY (ADV)" else "RECENT ADVERTS (ADV)",
-                style = t.labelCaps,
-                color = c.tabNodes
-            )
-            Text(
-                text = "${contacts.size} węzłów",
-                style = t.monoData,
-                color = c.textSecondary
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    text = if (isPolish) "OSTATNIE ADVERTY" else "RECENT ADVERTS",
+                    style = t.labelCaps,
+                    color = c.tabNodes,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (filterBadges.isNotEmpty()) {
+                    Text(
+                        text = filterBadges.joinToString("·"),
+                        style = t.monoData.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                        color = c.warn,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(CairnRadii.xs),
+                    color = if (filterState.sort != NodeSort.NEWEST) c.accentSoft else c.surfaceAlt,
+                    border = BorderStroke(
+                        1.dp,
+                        if (filterState.sort != NodeSort.NEWEST) c.accent else c.border
+                    ),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(CairnRadii.xs))
+                        .clickable(onClick = onCycleSort)
+                ) {
+                    Text(
+                        text = sortLabel,
+                        style = t.monoData.copy(fontSize = 10.sp),
+                        color = if (filterState.sort != NodeSort.NEWEST) c.accent else c.textPrimary,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+                Text(
+                    text = if (filterState.hasActiveFilters) {
+                        "${filteredAll.size}/${contacts.size}"
+                    } else {
+                        "${contacts.size}"
+                    },
+                    style = t.monoData,
+                    color = c.textSecondary
+                )
+            }
         }
         Spacer(Modifier.height(6.dp))
         if (recent.isEmpty()) {

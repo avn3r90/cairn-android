@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
@@ -32,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -387,6 +389,44 @@ private fun CairnRootContent(
             },
             onBarClick = { showQuickPanel = true }
         )
+
+        androidx.compose.animation.AnimatedVisibility(visible = session.isSyncing) {
+            val animProgress by androidx.compose.animation.core.animateFloatAsState(
+                targetValue = session.syncProgress.coerceIn(0f, 1f),
+                label = "syncProgress"
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(c.surface)
+            ) {
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { animProgress },
+                    color = c.accent,
+                    trackColor = c.surfaceAlt,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 3.dp),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
+                ) {
+                    androidx.compose.material3.Text(
+                        text = session.syncStageLabel.ifBlank {
+                            if (isPolish) "Synchronizacja…" else "Syncing…"
+                        },
+                        style = com.cairn.meshcore.ui.theme.LocalCairnTypography.current.monoData,
+                        color = c.accent
+                    )
+                    androidx.compose.material3.Text(
+                        text = "${(animProgress * 100).toInt()}%",
+                        style = com.cairn.meshcore.ui.theme.LocalCairnTypography.current.monoData,
+                        color = c.textSecondary
+                    )
+                }
+            }
+        }
 
         Row(
             modifier = Modifier

@@ -2,6 +2,10 @@
 
 Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
 
+## [0.0.42] - 2026-12-29
+### Dodano
+- Pasek postępu synchronizacji u góry aplikacji po połączeniu z companionem (wyświetlający bieżący etap: urządzenie, konfiguracja, kontakty, kanały, wiadomości, telemetria oraz procent postępu).
+
 ## [0.0.41] - 2026-12-29
 ### Zmieniono
 - Wskazanie na mapie dowolnego węzła (`COMP`, `RPT`, `ROOM`, `SENS`) lub własnego companiona automatycznie wyświetla plakietkę z jego nazwą na wierzchu.

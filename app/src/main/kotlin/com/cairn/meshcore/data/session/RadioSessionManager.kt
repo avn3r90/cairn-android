@@ -94,6 +94,8 @@ data class RadioSessionState(
     val packetStats: CompanionStats.Packets? = null,
     val newAdvertCount: Int = 0,
     val isSyncing: Boolean = false,
+    val syncProgress: Float = 0f,
+    val syncStageLabel: String = "",
     val reconnectAttempt: Int = 0,
     val notice: EphemeralNotice? = null,
     val lastTraceSummary: String? = null,
@@ -289,15 +291,17 @@ class RadioSessionManager(
     }
 
     private suspend fun runInitialHandshake() {
-        _state.update { it.copy(isSyncing = true) }
+        _state.update { it.copy(isSyncing = true, syncProgress = 0.05f, syncStageLabel = "Urządzenie…") }
         try {
             sendCommandExpecting(MeshCoreCommandBuilder.appStart("CairnAndroid", 1)) {
                 it is MeshCoreFrame.SelfInfoFrame
             }
+            _state.update { it.copy(syncProgress = 0.12f, syncStageLabel = "Informacje o urządzeniu…") }
             val devReply = sendCommandExpecting(MeshCoreCommandBuilder.deviceQuery()) {
                 it is MeshCoreFrame.DeviceInfoFrame
             } as? MeshCoreFrame.DeviceInfoFrame
             val devInfo = devReply?.deviceInfo
+            _state.update { it.copy(syncProgress = 0.22f, syncStageLabel = "Konfiguracja radia…") }
             val prefs = settings.preferences.first()
             if (prefs.autoSyncClock) {
                 sendCommandExpecting(MeshCoreCommandBuilder.setDeviceTime(System.currentTimeMillis() / 1000L)) {
@@ -333,26 +337,34 @@ class RadioSessionManager(
                     _state.update { it.copy(defaultFloodScope = radioScope) }
                 }
             }
+            _state.update { it.copy(syncProgress = 0.36f, syncStageLabel = "Kontakty…") }
             pendingContacts.clear()
             sendCommandExpecting(MeshCoreCommandBuilder.getContacts(), timeoutMs = 8_000L) {
                 it is MeshCoreFrame.EndOfContacts || it is MeshCoreFrame.Error
             }
             val maxCh = (_state.value.deviceInfo?.maxChannels ?: 8).coerceAtMost(40)
             for (idx in 0 until maxCh) {
+                val chProgress = 0.48f + (0.30f * (idx + 1).toFloat() / maxCh.coerceAtLeast(1))
+                _state.update { it.copy(syncProgress = chProgress, syncStageLabel = "Kanały (${idx + 1}/$maxCh)…") }
                 val reply = sendCommandExpecting(MeshCoreCommandBuilder.getChannel(idx), timeoutMs = 2_000L) {
                     it is MeshCoreFrame.ChannelInfoFrame || it is MeshCoreFrame.Error
                 }
                 if (reply is MeshCoreFrame.Error) break
             }
-            drainOfflineMessages()
+            _state.update { it.copy(syncProgress = 0.82f, syncStageLabel = "Wiadomości…") }
+            drainOfflineMessages(updateSyncProgress = true)
+            _state.update { it.copy(syncProgress = 0.94f, syncStageLabel = "Telemetria…") }
             refreshTelemetrySnapshot()
+            _state.update { it.copy(syncProgress = 1.0f, syncStageLabel = "Zsynchronizowano") }
+            delay(400L)
         } finally {
-            _state.update { it.copy(isSyncing = false) }
+            _state.update { it.copy(isSyncing = false, syncProgress = 0f, syncStageLabel = "") }
         }
     }
 
-    private suspend fun drainOfflineMessages() {
+    private suspend fun drainOfflineMessages(updateSyncProgress: Boolean = false) {
         drainMutex.withLock {
+            var count = 0
             repeat(64) {
                 val reply = sendCommandExpecting(MeshCoreCommandBuilder.syncNextMessage(), timeoutMs = 3_000L) {
                     it is MeshCoreFrame.ContactMsgRecv ||
@@ -363,6 +375,15 @@ class RadioSessionManager(
                 }
                 if (reply == null || reply is MeshCoreFrame.NoMoreMessages || reply is MeshCoreFrame.Error) {
                     return
+                }
+                count++
+                if (updateSyncProgress) {
+                    _state.update {
+                        it.copy(
+                            syncProgress = (0.82f + (count * 0.01f)).coerceAtMost(0.92f),
+                            syncStageLabel = "Wiadomości ($count)…"
+                        )
+                    }
                 }
             }
         }

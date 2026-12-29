@@ -1327,7 +1327,9 @@ class RadioSessionManager(
                 }
 
                 val (replyQuote, body) = ChatHelpers.splitReplyAndBody(m.text)
-                val rxPkt = if (System.currentTimeMillis() - lastRxTextTimeMs < 6_000L) lastRxTextPacket else null
+                val rxPkt = if (System.currentTimeMillis() - lastRxTextTimeMs < 6_000L &&
+                    lastRxTextPacket?.payloadType == MeshCoreConstants.PAYLOAD_TYPE_TXT_MSG
+                ) lastRxTextPacket else null
                 val hopCnt = if (m.pathLen == 0xFF) 0 else m.pathLen and 63
                 val prefs = settings.preferences.first()
                 val hashWidth = rxPkt?.pathHashWidth ?: (prefs.pathHashMode + 1).coerceIn(1, 3)
@@ -1339,6 +1341,7 @@ class RadioSessionManager(
                 val senderScope = resolveIncomingScopeRegion(rxPkt, knownRegions)
                 val senderName = contact?.name ?: prefixHex.take(8)
                 val existingDup = db.messageDao().findIncomingDuplicate(pid, prefixHex, m.timestampSeconds, body)
+                val resolvedScope = if (rxPkt != null) senderScope else existingDup?.scopeRegion
                 val inSameChat = isAppInForeground && activeConversationKey == prefixHex
                 db.messageDao().upsert(
                     MessageEntity(
@@ -1355,7 +1358,7 @@ class RadioSessionManager(
                         expectedAckHash = null,
                         packetHashHex = rxPkt?.packetHashHex ?: existingDup?.packetHashHex,
                         pathHex = rxPkt?.pathBytes?.toHex() ?: existingDup?.pathHex ?: "",
-                        scopeRegion = senderScope ?: existingDup?.scopeRegion,
+                        scopeRegion = resolvedScope,
                         pathHashBytes = hashWidth,
                         heardCount = rxPkt?.hopCount ?: hopCnt,
                         altPathsCount = existingDup?.altPathsCount ?: 0,
@@ -1387,7 +1390,9 @@ class RadioSessionManager(
                 }
 
                 val (replyQuote, body) = ChatHelpers.splitReplyAndBody(rawAfterSender)
-                val rxPkt = if (System.currentTimeMillis() - lastRxTextTimeMs < 6_000L) lastRxTextPacket else null
+                val rxPkt = if (System.currentTimeMillis() - lastRxTextTimeMs < 6_000L &&
+                    lastRxTextPacket?.payloadType == MeshCoreConstants.PAYLOAD_TYPE_GRP_TXT
+                ) lastRxTextPacket else null
                 val hopCnt = if (m.pathLen == 0xFF) 0 else m.pathLen and 63
                 val prefs = settings.preferences.first()
                 val pid = activeProfileId()
@@ -1401,6 +1406,7 @@ class RadioSessionManager(
                 val senderScope = resolveIncomingScopeRegion(rxPkt, knownRegions)
                 val hashWidth = rxPkt?.pathHashWidth ?: (prefs.pathHashMode + 1).coerceIn(1, 3)
                 val existingDup = db.messageDao().findIncomingDuplicate(pid, convKey, m.timestampSeconds, body)
+                val resolvedScope = if (rxPkt != null) senderScope else existingDup?.scopeRegion
                 val inSameChat = isAppInForeground && activeConversationKey == convKey
                 db.messageDao().upsert(
                     MessageEntity(
@@ -1417,7 +1423,7 @@ class RadioSessionManager(
                         expectedAckHash = null,
                         packetHashHex = rxPkt?.packetHashHex ?: existingDup?.packetHashHex,
                         pathHex = rxPkt?.pathBytes?.toHex() ?: existingDup?.pathHex ?: "",
-                        scopeRegion = senderScope ?: existingDup?.scopeRegion,
+                        scopeRegion = resolvedScope,
                         pathHashBytes = hashWidth,
                         heardCount = rxPkt?.hopCount ?: hopCnt,
                         altPathsCount = existingDup?.altPathsCount ?: 0,

@@ -56,6 +56,7 @@ fun RegionsScreen(
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
     var newRegion by remember { mutableStateOf("") }
+    var selectedRegion by remember { mutableStateOf<String?>(null) }
 
     // Include any region currently assigned to a channel even if not yet in savedRegions
     val allRegions = remember(savedRegions, channels, defaultRegion) {
@@ -65,6 +66,8 @@ fun RegionsScreen(
             .distinct()
     }
 
+    val activeRegion = selectedRegion?.takeIf { sel -> allRegions.any { it.equals(sel, ignoreCase = true) } }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -72,6 +75,188 @@ fun RegionsScreen(
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        if (activeRegion != null) {
+            val isDefault = activeRegion.equals(defaultRegion, ignoreCase = true)
+            val assignedHere = channels.filter { it.scopeRegion.equals(activeRegion, ignoreCase = true) }
+            val availableChannels = channels.filter { it.scopeRegion.isNullOrBlank() }
+
+            item {
+                CairnCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    isActive = isDefault,
+                    accentOverride = if (isDefault) c.accent else c.tabChats
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(CairnRadii.sm))
+                                .clickable { selectedRegion = null }
+                                .padding(vertical = 4.dp, horizontal = 2.dp)
+                        ) {
+                            Text(text = "‹", style = t.titlePage, color = c.accent)
+                            Text(
+                                text = if (isPolish) "Regiony" else "Regions",
+                                style = t.bodySmall,
+                                color = c.textSecondary
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Surface(
+                                shape = RoundedCornerShape(CairnRadii.sm),
+                                color = if (isDefault) c.accent.copy(alpha = 0.22f) else c.surfaceAlt,
+                                border = BorderStroke(1.dp, if (isDefault) c.accent else c.border),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(CairnRadii.sm))
+                                    .clickable {
+                                        onSetDefaultRegion(if (isDefault) "" else activeRegion)
+                                    }
+                            ) {
+                                Text(
+                                    text = if (isDefault) (if (isPolish) "Domyślny ✓" else "Default ✓") else (if (isPolish) "Ustaw dom." else "Set default"),
+                                    style = t.labelCaps,
+                                    color = if (isDefault) c.accent else c.textSecondary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(CairnRadii.sm),
+                                color = c.surfaceAlt,
+                                border = BorderStroke(1.dp, c.danger),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(CairnRadii.sm))
+                                    .clickable {
+                                        onRemoveRegion(activeRegion)
+                                        selectedRegion = null
+                                    }
+                            ) {
+                                Text(
+                                    text = "✕",
+                                    style = t.labelCaps,
+                                    color = c.danger,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = activeRegion,
+                        style = t.titlePage,
+                        color = if (isDefault) c.accent else c.textPrimary
+                    )
+                    if (isDefault) {
+                        Text(
+                            text = if (isPolish) "Domyślny region radia" else "Default radio region",
+                            style = t.monoData,
+                            color = c.accent
+                        )
+                    }
+                }
+            }
+
+            item {
+                CairnCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = if (isPolish) "KANAŁY W TYM REGIONIE (${assignedHere.size})" else "CHANNELS IN THIS REGION (${assignedHere.size})",
+                        style = t.labelCaps,
+                        color = c.tabChats
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    if (assignedHere.isEmpty()) {
+                        Text(
+                            text = if (isPolish) "Brak przypisanych kanałów." else "No channels assigned yet.",
+                            style = t.bodySmall,
+                            color = c.textDim
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            assignedHere.forEach { ch ->
+                                val chName = if (ch.name.startsWith("#")) ch.name else "#${ch.name}"
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(CairnRadii.sm))
+                                        .background(c.surfaceAlt)
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(text = chName, style = t.monoData, color = c.tabChats)
+                                    Text(
+                                        text = if (isPolish) "Odepnij" else "Remove",
+                                        style = t.labelCaps,
+                                        color = c.danger,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(CairnRadii.xs))
+                                            .clickable { onAssignChannelRegion(ch.index, null) }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            item {
+                CairnCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = if (isPolish) "DODAJ KANAŁY DO REGIONU (${availableChannels.size})" else "ADD CHANNELS TO REGION (${availableChannels.size})",
+                        style = t.labelCaps,
+                        color = c.accent
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = if (isPolish) {
+                            "Kanały przypisane już do innego regionu są ukryte."
+                        } else {
+                            "Channels already assigned to another region are hidden."
+                        },
+                        style = t.bodySmall,
+                        color = c.textSecondary
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    if (availableChannels.isEmpty()) {
+                        Text(
+                            text = if (isPolish) "Wszystkie kanały mają już przypisany region." else "All channels already belong to a region.",
+                            style = t.bodySmall,
+                            color = c.textDim
+                        )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            availableChannels.forEach { ch ->
+                                val chName = if (ch.name.startsWith("#")) ch.name else "#${ch.name}"
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(CairnRadii.sm))
+                                        .background(c.surfaceAlt)
+                                        .clickable { onAssignChannelRegion(ch.index, activeRegion) }
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(text = chName, style = t.monoData, color = c.textPrimary)
+                                    Text(
+                                        text = if (isPolish) "+ Dodaj" else "+ Add",
+                                        style = t.labelCaps,
+                                        color = c.accent
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return@LazyColumn
+        }
+
         // Add region bar
         item {
             CairnCard(modifier = Modifier.fillMaxWidth(), accentOverride = c.tabChats) {
@@ -89,7 +274,7 @@ fun RegionsScreen(
                     OutlinedTextField(
                         value = newRegion,
                         onValueChange = { newRegion = it },
-                        label = { Text(if (isPolish) "Nazwa regionu (np. waw)" else "Region name (e.g. waw)", style = t.bodySmall) },
+                        label = { Text(if (isPolish) "Nazwa regionu (np. pl-mz)" else "Region name (e.g. pl-mz)", style = t.bodySmall) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = c.tabChats,
@@ -125,9 +310,9 @@ fun RegionsScreen(
                 CairnCard(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = if (isPolish) {
-                            "Brak zapisanych regionów. Dodaj np. \"waw\" powyżej, a następnie przypisz do niego wybrane kanały."
+                            "Brak zapisanych regionów. Dodaj np. \"pl-mz\" powyżej, a następnie wejdź w region, aby przypisać kanały."
                         } else {
-                            "No saved regions yet. Add one above and assign channels to it."
+                            "No saved regions yet. Add one above, then open it to assign channels."
                         },
                         style = t.body,
                         color = c.textSecondary
@@ -137,10 +322,17 @@ fun RegionsScreen(
         } else {
             items(allRegions, key = { it }) { region ->
                 val isDefault = region.equals(defaultRegion, ignoreCase = true)
+                val assignedHere = channels.filter { it.scopeRegion.equals(region, ignoreCase = true) }
+                val channelPreview = if (assignedHere.isEmpty()) {
+                    if (isPolish) "Brak przypisanych kanałów" else "No assigned channels"
+                } else {
+                    assignedHere.joinToString(", ") { if (it.name.startsWith("#")) it.name else "#${it.name}" }
+                }
                 CairnCard(
                     modifier = Modifier.fillMaxWidth(),
                     isActive = isDefault,
-                    accentOverride = if (isDefault) c.accent else c.border
+                    accentOverride = if (isDefault) c.accent else c.border,
+                    onClick = { selectedRegion = region }
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -149,6 +341,11 @@ fun RegionsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(text = region, style = t.titlePage, color = if (isDefault) c.accent else c.textPrimary)
+                            Text(
+                                text = channelPreview,
+                                style = t.bodySmall,
+                                color = if (assignedHere.isEmpty()) c.textDim else c.textSecondary
+                            )
                             if (isDefault) {
                                 Text(
                                     text = if (isPolish) "Domyślny region radia" else "Default radio region",
@@ -157,24 +354,10 @@ fun RegionsScreen(
                                 )
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Surface(
-                                shape = RoundedCornerShape(CairnRadii.sm),
-                                color = if (isDefault) c.accent.copy(alpha = 0.22f) else c.surfaceAlt,
-                                border = BorderStroke(1.dp, if (isDefault) c.accent else c.border),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(CairnRadii.sm))
-                                    .clickable {
-                                        onSetDefaultRegion(if (isDefault) "" else region)
-                                    }
-                            ) {
-                                Text(
-                                    text = if (isDefault) (if (isPolish) "Domyślny ✓" else "Default ✓") else (if (isPolish) "Ustaw dom." else "Set default"),
-                                    style = t.labelCaps,
-                                    color = if (isDefault) c.accent else c.textSecondary,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                )
-                            }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Surface(
                                 shape = RoundedCornerShape(CairnRadii.sm),
                                 color = c.surfaceAlt,
@@ -190,57 +373,7 @@ fun RegionsScreen(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                 )
                             }
-                        }
-                    }
-
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = if (isPolish) "Kanały korzystające z tego regionu:" else "Channels using this region:",
-                        style = t.bodySmall,
-                        color = c.textSecondary
-                    )
-                    Spacer(Modifier.height(4.dp))
-
-                    if (channels.isEmpty()) {
-                        Text(
-                            text = if (isPolish) "Brak zsynchronizowanych kanałów" else "No synced channels",
-                            style = t.monoData,
-                            color = c.textDim
-                        )
-                    } else {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            channels.forEach { ch ->
-                                val checked = ch.scopeRegion.equals(region, ignoreCase = true)
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(CairnRadii.sm))
-                                        .clickable {
-                                            onAssignChannelRegion(ch.index, if (checked) null else region)
-                                        }
-                                        .padding(end = 6.dp)
-                                ) {
-                                    Checkbox(
-                                        checked = checked,
-                                        onCheckedChange = { isChecked ->
-                                            onAssignChannelRegion(ch.index, if (isChecked) region else null)
-                                        },
-                                        colors = CheckboxDefaults.colors(
-                                            checkedColor = c.tabChats,
-                                            uncheckedColor = c.border,
-                                            checkmarkColor = c.onAccent
-                                        )
-                                    )
-                                    Text(
-                                        text = if (ch.name.startsWith("#")) ch.name else "#${ch.name}",
-                                        style = t.monoData,
-                                        color = if (checked) c.tabChats else c.textPrimary
-                                    )
-                                }
-                            }
+                            Text(text = "›", style = t.titlePage, color = c.accent)
                         }
                     }
                 }

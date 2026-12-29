@@ -2,6 +2,13 @@
 
 Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
 
+## [0.0.39] - 2026-12-29
+### Dodano
+- Pozycja **Kontakt** (`fi9o@duck.com`, otwiera `mailto:`) na samym dole ekranu ustawień.
+
+### Zmieniono
+- Przebudowano ekran **Regiony**: najpierw lista dodanych regionów z podglądem przypisanych kanałów, a po wejściu w wybrany region oddzielna lista przypisanych kanałów (`Odepnij`) oraz lista kanałów dostępnych do dodania (z ukryciem kanałów przypisanych już do innego regionu).
+
 ## [0.0.38] - 2026-12-29
 ### Dodano
 - Okno **Co nowego** wyświetlane automatycznie przy pierwszym uruchomieniu nowej wersji aplikacji po aktualizacji (pobierające aktualną sekcję z `CHANGELOG.md`).

@@ -351,6 +351,24 @@ fun SettingsScreen(
                 )
             }
         }
+
+        item {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            SettingsMenuRow(
+                icon = CairnIcons.Chat,
+                iconTint = c.accent,
+                title = if (isPolish) "Kontakt" else "Contact",
+                subtitle = "fi9o@duck.com",
+                subtitleColor = c.accent,
+                onClick = {
+                    val intent = android.content.Intent(
+                        android.content.Intent.ACTION_SENDTO,
+                        android.net.Uri.parse("mailto:fi9o@duck.com")
+                    )
+                    runCatching { ctx.startActivity(intent) }
+                }
+            )
+        }
     }
 
     if (showBatteryDialog) {

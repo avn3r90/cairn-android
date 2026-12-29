@@ -265,4 +265,30 @@ class MainUiTest {
         composeRule.onNodeWithText("Telemetria LPP").assertIsDisplayed()
         composeRule.onNodeWithText("KONSOLA CLI REPEATERA").assertIsDisplayed()
     }
+
+    @Test
+    fun radioSettingsAndWideHomeRenderCleanly() {
+        composeRule.setContent {
+            CairnTheme(themeId = CairnThemeId.NIGHT) {
+                RadioSettingsScreen(
+                    session = RadioSessionState(),
+                    batteryHistory = emptyList(),
+                    isPolish = true,
+                    onLoadConfig = {},
+                    onSaveLora = { _, _, _, _, _ -> },
+                    onSaveIdentity = { _, _, _, _, _ -> },
+                    onSaveAutoAdd = { _, _ -> },
+                    onSaveDefaultScope = {},
+                    onSyncClock = {},
+                    onSetPin = {},
+                    onRunLocalCli = {},
+                    onReboot = {},
+                    onFactoryReset = {}
+                )
+            }
+        }
+        composeRule.onNodeWithText("PARAMETRY RADIA LoRa").assertIsDisplayed()
+        composeRule.onNodeWithText("EU 869.618 Narrow").assertIsDisplayed()
+        composeRule.onNodeWithText("Zapisz parametry LoRa").assertIsDisplayed()
+    }
 }

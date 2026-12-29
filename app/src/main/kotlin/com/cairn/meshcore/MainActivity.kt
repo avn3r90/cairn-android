@@ -33,6 +33,7 @@ import com.cairn.meshcore.service.MeshForegroundService
 import com.cairn.meshcore.ui.components.CairnBottomBar
 import com.cairn.meshcore.ui.components.CairnNavigationRail
 import com.cairn.meshcore.ui.components.CairnStatusBar
+import com.cairn.meshcore.ui.components.ZeroHopRepeatersSheet
 import com.cairn.meshcore.ui.components.CairnTab
 import com.cairn.meshcore.ui.components.QuickPanelSheet
 import com.cairn.meshcore.ui.components.tabColorFor
@@ -48,7 +49,9 @@ import com.cairn.meshcore.ui.screens.ConversationSummary
 import com.cairn.meshcore.ui.screens.HomeScreen
 import com.cairn.meshcore.ui.screens.MapScreen
 import com.cairn.meshcore.ui.screens.MessageRoutePreview
+import com.cairn.meshcore.ui.screens.NodeDetailSheet
 import com.cairn.meshcore.ui.screens.NodesScreen
+import com.cairn.meshcore.ui.screens.QrDisplaySheet
 import com.cairn.meshcore.ui.screens.QuickRepliesScreen
 import com.cairn.meshcore.ui.screens.RadioSettingsScreen
 import com.cairn.meshcore.ui.screens.RegionsScreen
@@ -160,11 +163,15 @@ private fun CairnRootContent(
     var selectedTab by remember { mutableStateOf(CairnTab.HOME) }
     var subRoute by remember { mutableStateOf(SubRoute.NONE) }
     var showQuickPanel by remember { mutableStateOf(false) }
+    var showZeroHopSheet by remember { mutableStateOf(false) }
     var activeConversationKey by remember { mutableStateOf<String?>(null) }
     var pendingConversation by remember { mutableStateOf<ConversationSummary?>(null) }
     var focusedMapContactKey by remember { mutableStateOf<String?>(null) }
     var highlightedMapRoute by remember { mutableStateOf<MessageRoutePreview?>(null) }
     var adminTargetContact by remember { mutableStateOf<com.cairn.meshcore.data.local.ContactEntity?>(null) }
+    var inspectedMentionContact by remember { mutableStateOf<com.cairn.meshcore.data.local.ContactEntity?>(null) }
+    var inspectedMentionQr by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var joinChannelPromptName by remember { mutableStateOf<String?>(null) }
 
     val summaries = remember(contacts, channels, messages) {
         buildConversationSummaries(contacts, channels, messages)
@@ -220,6 +227,8 @@ private fun CairnRootContent(
             session = session,
             rfPulseFlow = app.sessionManager.rfPulse,
             canNavigateBack = subRoute != SubRoute.NONE || (selectedTab == CairnTab.CHATS && activeConversation != null),
+            showAntenna = subRoute == SubRoute.NONE && selectedTab == CairnTab.HOME,
+            onAntennaClick = { showZeroHopSheet = true },
             onBackClick = {
                 if (subRoute != SubRoute.NONE) {
                     subRoute = SubRoute.NONE
@@ -523,6 +532,32 @@ private fun CairnRootContent(
                                     onDeleteMessage = { msg ->
                                         scope.launch { app.database.messageDao().deleteById(msg.id) }
                                     },
+                                    onMentionClick = { nick ->
+                                        val match = contacts.firstOrNull { it.name.equals(nick, ignoreCase = true) }
+                                        if (match == null) {
+                                            app.sessionManager.showNotice(
+                                                if (isPolish) "Nie odebrano Advert od tego użytkownika" else "No Advert received from this user",
+                                                isError = true
+                                            )
+                                        } else {
+                                            inspectedMentionContact = match
+                                        }
+                                    },
+                                    onHashtagClick = { rawTag ->
+                                        val normalized = if (rawTag.startsWith("#")) rawTag else "#$rawTag"
+                                        val existing = channels.firstOrNull { ch ->
+                                            val chName = if (ch.name.startsWith("#")) ch.name else "#${ch.name}"
+                                            chName.equals(normalized, ignoreCase = true)
+                                        }
+                                        if (existing != null) {
+                                            val key = "ch:${existing.index}"
+                                            pendingConversation = summaries.firstOrNull { it.key == key }
+                                            activeConversationKey = key
+                                            selectedTab = CairnTab.CHATS
+                                        } else {
+                                            joinChannelPromptName = normalized
+                                        }
+                                    },
                                     onShowRouteOnMap = { msg ->
                                         val hashWidth = if (msg.pathHashBytes in 1..3) msg.pathHashBytes else (prefs.pathHashMode + 1).coerceIn(1, 3)
                                         val readable = GeoHelpers.formatRouteReadable(msg.pathHex, hashWidth, contacts)
@@ -714,6 +749,11 @@ private fun CairnRootContent(
                             },
                             onToggleNotifyAdverts = { en ->
                                 scope.launch { app.settingsDataStore.setNotifyAdverts(en) }
+                            },
+                            onSaveBatteryConfig = { bType, capMah, notifyLow, threshPct ->
+                                scope.launch {
+                                    app.settingsDataStore.setBatteryConfig(bType, capMah, notifyLow, threshPct)
+                                }
                             }
                         )
                     }
@@ -746,6 +786,136 @@ private fun CairnRootContent(
             onAdvertFlood = { scope.launch { app.sessionManager.sendSelfAdvert(flood = true) } },
             onRefreshTelemetry = { scope.launch { app.sessionManager.refreshTelemetrySnapshot() } },
             onOpenThemes = { subRoute = SubRoute.THEMES }
+        )
+    }
+
+    if (showZeroHopSheet) {
+        ZeroHopRepeatersSheet(
+            session = session,
+            contacts = contacts,
+            isPolish = isPolish,
+            onDismiss = { showZeroHopSheet = false },
+            onScanZeroHop = { app.sessionManager.scanZeroHopRepeaters() },
+            onSelectContact = { contact ->
+                showZeroHopSheet = false
+                inspectedMentionContact = contact
+            }
+        )
+    }
+
+    inspectedMentionContact?.let { target ->
+        val latest = contacts.firstOrNull { it.publicKeyHex == target.publicKeyHex } ?: target
+        NodeDetailSheet(
+            node = latest,
+            allContacts = contacts,
+            selfInfo = session.selfInfo,
+            isPolish = isPolish,
+            onDismiss = { inspectedMentionContact = null },
+            onOpenChat = {
+                inspectedMentionContact = null
+                pendingConversation = summaries.firstOrNull { it.key == latest.publicKeyHex }
+                    ?: ConversationSummary(
+                        key = latest.publicKeyHex,
+                        title = latest.name,
+                        isChannel = false,
+                        isPublicChannel = false,
+                        isRoom = latest.typeCode == 3,
+                        isMuted = false,
+                        lastMessage = null,
+                        unreadCount = 0,
+                        contact = latest,
+                        channel = null
+                    )
+                activeConversationKey = latest.publicKeyHex
+                selectedTab = CairnTab.CHATS
+            },
+            onShowOnMap = {
+                inspectedMentionContact = null
+                focusedMapContactKey = latest.publicKeyHex
+                selectedTab = CairnTab.MAP
+            },
+            onOpenAdmin = {
+                inspectedMentionContact = null
+                app.sessionManager.clearRepeaterAdminState()
+                adminTargetContact = latest
+                subRoute = SubRoute.REPEATER_ADMIN
+            },
+            onToggleFavorite = { scope.launch { app.sessionManager.toggleFavorite(latest) } },
+            onDiscoverPath = { scope.launch { app.sessionManager.discoverContactPath(latest) } },
+            onResetPath = { scope.launch { app.sessionManager.resetContactPath(latest) } },
+            onTracePath = { scope.launch { app.sessionManager.tracePath(latest) } },
+            onShareZeroHop = { scope.launch { app.sessionManager.shareContactZeroHop(latest) } },
+            onShowQr = {
+                scope.launch {
+                    val uri = app.sessionManager.exportContactUri(latest)
+                    if (uri != null) {
+                        inspectedMentionQr = latest.name to uri
+                    }
+                }
+            },
+            onRemove = {
+                inspectedMentionContact = null
+                scope.launch { app.sessionManager.removeContact(latest) }
+            }
+        )
+    }
+
+    inspectedMentionQr?.let { (label, uri) ->
+        QrDisplaySheet(
+            title = label,
+            uri = uri,
+            isPolish = isPolish,
+            onDismiss = { inspectedMentionQr = null }
+        )
+    }
+
+    joinChannelPromptName?.let { chName ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { joinChannelPromptName = null },
+            containerColor = c.surface,
+            title = {
+                androidx.compose.material3.Text(
+                    text = if (isPolish) "Dołączyć do kanału $chName?" else "Join channel $chName?",
+                    color = c.tabChats
+                )
+            },
+            text = {
+                androidx.compose.material3.Text(
+                    text = if (isPolish) {
+                        "Nie masz jeszcze kanału $chName na swoim urządzeniu. Czy chcesz do niego dołączyć?"
+                    } else {
+                        "You haven't joined $chName yet. Do you want to join?"
+                    },
+                    color = c.textPrimary
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        joinChannelPromptName = null
+                        scope.launch {
+                            val secret = com.cairn.meshcore.protocol.MeshCoreProtocolHelper.hashtagChannelKey(chName)
+                            if (app.sessionManager.joinChannel(chName, secret)) {
+                                val joined = app.database.channelDao().observeAll().first().firstOrNull {
+                                    val n = if (it.name.startsWith("#")) it.name else "#${it.name}"
+                                    n.equals(chName, ignoreCase = true)
+                                }
+                                if (joined != null) {
+                                    activeConversationKey = "ch:${joined.index}"
+                                    selectedTab = CairnTab.CHATS
+                                }
+                            }
+                        }
+                    }
+                ) {
+                    androidx.compose.material3.Text(if (isPolish) "Dołącz" else "Join", color = c.tabChats)
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { joinChannelPromptName = null }) {
+                    androidx.compose.material3.Text(if (isPolish) "Anuluj" else "Cancel", color = c.textSecondary)
+                }
+            }
         )
     }
 }

@@ -2,6 +2,15 @@
 
 Wszystkie istotne zmiany w projekcie **CAIRN MeshCore Android** są dokumentowane w tym pliku.
 
+## [0.0.19] - 2026-12-29
+### Dodano
+- Klikalne wzmianki `@nick` / `@[nick]` w wiadomościach — otwierają szczegóły kontaktu (`NodeDetailSheet`) lub wyświetlają komunikat „Nie odebrano Advert od tego użytkownika”.
+- Klikalne hashtagi `#kanał` w wiadomościach — przechodzą bezpośrednio do otwartego kanału lub pytają o dołączenie do nowego kanału.
+- Konfiguracja akumulatora w ustawieniach (`LION`, `LIFEPO4`, `LION_HV`, pojemność `mAh`, próg alertu `%`) oraz powiadomienie o niskim stanie baterii.
+- Ikonka anteny TX/RX obok nazwy Companiona na ekranie głównym (zamiast dolnego paska aktywności RF).
+- Arkusz bezpośrednich repeaterów (`0-hop`) po tapnięciu ikonki anteny wraz z przyciskiem **Skanuj 0-hop** (`CMD_SEND_CONTROL_DATA` / `PUSH_CODE_CONTROL_DATA`).
+- Weryfikacja dostarczenia wiadomości przez RPT (`PUSH_CODE_LOG_RX_DATA`): wiadomości bez ACK nie są pokazywane jako wysłane, po braku ACK są podświetlane na czerwono z ikonką ponownej próby obok chmurki, a po udanym ponowieniu wracają do normalnego wyglądu wysłanej wiadomości.
+
 ## [0.0.18] - 2026-12-29
 ### Zmieniono
 - Zamieniono oznaczenie typu `CHA` na `COMP` (Companion) we wszystkich miejscach aplikacji (`HomeScreen`, `NodesScreen`, powiadomienia advertów) przez `ContactType.shortLabel()`.

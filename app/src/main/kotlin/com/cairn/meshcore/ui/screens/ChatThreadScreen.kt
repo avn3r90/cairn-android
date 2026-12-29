@@ -66,16 +66,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -116,6 +120,8 @@ fun ChatThreadScreen(
     onResend: (MessageEntity) -> Unit,
     onReact: (MessageEntity, String) -> Unit,
     onDeleteMessage: (MessageEntity) -> Unit,
+    onMentionClick: (String) -> Unit = {},
+    onHashtagClick: (String) -> Unit = {},
     onShowRouteOnMap: (MessageEntity) -> Unit = {},
     onResetPath: () -> Unit,
     onDiscoverPath: () -> Unit,
@@ -293,17 +299,23 @@ fun ChatThreadScreen(
                         )
                     val bubbleBg = when {
                         msg.isOutgoing && msg.deliveryStatus == 3 -> Color(0xFF2D0D0B)
+                        msg.isOutgoing && msg.deliveryStatus == 0 -> c.surfaceAlt.copy(alpha = 0.72f)
                         msg.isOutgoing -> c.accentSoft
                         mentionsMe -> c.warn.copy(alpha = if (!msg.isRead) 0.18f else 0.11f)
                         else -> c.surfaceAlt
                     }
                     val bubbleBorder = when {
                         msg.isOutgoing && msg.deliveryStatus == 3 -> c.danger
+                        msg.isOutgoing && msg.deliveryStatus == 0 -> c.border
                         msg.isOutgoing -> c.accent.copy(alpha = 0.55f)
                         mentionsMe -> if (!msg.isRead) c.warn else c.warn.copy(alpha = 0.65f)
                         else -> c.border
                     }
-                    val borderWidth = if (mentionsMe && !msg.isRead) 1.5.dp else 1.dp
+                    val borderWidth = when {
+                        msg.isOutgoing && msg.deliveryStatus == 3 -> 1.5.dp
+                        mentionsMe && !msg.isRead -> 1.5.dp
+                        else -> 1.dp
+                    }
                     val reactions = ChatHelpers.parseReactions(msg.reactionsJson)
                     val swipeOffset = remember(msg.id) { Animatable(0f) }
 
@@ -311,36 +323,56 @@ fun ChatThreadScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = if (msg.isOutgoing) Alignment.End else Alignment.Start
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
-                                .widthIn(max = 310.dp)
-                                .clip(RoundedCornerShape(CairnRadii.md))
-                                .background(bubbleBg)
-                                .border(borderWidth, bubbleBorder, RoundedCornerShape(CairnRadii.md))
-                                .pointerInput(msg.id) {
-                                    detectHorizontalDragGestures(
-                                        onDragEnd = {
-                                            if (abs(swipeOffset.value) >= 64f) {
-                                                triggerReply(msg)
-                                            }
-                                            scope.launch { swipeOffset.animateTo(0f) }
-                                        },
-                                        onDragCancel = {
-                                            scope.launch { swipeOffset.animateTo(0f) }
-                                        },
-                                        onHorizontalDrag = { _, dragAmount ->
-                                            val next = (swipeOffset.value + dragAmount).coerceIn(-110f, 110f)
-                                            scope.launch { swipeOffset.snapTo(next) }
-                                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (msg.isOutgoing && msg.deliveryStatus == 3) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(c.danger.copy(alpha = 0.16f))
+                                        .border(1.dp, c.danger, CircleShape)
+                                        .clickable { onResend(msg) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    RetryArrowIcon(
+                                        color = c.danger,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
-                                .combinedClickable(
-                                    onClick = { readerMessage = msg },
-                                    onLongClick = { selectedMessage = msg }
-                                )
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                        ) {
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
+                                    .widthIn(max = 310.dp)
+                                    .clip(RoundedCornerShape(CairnRadii.md))
+                                    .background(bubbleBg)
+                                    .border(borderWidth, bubbleBorder, RoundedCornerShape(CairnRadii.md))
+                                    .pointerInput(msg.id) {
+                                        detectHorizontalDragGestures(
+                                            onDragEnd = {
+                                                if (abs(swipeOffset.value) >= 64f) {
+                                                    triggerReply(msg)
+                                                }
+                                                scope.launch { swipeOffset.animateTo(0f) }
+                                            },
+                                            onDragCancel = {
+                                                scope.launch { swipeOffset.animateTo(0f) }
+                                            },
+                                            onHorizontalDrag = { _, dragAmount ->
+                                                val next = (swipeOffset.value + dragAmount).coerceIn(-110f, 110f)
+                                                scope.launch { swipeOffset.snapTo(next) }
+                                            }
+                                        )
+                                    }
+                                    .combinedClickable(
+                                        onClick = { readerMessage = msg },
+                                        onLongClick = { selectedMessage = msg }
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
                             if (!msg.isOutgoing && msg.isChannel && !msg.senderName.isNullOrBlank()) {
                                 Text(
                                     text = msg.senderName,
@@ -350,32 +382,82 @@ fun ChatThreadScreen(
                                 Spacer(Modifier.height(2.dp))
                             }
 
-                            val renderedText = remember(msg.text, myNick, c.warn) {
-                                if (myNick.isEmpty()) {
-                                    AnnotatedString(msg.text)
-                                } else {
-                                    buildAnnotatedString {
-                                        append(msg.text)
-                                        val patterns = listOf("@[$myNick]", "@$myNick")
-                                        patterns.forEach { pat ->
-                                            var idxMatch = msg.text.indexOf(pat, ignoreCase = true)
-                                            while (idxMatch >= 0) {
-                                                addStyle(
-                                                    style = SpanStyle(
-                                                        color = c.warn,
-                                                        background = c.warn.copy(alpha = 0.28f),
-                                                        fontWeight = FontWeight.Bold
-                                                    ),
-                                                    start = idxMatch,
-                                                    end = idxMatch + pat.length
-                                                )
-                                                idxMatch = msg.text.indexOf(pat, startIndex = idxMatch + pat.length, ignoreCase = true)
-                                            }
+                            val renderedText = remember(msg.text, myNick, c.warn, c.accent) {
+                                buildAnnotatedString {
+                                    append(msg.text)
+                                    val occupied = mutableListOf<IntRange>()
+                                    // 1. @[Name with spaces]
+                                    val bracketRegex = Regex("""@\[([^\]]+)]""")
+                                    bracketRegex.findAll(msg.text).forEach { m ->
+                                        val nick = m.groupValues[1].trim()
+                                        val range = m.range
+                                        occupied.add(range)
+                                        val isSelf = myNick.isNotEmpty() && nick.equals(myNick, ignoreCase = true)
+                                        val style = SpanStyle(
+                                            color = if (isSelf) c.warn else c.accent,
+                                            background = (if (isSelf) c.warn else c.accent).copy(alpha = if (isSelf) 0.28f else 0.14f),
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        addLink(
+                                            clickable = LinkAnnotation.Clickable(
+                                                tag = "mention:$nick",
+                                                styles = TextLinkStyles(style = style),
+                                                linkInteractionListener = { onMentionClick(nick) }
+                                            ),
+                                            start = range.first,
+                                            end = range.last + 1
+                                        )
+                                    }
+                                    // 2. @SimpleNick (outside @[...])
+                                    val plainRegex = Regex("""@([^\s,\.\!\?:;\)\]]+)""")
+                                    plainRegex.findAll(msg.text).forEach { m ->
+                                        val range = m.range
+                                        if (occupied.none { o -> range.first <= o.last && range.last >= o.first }) {
+                                            occupied.add(range)
+                                            val nick = m.groupValues[1].trim()
+                                            val isSelf = myNick.isNotEmpty() && nick.equals(myNick, ignoreCase = true)
+                                            val style = SpanStyle(
+                                                color = if (isSelf) c.warn else c.accent,
+                                                background = (if (isSelf) c.warn else c.accent).copy(alpha = if (isSelf) 0.28f else 0.14f),
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            addLink(
+                                                clickable = LinkAnnotation.Clickable(
+                                                    tag = "mention:$nick",
+                                                    styles = TextLinkStyles(style = style),
+                                                    linkInteractionListener = { onMentionClick(nick) }
+                                                ),
+                                                start = range.first,
+                                                end = range.last + 1
+                                            )
+                                        }
+                                    }
+                                    // 3. #channel hashtags (outside @mentions)
+                                    val hashRegex = Regex("""#([a-zA-Z0-9_\-ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]+)""")
+                                    hashRegex.findAll(msg.text).forEach { m ->
+                                        val range = m.range
+                                        if (occupied.none { o -> range.first <= o.last && range.last >= o.first }) {
+                                            val tag = "#${m.groupValues[1]}"
+                                            val style = SpanStyle(
+                                                color = c.tabChats,
+                                                background = c.tabChats.copy(alpha = 0.14f),
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            addLink(
+                                                clickable = LinkAnnotation.Clickable(
+                                                    tag = "channel:$tag",
+                                                    styles = TextLinkStyles(style = style),
+                                                    linkInteractionListener = { onHashtagClick(tag) }
+                                                ),
+                                                start = range.first,
+                                                end = range.last + 1
+                                            )
                                         }
                                     }
                                 }
                             }
                             Text(text = renderedText, style = t.body, color = c.textPrimary)
+                            }
                         }
 
                         val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault())
@@ -407,12 +489,22 @@ fun ChatThreadScreen(
                             )
                             val suffixText = buildString {
                                 if (region != null) append("/ $region")
-                                if (msg.isOutgoing && !msg.isChannel) {
+                                if (msg.isOutgoing) {
                                     when (msg.deliveryStatus) {
-                                        0 -> append(if (msg.retryLabel != null) " / ${msg.retryLabel}" else " / …")
-                                        1 -> append(" ✓")
-                                        2 -> append(" ✓✓")
-                                        3 -> append(if (isPolish) " / nie dostarczono !" else " / not delivered !")
+                                        0 -> append(
+                                            if (msg.retryLabel != null) " / ${msg.retryLabel}"
+                                            else if (msg.isChannel) (if (isPolish) " / czekam na RPT…" else " / waiting RPT…")
+                                            else " / …"
+                                        )
+                                        1 -> if (!msg.isChannel) append(" ✓")
+                                        2 -> if (!msg.isChannel) append(" ✓✓")
+                                        3 -> append(
+                                            if (msg.isChannel) {
+                                                if (isPolish) " / brak ACK od RPT !" else " / no RPT ACK !"
+                                            } else {
+                                                if (isPolish) " / nie dostarczono !" else " / not delivered !"
+                                            }
+                                        )
                                     }
                                 }
                             }
@@ -1130,5 +1222,29 @@ private fun BranchedArrowIcon(color: Color, modifier: Modifier = Modifier) {
         drawLine(color, Offset(w * 0.76f, h * 0.40f), Offset(w * 0.85f, h * 0.22f), sw, StrokeCap.Round)
         drawLine(color, Offset(w * 0.65f, h * 0.82f), Offset(w * 0.85f, h * 0.78f), sw, StrokeCap.Round)
         drawLine(color, Offset(w * 0.76f, h * 0.60f), Offset(w * 0.85f, h * 0.78f), sw, StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun RetryArrowIcon(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val sw = w * 0.13f
+        val pad = w * 0.16f
+        drawArc(
+            color = color,
+            startAngle = -45f,
+            sweepAngle = 275f,
+            useCenter = false,
+            topLeft = Offset(pad, pad),
+            size = Size(w - pad * 2f, h - pad * 2f),
+            style = Stroke(width = sw, cap = StrokeCap.Round)
+        )
+        // Arrowhead at top-right (-45 deg)
+        val tipX = w * 0.78f
+        val tipY = h * 0.24f
+        drawLine(color, Offset(tipX - w * 0.18f, tipY + h * 0.02f), Offset(tipX, tipY), sw, StrokeCap.Round)
+        drawLine(color, Offset(tipX - w * 0.02f, tipY + h * 0.18f), Offset(tipX, tipY), sw, StrokeCap.Round)
     }
 }

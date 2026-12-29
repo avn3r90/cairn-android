@@ -39,7 +39,11 @@ data class AppPreferences(
     val notifyDm: Boolean = true,
     val notifyChannel: Boolean = true,
     val notifyMentions: Boolean = true,
-    val notifyAdverts: Boolean = false
+    val notifyAdverts: Boolean = false,
+    val batteryType: String = "LION",
+    val batteryCapacityMah: Int = 2000,
+    val notifyLowBattery: Boolean = true,
+    val lowBatteryThresholdPct: Int = 15
 )
 
 class SettingsDataStore(private val context: Context) {
@@ -70,6 +74,10 @@ class SettingsDataStore(private val context: Context) {
         val NOTIFY_CHANNEL = booleanPreferencesKey("notify_channel")
         val NOTIFY_MENTIONS = booleanPreferencesKey("notify_mentions")
         val NOTIFY_ADVERTS = booleanPreferencesKey("notify_adverts")
+        val BATTERY_TYPE = stringPreferencesKey("battery_type")
+        val BATTERY_CAPACITY = intPreferencesKey("battery_capacity_mah")
+        val NOTIFY_LOW_BATT = booleanPreferencesKey("notify_low_battery")
+        val LOW_BATT_THRESHOLD = intPreferencesKey("low_battery_threshold")
     }
 
     val preferences: Flow<AppPreferences> = context.dataStore.data.map { p ->
@@ -99,7 +107,11 @@ class SettingsDataStore(private val context: Context) {
             notifyDm = p[Keys.NOTIFY_DM] ?: true,
             notifyChannel = p[Keys.NOTIFY_CHANNEL] ?: true,
             notifyMentions = p[Keys.NOTIFY_MENTIONS] ?: true,
-            notifyAdverts = p[Keys.NOTIFY_ADVERTS] ?: false
+            notifyAdverts = p[Keys.NOTIFY_ADVERTS] ?: false,
+            batteryType = p[Keys.BATTERY_TYPE] ?: "LION",
+            batteryCapacityMah = p[Keys.BATTERY_CAPACITY] ?: 2000,
+            notifyLowBattery = p[Keys.NOTIFY_LOW_BATT] ?: true,
+            lowBatteryThresholdPct = (p[Keys.LOW_BATT_THRESHOLD] ?: 15).coerceIn(5, 50)
         )
     }
 
@@ -192,6 +204,20 @@ class SettingsDataStore(private val context: Context) {
         context.dataStore.edit { it[Keys.NOTIFY_ADVERTS] = enabled }
     }
 
+    suspend fun setBatteryConfig(type: String, capacityMah: Int, notifyLow: Boolean, thresholdPct: Int) {
+        context.dataStore.edit {
+            it[Keys.BATTERY_TYPE] = type
+            it[Keys.BATTERY_CAPACITY] = capacityMah.coerceIn(100, 50000)
+            it[Keys.NOTIFY_LOW_BATT] = notifyLow
+            it[Keys.LOW_BATT_THRESHOLD] = thresholdPct.coerceIn(5, 50)
+            val pid = it[Keys.ACTIVE_PROFILE_ID] ?: ""
+            if (pid.isNotEmpty()) {
+                it[stringPreferencesKey("prof_${pid}_batt_type")] = type
+                it[intPreferencesKey("prof_${pid}_batt_cap")] = capacityMah.coerceIn(100, 50000)
+            }
+        }
+    }
+
     suspend fun setSavedRegions(regions: List<String>) {
         val encoded = regions.map { r -> r.trim() }.filter { r -> r.isNotEmpty() }.distinct().joinToString("\n")
         context.dataStore.edit {
@@ -214,6 +240,8 @@ class SettingsDataStore(private val context: Context) {
                 p[Keys.SAVED_REGIONS] = p[stringPreferencesKey("prof_${profileId}_regions")] ?: ""
                 p[Keys.AUTO_SYNC_CLOCK] = p[booleanPreferencesKey("prof_${profileId}_auto_sync")] ?: true
                 p[Keys.AUTO_RETRY] = p[booleanPreferencesKey("prof_${profileId}_auto_retry")] ?: false
+                p[Keys.BATTERY_TYPE] = p[stringPreferencesKey("prof_${profileId}_batt_type")] ?: "LION"
+                p[Keys.BATTERY_CAPACITY] = p[intPreferencesKey("prof_${profileId}_batt_cap")] ?: 2000
             } else {
                 p[seenKey] = true
                 p[intPreferencesKey("prof_${profileId}_path_hash")] = 0

@@ -53,8 +53,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import javax.crypto.Cipher
+import javax.crypto.spec.SecretKeySpec
 import kotlin.math.min
 
 enum class RfPulseType { TX, RX }
@@ -63,6 +66,16 @@ data class EphemeralNotice(
     val text: String,
     val isError: Boolean = false,
     val timestampMs: Long = System.currentTimeMillis()
+)
+
+data class ZeroHopDiscoveryEntry(
+    val publicKeyHex: String,
+    val name: String,
+    val nodeType: ContactType,
+    val snrDb: Double,
+    val rssiDbm: Int,
+    val remoteSnrDb: Double,
+    val seenAtMs: Long
 )
 
 data class RadioSessionState(
@@ -87,7 +100,9 @@ data class RadioSessionState(
     val autoAddMaxHops: Int = 3,
     val defaultFloodScope: String = "",
     val localCliReply: String? = null,
-    val pathHashMode: Int = 0
+    val pathHashMode: Int = 0,
+    val isDiscoveringZeroHop: Boolean = false,
+    val zeroHopDiscovered: List<ZeroHopDiscoveryEntry> = emptyList()
 ) {
     val isConnected: Boolean get() = transportState is TransportState.Connected
 }
@@ -119,14 +134,26 @@ class RadioSessionManager(
 
     private var stateCollectJob: Job? = null
     private var frameCollectJob: Job? = null
+    private var activeDiscoverTag: Long? = null
+    private var discoverTimeoutJob: Job? = null
     private var pollJob: Job? = null
     private var reconnectJob: Job? = null
 
+    private data class PendingChannelAck(
+        val messageId: String,
+        val channelIndex: Int,
+        val channelHashByte: Byte?,
+        val secretBytes: ByteArray?,
+        val timestampSeconds: Long
+    )
+
     private val retryJobs = ConcurrentHashMap<String, Job>()
+    private val pendingChannelAcks = ConcurrentHashMap<String, PendingChannelAck>()
     private var lastOutgoingMessageId: String? = null
     private var lastOutgoingTimeMs: Long = 0L
     private var lastRxTextPacket: RawPacket? = null
     private var lastRxTextTimeMs: Long = 0L
+    private var lowBatteryNotified = false
 
     private var pendingContacts = mutableListOf<RadioContact>()
     private var pendingReplySignal: CompletableDeferred<MeshCoreFrame>? = null
@@ -147,6 +174,7 @@ class RadioSessionManager(
         stateCollectJob?.cancel()
         retryJobs.values.forEach { it.cancel() }
         retryJobs.clear()
+        pendingChannelAcks.clear()
         runCatching { activeTransport?.disconnect() }
         activeTransport = null
         _state.update {
@@ -359,7 +387,7 @@ class RadioSessionManager(
     suspend fun resendMessage(message: MessageEntity) {
         if (message.isChannel) {
             val chIdx = message.conversationKey.removePrefix("ch:").toIntOrNull() ?: return
-            sendChannelMessage(chIdx, message.text, message.replyToText)
+            sendChannelMessage(chIdx, message.text, message.replyToText, existingMessageId = message.id)
             return
         }
         val contact = db.contactDao().findByKeyOrPrefix(message.conversationKey) ?: return
@@ -452,15 +480,27 @@ class RadioSessionManager(
     suspend fun sendChannelMessage(
         channelIndex: Int,
         rawBody: String,
-        replyToText: String? = null
+        replyToText: String? = null,
+        existingMessageId: String? = null
     ) {
         val wireText = ChatHelpers.formatReplyPayload(replyToText, rawBody)
         val ts = System.currentTimeMillis() / 1000L
-        val msgId = UUID.randomUUID().toString()
+        val msgId = existingMessageId ?: UUID.randomUUID().toString()
         val selfName = _state.value.selfInfo?.nodeName ?: "Ja"
         val prefs = settings.preferences.first()
         val channel = db.channelDao().observeAll().first().firstOrNull { it.index == channelIndex }
         val scopeRegion = channel?.scopeRegion?.takeIf { it.isNotBlank() } ?: prefs.defaultFloodScope.ifBlank { null }
+
+        retryJobs.remove(msgId)?.cancel()
+        pendingChannelAcks.remove(msgId)
+
+        val secretBytes = channel?.secretHex
+            ?.takeIf { it.length == 32 }
+            ?.let { runCatching { it.hexToBytes() }.getOrNull() }
+            ?.takeIf { it.size == 16 }
+        val channelHashByte = secretBytes?.let {
+            MessageDigest.getInstance("SHA-256").digest(it)[0]
+        }
 
         val msg = MessageEntity(
             id = msgId,
@@ -481,6 +521,14 @@ class RadioSessionManager(
         lastOutgoingMessageId = msgId
         lastOutgoingTimeMs = System.currentTimeMillis()
 
+        pendingChannelAcks[msgId] = PendingChannelAck(
+            messageId = msgId,
+            channelIndex = channelIndex,
+            channelHashByte = channelHashByte,
+            secretBytes = secretBytes,
+            timestampSeconds = ts
+        )
+
         // Apply per-channel scope if configured
         if (!channel?.scopeRegion.isNullOrBlank()) {
             sendCommandExpecting(MeshCoreCommandBuilder.setFloodScope(channel!!.scopeRegion!!)) {
@@ -493,11 +541,38 @@ class RadioSessionManager(
         ) {
             it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
         }
-        db.messageDao().upsert(msg.copy(deliveryStatus = if (res is MeshCoreFrame.Ok) 1 else 3))
 
         if (!scopeRegion.isNullOrBlank()) {
             sendCommandExpecting(MeshCoreCommandBuilder.setFloodScope("")) {
                 it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+            }
+        }
+
+        if (res !is MeshCoreFrame.Ok) {
+            pendingChannelAcks.remove(msgId)
+            db.messageDao().upsert(msg.copy(deliveryStatus = 3))
+            return
+        }
+
+        if (_state.value.transportType == TransportType.DEMO) {
+            retryJobs[msgId] = scope.launch {
+                delay(600L)
+                pendingChannelAcks.remove(msgId)
+                val current = db.messageDao().getById(msgId) ?: return@launch
+                if (current.deliveryStatus != 2) {
+                    db.messageDao().upsert(current.copy(deliveryStatus = 2, retryLabel = null))
+                }
+            }
+        } else {
+            retryJobs[msgId] = scope.launch {
+                delay(10_000L)
+                val removed = pendingChannelAcks.remove(msgId)
+                if (removed != null) {
+                    val current = db.messageDao().getById(msgId) ?: return@launch
+                    if (current.deliveryStatus == 0) {
+                        db.messageDao().upsert(current.copy(deliveryStatus = 3, retryLabel = null))
+                    }
+                }
             }
         }
     }
@@ -721,6 +796,38 @@ class RadioSessionManager(
         }
         showNotice("Nieprawidłowy format URI/klucza", isError = true)
         return false
+    }
+
+    fun scanZeroHopRepeaters() {
+        if (!state.value.isConnected) {
+            showNotice("Brak połączenia z radiem", isError = true)
+            return
+        }
+        val tag = kotlin.random.Random.nextLong(1L, 0xFFFFFFFFL)
+        activeDiscoverTag = tag
+        _state.update { it.copy(isDiscoveringZeroHop = true, zeroHopDiscovered = emptyList()) }
+        discoverTimeoutJob?.cancel()
+        discoverTimeoutJob = scope.launch {
+            delay(5_000L)
+            _state.update { it.copy(isDiscoveringZeroHop = false) }
+        }
+        scope.launch {
+            val frame = sendCommandExpecting(
+                MeshCoreCommandBuilder.sendControlDiscoverReq(
+                    tag = tag,
+                    prefixOnly = false,
+                    typeMask = (1 shl MeshCoreConstants.ADV_TYPE_REPEATER)
+                ),
+                timeoutMs = 3_000L
+            ) {
+                it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+            }
+            if (frame is MeshCoreFrame.Error) {
+                discoverTimeoutJob?.cancel()
+                _state.update { it.copy(isDiscoveringZeroHop = false) }
+                showNotice("Błąd skanu 0-hop (${frame.errCode})", isError = true)
+            }
+        }
     }
 
     suspend fun tracePath(contact: ContactEntity?) {
@@ -1189,7 +1296,8 @@ class RadioSessionManager(
             }
             is MeshCoreFrame.BattAndStorage -> {
                 val mv = frame.data.batteryMillivolts
-                val pct = estimateLiIonPercent(mv)
+                val prefs = settings.preferences.first()
+                val pct = estimateBatteryPercent(mv, prefs.batteryType)
                 _state.update { it.copy(battery = frame.data, batteryPercent = pct) }
                 if (mv >= 2000) {
                     db.batteryDao().insert(
@@ -1199,6 +1307,14 @@ class RadioSessionManager(
                             percent = pct
                         )
                     )
+                    if (prefs.notifyLowBattery && pct <= prefs.lowBatteryThresholdPct && !lowBatteryNotified) {
+                        lowBatteryNotified = true
+                        val msg = "Niski stan akumulatora: $pct% ($mv mV · ${prefs.batteryCapacityMah} mAh)"
+                        showNotice(msg, isError = true)
+                        notifyIncomingMessage("Uwaga: Niska bateria", msg)
+                    } else if (pct >= prefs.lowBatteryThresholdPct + 5) {
+                        lowBatteryNotified = false
+                    }
                 }
             }
             is MeshCoreFrame.StatsFrame -> {
@@ -1259,6 +1375,27 @@ class RadioSessionManager(
                     lastRxTextPacket = pkt
                     lastRxTextTimeMs = System.currentTimeMillis()
 
+                    if (pkt.payloadType == MeshCoreConstants.PAYLOAD_TYPE_GRP_TXT && pkt.hopCount >= 1 && pendingChannelAcks.isNotEmpty()) {
+                        val matched = pendingChannelAcks.values.firstOrNull { matchesPendingChannelAck(it, pkt) }
+                        if (matched != null) {
+                            pendingChannelAcks.remove(matched.messageId)
+                            retryJobs.remove(matched.messageId)?.cancel()
+                            val existing = db.messageDao().getById(matched.messageId)
+                            if (existing != null) {
+                                db.messageDao().upsert(
+                                    existing.copy(
+                                        deliveryStatus = 2,
+                                        retryLabel = null,
+                                        hopCount = pkt.hopCount,
+                                        pathHex = pkt.pathBytes.toHex(),
+                                        packetHashHex = pkt.packetHashHex,
+                                        heardCount = existing.heardCount + 1
+                                    )
+                                )
+                            }
+                        }
+                    }
+
                     // Correlate alternative paths by exact packetHashHex
                     val hash = pkt.packetHashHex
                     val newPath = pkt.pathBytes.toHex()
@@ -1289,6 +1426,30 @@ class RadioSessionManager(
                     frame.result.pathHashes.joinToString(" → ") { "%02X".format(it) }
                 }
                 _state.update { it.copy(lastTraceSummary = "Trace: $hopsStr") }
+            }
+            is MeshCoreFrame.PushControlData -> {
+                val resp = MeshCoreFrameParser.parseNodeDiscoverResponse(frame)
+                if (resp != null && (activeDiscoverTag == null || resp.tag == activeDiscoverTag)) {
+                    val pubHex = resp.publicKey.toHex()
+                    val known = db.contactDao().findByKeyOrPrefix(pubHex)
+                        ?: db.contactDao().findByKeyOrPrefix(pubHex.take(12))
+                    val entry = ZeroHopDiscoveryEntry(
+                        publicKeyHex = known?.publicKeyHex ?: pubHex,
+                        name = known?.name ?: pubHex.take(12),
+                        nodeType = resp.nodeType,
+                        snrDb = resp.snrDb,
+                        rssiDbm = resp.rssiDbm,
+                        remoteSnrDb = resp.remoteSnrDb,
+                        seenAtMs = System.currentTimeMillis()
+                    )
+                    _state.update { st ->
+                        val updated = (st.zeroHopDiscovered.filterNot {
+                            it.publicKeyHex.startsWith(pubHex.take(12), ignoreCase = true) ||
+                                pubHex.startsWith(it.publicKeyHex.take(12), ignoreCase = true)
+                        } + entry).sortedByDescending { it.snrDb }
+                        st.copy(zeroHopDiscovered = updated)
+                    }
+                }
             }
             else -> Unit
         }
@@ -1323,10 +1484,15 @@ class RadioSessionManager(
         nm.notify((System.currentTimeMillis() % 100_000).toInt(), notif)
     }
 
-    private fun estimateLiIonPercent(mv: Int): Int {
+    private fun estimateBatteryPercent(mv: Int, batteryType: String): Int {
         if (mv < 2000) return 0
-        val clamped = mv.coerceIn(3300, 4200)
-        return ((clamped - 3300) * 100) / 900
+        val (minMv, maxMv) = when (batteryType) {
+            "LIFEPO4" -> 2800 to 3650
+            "LION_HV" -> 3350 to 4350
+            else -> 3300 to 4200
+        }
+        val clamped = mv.coerceIn(minMv, maxMv)
+        return ((clamped - minMv) * 100) / (maxMv - minMv)
     }
 
     private fun payloadTypeCode(type: Int): String = when (type) {
@@ -1343,5 +1509,32 @@ class RadioSessionManager(
         MeshCoreConstants.PAYLOAD_TYPE_MULTIPART -> "MPT"
         MeshCoreConstants.PAYLOAD_TYPE_CONTROL -> "CTL"
         else -> "RAW"
+    }
+
+    private fun matchesPendingChannelAck(pending: PendingChannelAck, pkt: RawPacket): Boolean {
+        val payload = pkt.payload
+        if (payload.isEmpty()) return false
+        if (pending.channelHashByte != null && payload[0] != pending.channelHashByte) {
+            return false
+        }
+        val secret = pending.secretBytes
+        if (secret != null && secret.size == 16 && payload.size >= 3 + 16) {
+            val encLen = ((payload.size - 3) / 16) * 16
+            if (encLen >= 16) {
+                val decryptedTs = runCatching {
+                    val cipher = Cipher.getInstance("AES/ECB/NoPadding")
+                    cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(secret, "AES"))
+                    val plain = cipher.doFinal(payload, 3, 16)
+                    ((plain[0].toLong() and 0xFFL)) or
+                        ((plain[1].toLong() and 0xFFL) shl 8) or
+                        ((plain[2].toLong() and 0xFFL) shl 16) or
+                        ((plain[3].toLong() and 0xFFL) shl 24)
+                }.getOrNull()
+                if (decryptedTs != null) {
+                    return decryptedTs == pending.timestampSeconds
+                }
+            }
+        }
+        return pending.channelHashByte != null
     }
 }

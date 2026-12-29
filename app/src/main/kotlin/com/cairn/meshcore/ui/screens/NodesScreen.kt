@@ -684,7 +684,7 @@ private fun ActionChip(label: String, color: Color, onClick: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun QrDisplaySheet(
+fun QrDisplaySheet(
     title: String,
     uri: String,
     isPolish: Boolean,

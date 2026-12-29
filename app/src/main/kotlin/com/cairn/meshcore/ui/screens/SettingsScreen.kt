@@ -18,12 +18,22 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -55,13 +65,15 @@ fun SettingsScreen(
     onToggleNotifyDm: (Boolean) -> Unit = {},
     onToggleNotifyChannel: (Boolean) -> Unit = {},
     onToggleNotifyMentions: (Boolean) -> Unit = {},
-    onToggleNotifyAdverts: (Boolean) -> Unit = {}
+    onToggleNotifyAdverts: (Boolean) -> Unit = {},
+    onSaveBatteryConfig: (type: String, capacityMah: Int, notifyLow: Boolean, thresholdPct: Int) -> Unit = { _, _, _, _ -> }
 ) {
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
     val s = LocalCairnStrings.current
     val isPolish = prefs.languageTag.startsWith("pl")
     val nextLang = if (isPolish) "en" else "pl"
+    var showBatteryDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -237,6 +249,23 @@ fun SettingsScreen(
         }
 
         item {
+            val typeLabel = when (prefs.batteryType) {
+                "LIFEPO4" -> "LiFePO4"
+                "LION_HV" -> "LiHV"
+                else -> "Li-Ion/Li-Po"
+            }
+            val alertLabel = if (prefs.notifyLowBattery) "alert ≤${prefs.lowBatteryThresholdPct}%" else (if (isPolish) "alert wył." else "alert off")
+            SettingsMenuRow(
+                icon = CairnIcons.Power,
+                iconTint = c.ok,
+                title = if (isPolish) "Akumulator i alert baterii" else "Battery & low-battery alert",
+                subtitle = "$typeLabel · ${prefs.batteryCapacityMah} mAh · $alertLabel",
+                subtitleColor = c.ok,
+                onClick = { showBatteryDialog = true }
+            )
+        }
+
+        item {
             Spacer(Modifier.height(4.dp))
             CairnCard(modifier = Modifier.fillMaxWidth()) {
                 Text(text = s.licensesTitle, style = t.titleCard, color = c.textPrimary)
@@ -248,6 +277,115 @@ fun SettingsScreen(
                 )
             }
         }
+    }
+
+    if (showBatteryDialog) {
+        var bType by remember { mutableStateOf(prefs.batteryType) }
+        var capStr by remember { mutableStateOf(prefs.batteryCapacityMah.toString()) }
+        var notifyLow by remember { mutableStateOf(prefs.notifyLowBattery) }
+        var threshStr by remember { mutableStateOf(prefs.lowBatteryThresholdPct.toString()) }
+
+        AlertDialog(
+            onDismissRequest = { showBatteryDialog = false },
+            containerColor = c.surface,
+            title = {
+                Text(
+                    text = if (isPolish) "Ustawienia akumulatora" else "Battery settings",
+                    style = t.titlePage,
+                    color = c.ok
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (isPolish) "Typ ogniwa" else "Cell chemistry",
+                        style = t.labelCaps,
+                        color = c.textSecondary
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("LION" to "Li-Ion", "LIFEPO4" to "LiFePO4", "LION_HV" to "LiHV").forEach { (id, lbl) ->
+                            val active = bType == id
+                            Surface(
+                                shape = RoundedCornerShape(CairnRadii.sm),
+                                color = if (active) c.ok.copy(alpha = 0.22f) else c.surfaceAlt,
+                                border = BorderStroke(1.dp, if (active) c.ok else c.border),
+                                modifier = Modifier.clickable { bType = id }
+                            ) {
+                                Text(
+                                    text = lbl,
+                                    style = t.monoData,
+                                    color = if (active) c.ok else c.textPrimary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = capStr,
+                        onValueChange = { capStr = it.filter { ch -> ch.isDigit() } },
+                        label = { Text(if (isPolish) "Pojemność (mAh)" else "Capacity (mAh)", style = t.bodySmall) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = c.ok,
+                            unfocusedBorderColor = c.border,
+                            focusedTextColor = c.textPrimary,
+                            unfocusedTextColor = c.textPrimary,
+                            focusedLabelColor = c.ok,
+                            unfocusedLabelColor = c.textSecondary,
+                            cursorColor = c.ok
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = threshStr,
+                        onValueChange = { threshStr = it.filter { ch -> ch.isDigit() } },
+                        label = { Text(if (isPolish) "Próg powiadomienia (%)" else "Alert threshold (%)", style = t.bodySmall) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = c.ok,
+                            unfocusedBorderColor = c.border,
+                            focusedTextColor = c.textPrimary,
+                            unfocusedTextColor = c.textPrimary,
+                            focusedLabelColor = c.ok,
+                            unfocusedLabelColor = c.textSecondary,
+                            cursorColor = c.ok
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isPolish) "Powiadom o niskiej baterii" else "Low-battery alert",
+                            style = t.body,
+                            color = c.textPrimary
+                        )
+                        Switch(
+                            checked = notifyLow,
+                            onCheckedChange = { notifyLow = it },
+                            colors = SwitchDefaults.colors(checkedThumbColor = c.onAccent, checkedTrackColor = c.ok)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val cap = (capStr.toIntOrNull() ?: 2000).coerceIn(100, 50000)
+                    val thr = (threshStr.toIntOrNull() ?: 15).coerceIn(5, 50)
+                    onSaveBatteryConfig(bType, cap, notifyLow, thr)
+                    showBatteryDialog = false
+                }) {
+                    Text(if (isPolish) "Zapisz" else "Save", color = c.ok)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBatteryDialog = false }) {
+                    Text(if (isPolish) "Anuluj" else "Cancel", color = c.textSecondary)
+                }
+            }
+        )
     }
 }
 

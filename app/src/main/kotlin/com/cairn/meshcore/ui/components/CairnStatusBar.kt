@@ -2,6 +2,7 @@ package com.cairn.meshcore.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,8 +17,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,13 +36,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cairn.meshcore.data.local.ContactEntity
 import com.cairn.meshcore.data.session.RadioSessionState
 import com.cairn.meshcore.data.session.RfPulseType
+import com.cairn.meshcore.data.session.ZeroHopDiscoveryEntry
 import com.cairn.meshcore.protocol.TransportState
 import com.cairn.meshcore.protocol.TransportType
 import com.cairn.meshcore.ui.i18n.LocalCairnStrings
@@ -55,6 +69,8 @@ fun CairnStatusBar(
     session: RadioSessionState,
     rfPulseFlow: Flow<RfPulseType> = emptyFlow(),
     canNavigateBack: Boolean = false,
+    showAntenna: Boolean = false,
+    onAntennaClick: () -> Unit = {},
     onBackClick: () -> Unit = {},
     onBarClick: () -> Unit = {}
 ) {
@@ -62,19 +78,23 @@ fun CairnStatusBar(
     val t = LocalCairnTypography.current
     val s = LocalCairnStrings.current
 
-    var pulseColor by remember { mutableStateOf<Color?>(null) }
+    var activePulse by remember { mutableStateOf<RfPulseType?>(null) }
     LaunchedEffect(rfPulseFlow) {
         rfPulseFlow.collect { pulse ->
-            pulseColor = if (pulse == RfPulseType.TX) c.warn else c.accent
-            delay(280)
-            pulseColor = null
+            activePulse = pulse
+            delay(320)
+            activePulse = null
         }
     }
 
-    val lineColor by animateColorAsState(
-        targetValue = pulseColor ?: tabColor.copy(alpha = 0.65f),
+    val antennaColor by animateColorAsState(
+        targetValue = when (activePulse) {
+            RfPulseType.TX -> c.warn
+            RfPulseType.RX -> c.accent
+            null -> if (session.isConnected) c.textSecondary else c.textSecondary.copy(alpha = 0.4f)
+        },
         animationSpec = tween(durationMillis = 150),
-        label = "rfLine"
+        label = "rfAntenna"
     )
 
     val clockText = remember {
@@ -156,8 +176,18 @@ fun CairnStatusBar(
                         style = t.titlePage,
                         color = tabColor,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
+                    if (showAntenna) {
+                        Spacer(Modifier.width(6.dp))
+                        RfAntennaBadge(
+                            color = antennaColor,
+                            isPulsing = activePulse != null,
+                            pulseType = activePulse,
+                            onClick = onAntennaClick
+                        )
+                    }
                 }
             }
 
@@ -226,8 +256,321 @@ fun CairnStatusBar(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(2.dp)
-                .background(lineColor)
+                .height(1.dp)
+                .background(c.border.copy(alpha = 0.5f))
         )
+    }
+}
+
+@Composable
+private fun RfAntennaBadge(
+    color: Color,
+    isPulsing: Boolean,
+    pulseType: RfPulseType?,
+    onClick: () -> Unit
+) {
+    val c = LocalCairnColors.current
+    Box(
+        modifier = Modifier
+            .size(30.dp)
+            .clip(RoundedCornerShape(CairnRadii.xs))
+            .background(if (isPulsing) color.copy(alpha = 0.16f) else Color.Transparent)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.size(18.dp)) {
+            val w = size.width
+            val h = size.height
+            val cx = w / 2f
+            val cy = h * 0.36f
+            val strokeWidth = w * 0.10f
+
+            // Antenna mast + base
+            drawLine(
+                color = color,
+                start = Offset(cx, cy),
+                end = Offset(cx, h * 0.92f),
+                strokeWidth = strokeWidth,
+                cap = StrokeCap.Round
+            )
+            drawLine(
+                color = color,
+                start = Offset(cx - w * 0.18f, h * 0.92f),
+                end = Offset(cx + w * 0.18f, h * 0.92f),
+                strokeWidth = strokeWidth,
+                cap = StrokeCap.Round
+            )
+            // Feed point dot
+            drawCircle(
+                color = color,
+                radius = w * 0.09f,
+                center = Offset(cx, cy)
+            )
+
+            // Inner waves (always shown)
+            val innerR = w * 0.24f
+            val innerAlpha = if (isPulsing) 1f else 0.75f
+            drawArc(
+                color = color.copy(alpha = innerAlpha),
+                startAngle = -50f,
+                sweepAngle = 100f,
+                useCenter = false,
+                topLeft = Offset(cx - innerR, cy - innerR),
+                size = Size(innerR * 2f, innerR * 2f),
+                style = Stroke(width = strokeWidth * 0.85f, cap = StrokeCap.Round)
+            )
+            drawArc(
+                color = color.copy(alpha = innerAlpha),
+                startAngle = 130f,
+                sweepAngle = 100f,
+                useCenter = false,
+                topLeft = Offset(cx - innerR, cy - innerR),
+                size = Size(innerR * 2f, innerR * 2f),
+                style = Stroke(width = strokeWidth * 0.85f, cap = StrokeCap.Round)
+            )
+
+            // Outer waves (highlighted on TX/RX pulse)
+            val outerR = w * 0.42f
+            val outerAlpha = when (pulseType) {
+                RfPulseType.TX, RfPulseType.RX -> 1f
+                null -> 0.35f
+            }
+            drawArc(
+                color = color.copy(alpha = outerAlpha),
+                startAngle = -55f,
+                sweepAngle = 110f,
+                useCenter = false,
+                topLeft = Offset(cx - outerR, cy - outerR),
+                size = Size(outerR * 2f, outerR * 2f),
+                style = Stroke(width = strokeWidth * 0.85f, cap = StrokeCap.Round)
+            )
+            drawArc(
+                color = color.copy(alpha = outerAlpha),
+                startAngle = 125f,
+                sweepAngle = 110f,
+                useCenter = false,
+                topLeft = Offset(cx - outerR, cy - outerR),
+                size = Size(outerR * 2f, outerR * 2f),
+                style = Stroke(width = strokeWidth * 0.85f, cap = StrokeCap.Round)
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ZeroHopRepeatersSheet(
+    session: RadioSessionState,
+    contacts: List<ContactEntity>,
+    isPolish: Boolean,
+    onDismiss: () -> Unit,
+    onScanZeroHop: () -> Unit,
+    onSelectContact: (ContactEntity) -> Unit
+) {
+    val c = LocalCairnColors.current
+    val t = LocalCairnTypography.current
+
+    val directRepeaters = remember(contacts) {
+        contacts
+            .filter { it.typeCode == 2 && it.outPathLen == 0 }
+            .sortedByDescending { it.lastAdvertTimestamp }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = c.surface,
+        contentColor = c.textPrimary
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (isPolish) "Bezpośrednie repeatery (0-hop)" else "Direct repeaters (0-hop)",
+                        style = t.titleCard,
+                        color = c.textPrimary
+                    )
+                    Text(
+                        text = if (isPolish) {
+                            "Węzły RPT słyszane bezpośrednio przez Companiona"
+                        } else {
+                            "RPT nodes heard directly by Companion"
+                        },
+                        style = t.bodySmall,
+                        color = c.textSecondary
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = onScanZeroHop,
+                    enabled = session.isConnected && !session.isDiscoveringZeroHop,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = c.accent,
+                        contentColor = c.background,
+                        disabledContainerColor = c.surfaceAlt,
+                        disabledContentColor = c.textSecondary
+                    ),
+                    shape = RoundedCornerShape(CairnRadii.sm)
+                ) {
+                    if (session.isDiscoveringZeroHop) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = c.accent
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (isPolish) "Skanowanie..." else "Scanning...",
+                            style = t.bodySmall.copy(fontWeight = FontWeight.Bold)
+                        )
+                    } else {
+                        Text(
+                            text = if (isPolish) "Skanuj 0-hop" else "Scan 0-hop",
+                            style = t.bodySmall.copy(fontWeight = FontWeight.Bold)
+                        )
+                    }
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(340.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (session.zeroHopDiscovered.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = if (isPolish) "WYNIKI SKANU 0-HOP (${session.zeroHopDiscovered.size})" else "0-HOP SCAN RESULTS (${session.zeroHopDiscovered.size})",
+                            style = t.labelCaps,
+                            color = c.accent
+                        )
+                    }
+                    items(session.zeroHopDiscovered, key = { "scan_${it.publicKeyHex}" }) { entry ->
+                        val matched = contacts.firstOrNull {
+                            it.publicKeyHex.equals(entry.publicKeyHex, ignoreCase = true) ||
+                                it.publicKeyHex.startsWith(entry.publicKeyHex.take(12), ignoreCase = true)
+                        }
+                        ZeroHopScanRow(
+                            entry = entry,
+                            onClick = { if (matched != null) onSelectContact(matched) }
+                        )
+                    }
+                }
+
+                item {
+                    Text(
+                        text = if (isPolish) "BEZPOŚREDNIE Z KONTAKTÓW (${directRepeaters.size})" else "DIRECT FROM CONTACTS (${directRepeaters.size})",
+                        style = t.labelCaps,
+                        color = c.textSecondary
+                    )
+                }
+
+                if (directRepeaters.isEmpty()) {
+                    item {
+                        Text(
+                            text = if (isPolish) {
+                                "Brak zapisanych repeaterów 0-hop. Użyj „Skanuj 0-hop”, aby wyszukać repeatery w bezpośrednim zasięgu."
+                            } else {
+                                "No saved 0-hop repeaters. Tap \"Scan 0-hop\" to discover repeaters in direct range."
+                            },
+                            style = t.bodySmall,
+                            color = c.textSecondary,
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        )
+                    }
+                } else {
+                    items(directRepeaters, key = { "dir_${it.publicKeyHex}" }) { rpt ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(CairnRadii.sm))
+                                .background(c.surfaceAlt)
+                                .border(1.dp, c.border, RoundedCornerShape(CairnRadii.sm))
+                                .clickable { onSelectContact(rpt) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = rpt.name,
+                                    style = t.body.copy(fontWeight = FontWeight.SemiBold),
+                                    color = c.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = rpt.prefixHex.uppercase(),
+                                    style = t.monoData.copy(fontSize = 10.sp),
+                                    color = c.textSecondary
+                                )
+                            }
+                            Text(
+                                text = "0-hop",
+                                style = t.monoData,
+                                color = c.accent
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ZeroHopScanRow(
+    entry: ZeroHopDiscoveryEntry,
+    onClick: () -> Unit
+) {
+    val c = LocalCairnColors.current
+    val t = LocalCairnTypography.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(CairnRadii.sm))
+            .background(c.accentSoft)
+            .border(1.dp, c.accent.copy(alpha = 0.4f), RoundedCornerShape(CairnRadii.sm))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = entry.name,
+                style = t.body.copy(fontWeight = FontWeight.SemiBold),
+                color = c.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = "${entry.publicKeyHex.take(12).uppercase()} • RSSI ${entry.rssiDbm} dBm",
+                style = t.monoData.copy(fontSize = 10.sp),
+                color = c.textSecondary
+            )
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = String.format(Locale.US, "RX %.1f dB", entry.snrDb),
+                style = t.monoData,
+                color = if (entry.snrDb >= 0.0) c.ok else c.warn
+            )
+            Text(
+                text = String.format(Locale.US, "TX %.1f dB", entry.remoteSnrDb),
+                style = t.monoData.copy(fontSize = 10.sp),
+                color = c.textSecondary
+            )
+        }
     }
 }

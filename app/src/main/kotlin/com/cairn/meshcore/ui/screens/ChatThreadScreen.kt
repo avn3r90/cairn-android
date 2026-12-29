@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.core.content.ContextCompat
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -19,6 +20,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,13 +48,17 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -94,6 +100,7 @@ import com.cairn.meshcore.data.chat.ChatHelpers
 import com.cairn.meshcore.data.geo.GeoHelpers
 import com.cairn.meshcore.data.local.ContactEntity
 import com.cairn.meshcore.data.local.MessageEntity
+import com.cairn.meshcore.data.network.ObserverLookupResult
 import com.cairn.meshcore.protocol.MeshCoreProtocolHelper
 import com.cairn.meshcore.protocol.SelfInfo
 import com.cairn.meshcore.ui.components.CairnCard
@@ -128,6 +135,9 @@ fun ChatThreadScreen(
     onOpenDirectChat: (String) -> Unit = {},
     onHashtagClick: (String) -> Unit = {},
     onShowRouteOnMap: (MessageEntity) -> Unit = {},
+    onCheckObservers: suspend (packetHashHex: String) -> ObserverLookupResult = {
+        ObserverLookupResult.Error("Observer lookup unavailable", emptyList())
+    },
     onResetPath: () -> Unit,
     onDiscoverPath: () -> Unit,
     onLoginRoom: (String) -> Unit,
@@ -150,6 +160,9 @@ fun ChatThreadScreen(
     var selectedMessage by remember { mutableStateOf<MessageEntity?>(null) }
     var readerMessage by remember { mutableStateOf<MessageEntity?>(null) }
     var showChatMenu by remember { mutableStateOf(false) }
+    var observerDialogHash by remember { mutableStateOf<String?>(null) }
+    var observerLoading by remember { mutableStateOf(false) }
+    var observerResult by remember { mutableStateOf<ObserverLookupResult?>(null) }
 
     fun setDraftAtEnd(newText: String) {
         draft = TextFieldValue(text = newText, selection = TextRange(newText.length))
@@ -622,7 +635,7 @@ fun ChatThreadScreen(
                                     }
                                 }
                             }
-                            Text(text = renderedText, style = t.body, color = c.textPrimary)
+                            Text(text = renderedText, style = t.messageBody, color = c.textPrimary)
                             }
                         }
 
@@ -1045,6 +1058,41 @@ fun ChatThreadScreen(
                         )
                     }
                 }
+                val pktHash = msg.packetHashHex?.trim()?.takeIf { it.isNotEmpty() }
+                CairnCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    accentOverride = if (pktHash != null) c.ok else c.border,
+                    onClick = if (pktHash != null) {
+                        {
+                            selectedMessage = null
+                            observerDialogHash = pktHash
+                            observerLoading = true
+                            observerResult = null
+                            scope.launch {
+                                val result = onCheckObservers(pktHash)
+                                if (observerDialogHash == pktHash) {
+                                    observerResult = result
+                                    observerLoading = false
+                                }
+                            }
+                        }
+                    } else null
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = if (isPolish) "Sprawdź observerów" else "Check observers",
+                            style = t.titleCard,
+                            color = if (pktHash != null) c.ok else c.textDim
+                        )
+                        if (pktHash == null) {
+                            Text(
+                                text = if (isPolish) "Brak hasha pakietu (brak echa od RPT)" else "No packet hash (no RPT echo)",
+                                style = t.bodySmall,
+                                color = c.textDim
+                            )
+                        }
+                    }
+                }
                 CairnCard(modifier = Modifier.fillMaxWidth(), onClick = {
                     clipboard.setText(AnnotatedString(msg.text))
                     selectedMessage = null
@@ -1061,6 +1109,32 @@ fun ChatThreadScreen(
         }
     }
 
+    // Observer Lookup Results Dialog
+    observerDialogHash?.let { hash ->
+        ObserverLookupDialog(
+            packetHash = hash,
+            isLoading = observerLoading,
+            result = observerResult,
+            isPolish = isPolish,
+            onRetry = {
+                observerLoading = true
+                observerResult = null
+                scope.launch {
+                    val result = onCheckObservers(hash)
+                    if (observerDialogHash == hash) {
+                        observerResult = result
+                        observerLoading = false
+                    }
+                }
+            },
+            onDismiss = {
+                observerDialogHash = null
+                observerLoading = false
+                observerResult = null
+            }
+        )
+    }
+
     // Reader / Details Sheet
     readerMessage?.let { msg ->
         ModalBottomSheet(
@@ -1073,7 +1147,7 @@ fun ChatThreadScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(text = if (isPolish) "Szczegóły wiadomości" else "Message details", style = t.titlePage, color = c.accent)
-                Text(text = msg.text, style = t.body, color = c.textPrimary)
+                Text(text = msg.text, style = t.messageBody, color = c.textPrimary)
                 val meta = buildString {
                     msg.hopCount?.let { append("Skoki: $it  ") }
                     msg.snrDb?.let { append("SNR: ${"%.2f".format(it)} dB  ") }
@@ -1394,4 +1468,251 @@ private fun RetryArrowIcon(color: Color, modifier: Modifier = Modifier) {
         drawLine(color, Offset(tipX - w * 0.18f, tipY + h * 0.02f), Offset(tipX, tipY), sw, StrokeCap.Round)
         drawLine(color, Offset(tipX - w * 0.02f, tipY + h * 0.18f), Offset(tipX, tipY), sw, StrokeCap.Round)
     }
+}
+
+private fun formatShortTime(iso: String?): String? {
+    if (iso.isNullOrBlank()) return null
+    val tIdx = iso.indexOf('T')
+    if (tIdx < 0 || tIdx + 9 > iso.length) return iso
+    return iso.substring(tIdx + 1, tIdx + 9)
+}
+
+@Composable
+private fun ObserverLookupDialog(
+    packetHash: String,
+    isLoading: Boolean,
+    result: ObserverLookupResult?,
+    isPolish: Boolean,
+    onRetry: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val c = LocalCairnColors.current
+    val t = LocalCairnTypography.current
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.surface,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = if (isPolish) "Observerzy pakietu" else "Packet observers",
+                    style = t.titlePage,
+                    color = c.accent
+                )
+                Text(
+                    text = packetHash,
+                    style = t.monoData,
+                    color = c.textDim
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                when {
+                    isLoading -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 20.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = c.accent,
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                text = if (isPolish) "Sprawdzanie observerów..." else "Checking observers...",
+                                style = t.body,
+                                color = c.textSecondary
+                            )
+                        }
+                    }
+
+                    result is ObserverLookupResult.Success -> {
+                        val data = result.data
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(CairnRadii.sm),
+                            color = c.surfaceAlt,
+                            border = BorderStroke(1.dp, c.border)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = if (isPolish) {
+                                            "Observerów: ${data.observationCount}"
+                                        } else {
+                                            "Observers: ${data.observationCount}"
+                                        },
+                                        style = t.titleCard,
+                                        color = if (data.observationCount > 0) c.ok else c.textSecondary
+                                    )
+                                    data.scopeName?.let { sc ->
+                                        Text(
+                                            text = sc,
+                                            style = t.monoData,
+                                            color = c.accent
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = buildString {
+                                        append(if (isPolish) "Źródło: " else "Source: ")
+                                        append(data.sourceLabel)
+                                        if (data.usedFallback) append(if (isPolish) " (fallback)" else " (fallback)")
+                                    },
+                                    style = t.bodySmall,
+                                    color = c.textSecondary
+                                )
+                                formatShortTime(data.firstSeen)?.let { fs ->
+                                    Text(
+                                        text = (if (isPolish) "Pierwszy odbiór (UTC): " else "First seen (UTC): ") + fs,
+                                        style = t.monoData,
+                                        color = c.textDim
+                                    )
+                                }
+                            }
+                        }
+
+                        if (data.observations.isEmpty()) {
+                            Text(
+                                text = if (isPolish) {
+                                    "Pakiet istnieje, ale brak szczegółowej listy observerów."
+                                } else {
+                                    "Packet found, but no detailed observer rows were returned."
+                                },
+                                style = t.bodySmall,
+                                color = c.textSecondary
+                            )
+                        } else {
+                            data.observations.forEach { obs ->
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(CairnRadii.sm),
+                                    color = c.surfaceAlt,
+                                    border = BorderStroke(1.dp, c.border.copy(alpha = 0.7f))
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = obs.observerName,
+                                                style = t.body.copy(fontWeight = FontWeight.SemiBold),
+                                                color = c.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            obs.observerIata?.let { iata ->
+                                                Spacer(Modifier.width(6.dp))
+                                                Text(
+                                                    text = iata,
+                                                    style = t.monoData,
+                                                    color = c.accent
+                                                )
+                                            }
+                                        }
+                                        val metrics = buildList {
+                                            obs.rssi?.let { add("RSSI ${if (it % 1.0 == 0.0) it.toInt() else it} dBm") }
+                                            obs.snr?.let { add("SNR ${if (it % 1.0 == 0.0) it.toInt() else it} dB") }
+                                            formatShortTime(obs.timestamp)?.let { add(it) }
+                                        }
+                                        if (metrics.isNotEmpty()) {
+                                            Text(
+                                                text = metrics.joinToString(" · "),
+                                                style = t.monoData,
+                                                color = c.textSecondary
+                                            )
+                                        }
+                                        obs.pathSummary?.let { path ->
+                                            Text(
+                                                text = path,
+                                                style = t.monoData,
+                                                color = c.tabMap
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    result is ObserverLookupResult.NotFound -> {
+                        Text(
+                            text = if (isPolish) {
+                                "Nie znaleziono tego pakietu w sprawdzonych źródłach."
+                            } else {
+                                "This packet was not found in the checked sources."
+                            },
+                            style = t.body,
+                            color = c.textPrimary
+                        )
+                        if (result.checkedSources.isNotEmpty()) {
+                            Text(
+                                text = (if (isPolish) "Sprawdzono: " else "Checked: ") +
+                                    result.checkedSources.joinToString(", "),
+                                style = t.bodySmall,
+                                color = c.textSecondary
+                            )
+                        }
+                    }
+
+                    result is ObserverLookupResult.Error -> {
+                        Text(
+                            text = if (isPolish) "Błąd sprawdzania observerów." else "Failed to check observers.",
+                            style = t.body.copy(fontWeight = FontWeight.SemiBold),
+                            color = c.danger
+                        )
+                        Text(
+                            text = result.message,
+                            style = t.monoData,
+                            color = c.textSecondary
+                        )
+                        if (result.checkedSources.isNotEmpty()) {
+                            Text(
+                                text = (if (isPolish) "Sprawdzono: " else "Checked: ") +
+                                    result.checkedSources.joinToString(", "),
+                                style = t.bodySmall,
+                                color = c.textDim
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            if (!isLoading) {
+                TextButton(onClick = onRetry) {
+                    Text(if (isPolish) "Odśwież" else "Retry", color = c.textSecondary)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (isPolish) "Zamknij" else "Close", color = c.accent)
+            }
+        }
+    )
 }

@@ -50,6 +50,9 @@ import com.cairn.meshcore.ui.components.CairnStatusBar
 import com.cairn.meshcore.ui.components.ZeroHopRepeatersSheet
 import com.cairn.meshcore.ui.components.CairnTab
 import com.cairn.meshcore.ui.components.QuickPanelSheet
+import com.cairn.meshcore.ui.components.WhatsNewDialog
+import com.cairn.meshcore.ui.components.WhatsNewEntry
+import com.cairn.meshcore.ui.components.parseLatestWhatsNew
 import com.cairn.meshcore.ui.components.tabColorFor
 import com.cairn.meshcore.ui.components.tabLabelFor
 import com.cairn.meshcore.ui.i18n.LocalCairnStrings
@@ -166,7 +169,11 @@ class MainActivity : ComponentActivity() {
 
             val openKey by pendingOpenConversationKey.collectAsStateWithLifecycle()
 
-            CairnTheme(themeId = themeId) {
+            CairnTheme(
+                themeId = themeId,
+                messageFontId = prefs.messageFontId,
+                messageFontSizeSp = prefs.messageFontSizeSp
+            ) {
                 CompositionLocalProvider(LocalCairnStrings provides strings) {
                     CairnRootContent(
                         isWide = isWide,
@@ -214,7 +221,7 @@ private fun CairnRootContent(
     var showQuickPanel by remember { mutableStateOf(false) }
     var showBatterySettingsDialog by remember { mutableStateOf(false) }
     var showWhatsNewDialog by remember { mutableStateOf(false) }
-    var whatsNewText by remember { mutableStateOf("") }
+    var whatsNewEntry by remember { mutableStateOf<WhatsNewEntry?>(null) }
 
     LaunchedEffect(Unit) {
         val initial = app.settingsDataStore.preferences.first()
@@ -222,19 +229,9 @@ private fun CairnRootContent(
             val raw = runCatching {
                 app.assets.open("CHANGELOG.md").bufferedReader().use { it.readText() }
             }.getOrDefault("")
-            val lines = raw.lines()
-            val startIdx = lines.indexOfFirst { it.startsWith("## [") }
-            val section = if (startIdx >= 0) {
-                val endIdx = lines.drop(startIdx + 1).indexOfFirst { it.startsWith("## [") }
-                    .let { if (it < 0) lines.size else startIdx + 1 + it }
-                lines.subList(startIdx + 1, endIdx)
-                    .joinToString("\n")
-                    .trim()
-            } else {
-                ""
-            }
-            if (section.isNotBlank()) {
-                whatsNewText = section
+            val parsed = parseLatestWhatsNew(raw, BuildConfig.VERSION_NAME)
+            if (parsed != null) {
+                whatsNewEntry = parsed
                 showWhatsNewDialog = true
             } else {
                 app.settingsDataStore.setLastSeenVersionCode(BuildConfig.VERSION_CODE)
@@ -783,6 +780,14 @@ private fun CairnRootContent(
                                     onDeleteMessage = { msg ->
                                         scope.launch { app.database.messageDao().deleteById(activeProfileId, msg.id) }
                                     },
+                                    onCheckObservers = { packetHashHex ->
+                                        com.cairn.meshcore.data.network.ObserverLookupClient.lookupPacket(
+                                            packetHashHex = packetHashHex,
+                                            primaryUrl = prefs.observerApiUrl,
+                                            fallbackEnabled = prefs.litescopeFallbackEnabled,
+                                            fallbackUrl = prefs.litescopeFallbackUrl
+                                        )
+                                    },
                                     onMentionClick = { nick ->
                                         val match = contacts.firstOrNull { it.name.equals(nick, ignoreCase = true) }
                                         if (match == null) {
@@ -1054,6 +1059,16 @@ private fun CairnRootContent(
                                     app.settingsDataStore.setBatteryConfig(bType, capMah, notifyLow, threshPct)
                                 }
                             },
+                            onSaveObserverConfig = { primaryUrl, fallbackEnabled, fallbackUrl ->
+                                scope.launch {
+                                    app.settingsDataStore.setObserverConfig(primaryUrl, fallbackEnabled, fallbackUrl)
+                                }
+                            },
+                            onSaveMessageTypography = { fontId, fontSizeSp ->
+                                scope.launch {
+                                    app.settingsDataStore.setMessageTypography(fontId, fontSizeSp)
+                                }
+                            },
                             onExportBackup = { kinds, pwd ->
                                 app.sessionManager.exportBackupJson(kinds, pwd)
                             },
@@ -1108,42 +1123,14 @@ private fun CairnRootContent(
         )
     }
 
-    if (showWhatsNewDialog) {
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = {
+    val activeWhatsNew = whatsNewEntry
+    if (showWhatsNewDialog && activeWhatsNew != null) {
+        WhatsNewDialog(
+            entry = activeWhatsNew,
+            isPolish = isPolish,
+            onDismiss = {
                 showWhatsNewDialog = false
                 scope.launch { app.settingsDataStore.setLastSeenVersionCode(BuildConfig.VERSION_CODE) }
-            },
-            containerColor = c.surface,
-            title = {
-                androidx.compose.material3.Text(
-                    text = if (isPolish) "Co nowego w v${BuildConfig.VERSION_NAME}" else "What's new in v${BuildConfig.VERSION_NAME}",
-                    style = com.cairn.meshcore.ui.theme.LocalCairnTypography.current.titlePage,
-                    color = c.accent
-                )
-            },
-            text = {
-                androidx.compose.foundation.layout.Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                ) {
-                    androidx.compose.material3.Text(
-                        text = whatsNewText,
-                        style = com.cairn.meshcore.ui.theme.LocalCairnTypography.current.bodySmall,
-                        color = c.textPrimary
-                    )
-                }
-            },
-            confirmButton = {
-                androidx.compose.material3.TextButton(
-                    onClick = {
-                        showWhatsNewDialog = false
-                        scope.launch { app.settingsDataStore.setLastSeenVersionCode(BuildConfig.VERSION_CODE) }
-                    }
-                ) {
-                    androidx.compose.material3.Text("OK", color = c.accent)
-                }
             }
         )
     }

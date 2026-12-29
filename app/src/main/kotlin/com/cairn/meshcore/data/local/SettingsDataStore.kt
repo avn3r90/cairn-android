@@ -57,8 +57,18 @@ data class AppPreferences(
     val channelManualOrderRaw: String = "",
     val favoriteChannelIndicesRaw: String = "",
     val savedCompanionsRaw: String = "",
-    val lastSeenVersionCode: Int = 0
+    val lastSeenVersionCode: Int = 0,
+    val observerApiUrl: String = DEFAULT_OBSERVER_API_URL,
+    val litescopeFallbackEnabled: Boolean = false,
+    val litescopeFallbackUrl: String = DEFAULT_LITESCOPE_URL,
+    val messageFontId: String = "montserrat",
+    val messageFontSizeSp: Int = 14
 ) {
+    companion object {
+        const val DEFAULT_OBSERVER_API_URL = "https://mapa.routemeshcore.com"
+        const val DEFAULT_LITESCOPE_URL = "https://litescope.riko.dev"
+    }
+
     fun parsedSavedCompanions(): List<SavedCompanionEntry> = savedCompanionsRaw
         .split("\n")
         .filter { it.isNotBlank() }
@@ -114,6 +124,11 @@ class SettingsDataStore(private val context: Context) {
         val FAVORITE_CHANNELS = stringPreferencesKey("favorite_channels")
         val SAVED_COMPANIONS = stringPreferencesKey("saved_companions")
         val LAST_SEEN_VERSION_CODE = intPreferencesKey("last_seen_version_code")
+        val OBSERVER_API_URL = stringPreferencesKey("observer_api_url")
+        val LITESCOPE_FALLBACK_ENABLED = booleanPreferencesKey("litescope_fallback_enabled")
+        val LITESCOPE_FALLBACK_URL = stringPreferencesKey("litescope_fallback_url")
+        val MESSAGE_FONT_ID = stringPreferencesKey("message_font_id")
+        val MESSAGE_FONT_SIZE_SP = intPreferencesKey("message_font_size_sp")
     }
 
     val preferences: Flow<AppPreferences> = context.dataStore.data.map { p ->
@@ -152,7 +167,18 @@ class SettingsDataStore(private val context: Context) {
             channelManualOrderRaw = p[Keys.CHANNEL_MANUAL_ORDER] ?: "",
             favoriteChannelIndicesRaw = p[Keys.FAVORITE_CHANNELS] ?: "",
             savedCompanionsRaw = p[Keys.SAVED_COMPANIONS] ?: "",
-            lastSeenVersionCode = p[Keys.LAST_SEEN_VERSION_CODE] ?: 0
+            lastSeenVersionCode = p[Keys.LAST_SEEN_VERSION_CODE] ?: 0,
+            observerApiUrl = (p[Keys.OBSERVER_API_URL] ?: AppPreferences.DEFAULT_OBSERVER_API_URL)
+                .trim()
+                .trimEnd('/')
+                .ifBlank { AppPreferences.DEFAULT_OBSERVER_API_URL },
+            litescopeFallbackEnabled = p[Keys.LITESCOPE_FALLBACK_ENABLED] ?: false,
+            litescopeFallbackUrl = (p[Keys.LITESCOPE_FALLBACK_URL] ?: AppPreferences.DEFAULT_LITESCOPE_URL)
+                .trim()
+                .trimEnd('/')
+                .ifBlank { AppPreferences.DEFAULT_LITESCOPE_URL },
+            messageFontId = p[Keys.MESSAGE_FONT_ID] ?: "montserrat",
+            messageFontSizeSp = (p[Keys.MESSAGE_FONT_SIZE_SP] ?: 14).coerceIn(11, 22)
         )
     }
 
@@ -408,5 +434,26 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setLastSeenVersionCode(code: Int) {
         context.dataStore.edit { it[Keys.LAST_SEEN_VERSION_CODE] = code }
+    }
+
+    suspend fun setObserverConfig(
+        primaryUrl: String,
+        fallbackEnabled: Boolean,
+        fallbackUrl: String
+    ) {
+        val cleanPrimary = primaryUrl.trim().trimEnd('/').ifBlank { AppPreferences.DEFAULT_OBSERVER_API_URL }
+        val cleanFallback = fallbackUrl.trim().trimEnd('/').ifBlank { AppPreferences.DEFAULT_LITESCOPE_URL }
+        context.dataStore.edit {
+            it[Keys.OBSERVER_API_URL] = cleanPrimary
+            it[Keys.LITESCOPE_FALLBACK_ENABLED] = fallbackEnabled
+            it[Keys.LITESCOPE_FALLBACK_URL] = cleanFallback
+        }
+    }
+
+    suspend fun setMessageTypography(fontId: String, fontSizeSp: Int) {
+        context.dataStore.edit {
+            it[Keys.MESSAGE_FONT_ID] = fontId.trim().ifBlank { "montserrat" }
+            it[Keys.MESSAGE_FONT_SIZE_SP] = fontSizeSp.coerceIn(11, 22)
+        }
     }
 }

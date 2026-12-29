@@ -300,6 +300,73 @@ val JetBrainsMonoFamily = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Bold)
 )
 
+val InterFamily = FontFamily(
+    Font(R.font.inter, FontWeight.Normal),
+    Font(R.font.inter, FontWeight.Medium),
+    Font(R.font.inter, FontWeight.SemiBold),
+    Font(R.font.inter, FontWeight.Bold)
+)
+
+val AtkinsonHyperlegibleFamily = FontFamily(
+    Font(R.font.atkinson_hyperlegible_regular, FontWeight.Normal),
+    Font(R.font.atkinson_hyperlegible_regular, FontWeight.Medium),
+    Font(R.font.atkinson_hyperlegible_bold, FontWeight.Bold)
+)
+
+val FiraSansFamily = FontFamily(
+    Font(R.font.fira_sans_regular, FontWeight.Normal),
+    Font(R.font.fira_sans_regular, FontWeight.Medium),
+    Font(R.font.fira_sans_bold, FontWeight.Bold)
+)
+
+val IbmPlexSansFamily = FontFamily(
+    Font(R.font.ibm_plex_sans_regular, FontWeight.Normal),
+    Font(R.font.ibm_plex_sans_regular, FontWeight.Medium),
+    Font(R.font.ibm_plex_sans_regular, FontWeight.Bold)
+)
+
+val IbmPlexMonoFamily = FontFamily(
+    Font(R.font.ibm_plex_mono_regular, FontWeight.Normal),
+    Font(R.font.ibm_plex_mono_regular, FontWeight.Medium),
+    Font(R.font.ibm_plex_mono_bold, FontWeight.Bold)
+)
+
+enum class CairnMessageFont(
+    val id: String,
+    val displayName: String,
+    val subtitlePl: String,
+    val subtitleEn: String,
+    val license: String
+) {
+    MONTSERRAT("montserrat", "Montserrat", "Domyślny · geometryczny", "Default · geometric", "SIL OFL 1.1"),
+    INTER("inter", "Inter", "Nowoczesny · bardzo czytelny", "Modern · crisp", "SIL OFL 1.1"),
+    ATKINSON("atkinson", "Atkinson Hyperlegible", "Maksymalna czytelność w terenie", "High legibility outdoors", "SIL OFL 1.1"),
+    FIRA_SANS("fira_sans", "Fira Sans", "Humanistyczny · wyraźny", "Humanist · clear", "SIL OFL 1.1"),
+    IBM_PLEX_SANS("ibm_plex_sans", "IBM Plex Sans", "Techniczny · precyzyjny", "Technical · precise", "SIL OFL 1.1"),
+    IBM_PLEX_MONO("ibm_plex_mono", "IBM Plex Mono", "Monospace · radiowy", "Monospace · radio", "SIL OFL 1.1"),
+    JETBRAINS_MONO("jetbrains_mono", "JetBrains Mono", "Monospace · taktyczny", "Monospace · tactical", "SIL OFL 1.1"),
+    SYSTEM("system", "Systemowy", "Czcionka Androida", "Android system font", "System");
+
+    fun fontFamily(): FontFamily = when (this) {
+        MONTSERRAT -> MontserratFamily
+        INTER -> InterFamily
+        ATKINSON -> AtkinsonHyperlegibleFamily
+        FIRA_SANS -> FiraSansFamily
+        IBM_PLEX_SANS -> IbmPlexSansFamily
+        IBM_PLEX_MONO -> IbmPlexMonoFamily
+        JETBRAINS_MONO -> JetBrainsMonoFamily
+        SYSTEM -> FontFamily.SansSerif
+    }
+
+    companion object {
+        const val MIN_SIZE_SP = 11
+        const val MAX_SIZE_SP = 22
+        const val DEFAULT_SIZE_SP = 14
+
+        fun fromId(id: String): CairnMessageFont = entries.firstOrNull { it.id == id } ?: MONTSERRAT
+    }
+}
+
 @Immutable
 data class CairnTypography(
     val displayClock: TextStyle = TextStyle(
@@ -329,6 +396,10 @@ data class CairnTypography(
     val monoData: TextStyle = TextStyle(
         fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp,
         fontFeatureSettings = "tnum"
+    ),
+    val messageBody: TextStyle = TextStyle(
+        fontFamily = MontserratFamily, fontWeight = FontWeight.Medium, fontSize = 14.sp,
+        lineHeight = 19.sp
     )
 )
 
@@ -346,10 +417,22 @@ val LocalCairnTypography = staticCompositionLocalOf { CairnTypography() }
 @Composable
 fun CairnTheme(
     themeId: CairnThemeId = CairnThemeId.DARK,
+    messageFontId: String = CairnMessageFont.MONTSERRAT.id,
+    messageFontSizeSp: Int = CairnMessageFont.DEFAULT_SIZE_SP,
     content: @Composable () -> Unit
 ) {
     val colors = CairnPalettes.forId(themeId)
-    val typography = CairnTypography()
+    val msgFont = CairnMessageFont.fromId(messageFontId)
+    val msgSize = messageFontSizeSp.coerceIn(CairnMessageFont.MIN_SIZE_SP, CairnMessageFont.MAX_SIZE_SP)
+    val msgWeight = if (msgFont == CairnMessageFont.MONTSERRAT) FontWeight.Medium else FontWeight.Normal
+    val typography = CairnTypography(
+        messageBody = TextStyle(
+            fontFamily = msgFont.fontFamily(),
+            fontWeight = msgWeight,
+            fontSize = msgSize.sp,
+            lineHeight = (msgSize * 1.38f).sp
+        )
+    )
     CompositionLocalProvider(
         LocalCairnColors provides colors,
         LocalCairnTypography provides typography,

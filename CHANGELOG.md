@@ -2,6 +2,16 @@
 
 Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
 
+## [0.0.44] - 2026-12-29
+### Dodano
+- Sprawdzanie observerów na żądanie z menu pod długim przytrzymaniem wiadomości (**Sprawdź observerów**): liczba observerów, region/scope, źródło, czas pierwszego odbioru oraz lista observerów z `RSSI`, `SNR` i ścieżką (stopka pod wiadomością pozostaje bez zmian).
+- Ustawienia **Źródła observerów**: domyślne źródło główne `https://mapa.routemeshcore.com` oraz opcjonalny, domyślnie wyłączony fallback `liteScope` (`https://litescope.riko.dev`).
+- Obsługa obu formatów odpowiedzi API (`snake_case` oraz `camelCase` z `obsCount` i `regions[]`) w `ObserverLookupClient`.
+- Wybór kroju i rozmiaru czcionki **wyłącznie dla wiadomości** (**Ustawienia → Czcionka wiadomości**): `11–22 sp` z podglądem na żywo oraz 8 otwartych/systemowych fontów (SIL OFL 1.1: **Montserrat**, **Inter**, **Atkinson Hyperlegible**, **Fira Sans**, **IBM Plex Sans**, **IBM Plex Mono**, **JetBrains Mono** oraz **Systemowy**).
+
+### Zmieniono
+- Przeprojektowano okno **Co nowego** wyświetlane po aktualizacji aplikacji: większa szerokość, nagłówek z plakietką wersji i datą wydania, osobne karty dla sekcji (`Dodano`, `Zmieniono`, `Naprawiono`), równe wcięcia dla listy punktów oraz formatowanie inline (`**pogrubienie**`, `` `kod` ``).
+
 ## [0.0.43] - 2026-12-29
 ### Zmieniono
 - Dla wiadomości przychodzących (kanały i PW), które dotarły z `0` skoków (`0h`), zamiast `0h` wyświetlane jest na zielono słowo `bezpośrednio` (`direct`).

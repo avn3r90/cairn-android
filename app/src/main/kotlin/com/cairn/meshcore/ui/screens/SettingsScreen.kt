@@ -13,8 +13,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -28,6 +31,8 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -42,8 +47,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.cairn.meshcore.data.backup.BackupCodec
 import com.cairn.meshcore.data.backup.BackupItemKind
 import com.cairn.meshcore.data.backup.ParsedBackup
@@ -53,6 +60,7 @@ import com.cairn.meshcore.data.session.RadioSessionState
 import com.cairn.meshcore.ui.components.CairnCard
 import com.cairn.meshcore.ui.components.CairnIcons
 import com.cairn.meshcore.ui.i18n.LocalCairnStrings
+import com.cairn.meshcore.ui.theme.CairnMessageFont
 import com.cairn.meshcore.ui.theme.CairnPalettes
 import com.cairn.meshcore.ui.theme.CairnRadii
 import com.cairn.meshcore.ui.theme.CairnThemeId
@@ -78,6 +86,8 @@ fun SettingsScreen(
     onToggleNotifyMentions: (Boolean) -> Unit = {},
     onToggleNotifyAdverts: (Boolean) -> Unit = {},
     onSaveBatteryConfig: (type: String, capacityMah: Int, notifyLow: Boolean, thresholdPct: Int) -> Unit = { _, _, _, _ -> },
+    onSaveObserverConfig: (primaryUrl: String, fallbackEnabled: Boolean, fallbackUrl: String) -> Unit = { _, _, _ -> },
+    onSaveMessageTypography: (fontId: String, fontSizeSp: Int) -> Unit = { _, _ -> },
     onExportBackup: suspend (Set<BackupItemKind>, String) -> String? = { _, _ -> null },
     onRestoreBackup: suspend (ParsedBackup, Set<BackupItemKind>) -> Boolean = { _, _ -> false }
 ) {
@@ -87,6 +97,8 @@ fun SettingsScreen(
     val isPolish = prefs.languageTag.startsWith("pl")
     val nextLang = if (isPolish) "en" else "pl"
     var showBatteryDialog by remember { mutableStateOf(false) }
+    var showObserverDialog by remember { mutableStateOf(false) }
+    var showMessageFontDialog by remember { mutableStateOf(false) }
     var showBackupDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -190,6 +202,18 @@ fun SettingsScreen(
                 subtitle = if (isPolish) "Polski (PL)" else "English (EN)",
                 subtitleColor = c.accent,
                 onClick = { onToggleLanguage(nextLang) }
+            )
+        }
+
+        item {
+            val activeFont = CairnMessageFont.fromId(prefs.messageFontId)
+            SettingsMenuRow(
+                icon = CairnIcons.Chat,
+                iconTint = c.tabChats,
+                title = if (isPolish) "Czcionka wiadomości" else "Message font",
+                subtitle = "${activeFont.displayName} · ${prefs.messageFontSizeSp} sp",
+                subtitleColor = c.accent,
+                onClick = { showMessageFontDialog = true }
             )
         }
 
@@ -340,12 +364,33 @@ fun SettingsScreen(
         }
 
         item {
+            val primaryHost = prefs.observerApiUrl
+                .removePrefix("https://")
+                .removePrefix("http://")
+                .substringBefore("/")
+                .ifBlank { "mapa.routemeshcore.com" }
+            val fallbackState = if (prefs.litescopeFallbackEnabled && prefs.litescopeFallbackUrl.isNotBlank()) {
+                if (isPolish) "liteScope: wł." else "liteScope: on"
+            } else {
+                if (isPolish) "liteScope: wył." else "liteScope: off"
+            }
+            SettingsMenuRow(
+                icon = CairnIcons.MapGps,
+                iconTint = c.accent,
+                title = if (isPolish) "Źródła observerów" else "Observer sources",
+                subtitle = "$primaryHost · $fallbackState",
+                subtitleColor = c.accent,
+                onClick = { showObserverDialog = true }
+            )
+        }
+
+        item {
             Spacer(Modifier.height(4.dp))
             CairnCard(modifier = Modifier.fillMaxWidth()) {
                 Text(text = s.licensesTitle, style = t.titleCard, color = c.textPrimary)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "MeshCore (MIT) · CAIRN UI Design (MIT) · meshcore-open (MIT) · Montserrat & JetBrains Mono (SIL OFL 1.1) · usb-serial-for-android (MIT) · osmdroid (Apache 2.0)",
+                    text = "MeshCore (MIT) · CAIRN UI Design (MIT) · Montserrat, Inter, Atkinson Hyperlegible, Fira Sans, IBM Plex Sans/Mono, JetBrains Mono (SIL OFL 1.1) · usb-serial-for-android (MIT) · osmdroid (Apache 2.0)",
                     style = t.bodySmall,
                     color = c.textSecondary
                 )
@@ -379,6 +424,30 @@ fun SettingsScreen(
             onSave = { bType, cap, notifyLow, thr ->
                 onSaveBatteryConfig(bType, cap, notifyLow, thr)
                 showBatteryDialog = false
+            }
+        )
+    }
+
+    if (showObserverDialog) {
+        ObserverSettingsDialog(
+            prefs = prefs,
+            isPolish = isPolish,
+            onDismiss = { showObserverDialog = false },
+            onSave = { primaryUrl, fallbackEnabled, fallbackUrl ->
+                onSaveObserverConfig(primaryUrl, fallbackEnabled, fallbackUrl)
+                showObserverDialog = false
+            }
+        )
+    }
+
+    if (showMessageFontDialog) {
+        MessageFontSettingsDialog(
+            prefs = prefs,
+            isPolish = isPolish,
+            onDismiss = { showMessageFontDialog = false },
+            onSave = { fontId, fontSizeSp ->
+                onSaveMessageTypography(fontId, fontSizeSp)
+                showMessageFontDialog = false
             }
         )
     }
@@ -920,3 +989,354 @@ fun BatterySettingsDialog(
         }
     )
 }
+
+@Composable
+fun MessageFontSettingsDialog(
+    prefs: AppPreferences,
+    isPolish: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (fontId: String, fontSizeSp: Int) -> Unit
+) {
+    val c = LocalCairnColors.current
+    val t = LocalCairnTypography.current
+    var selectedFontId by remember(prefs.messageFontId) { mutableStateOf(prefs.messageFontId) }
+    var selectedSize by remember(prefs.messageFontSizeSp) {
+        mutableStateOf(
+            prefs.messageFontSizeSp.coerceIn(
+                CairnMessageFont.MIN_SIZE_SP,
+                CairnMessageFont.MAX_SIZE_SP
+            )
+        )
+    }
+    val activeFont = CairnMessageFont.fromId(selectedFontId)
+    val previewWeight = if (activeFont == CairnMessageFont.MONTSERRAT) FontWeight.Medium else FontWeight.Normal
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.surface,
+        title = {
+            Text(
+                text = if (isPolish) "Czcionka wiadomości" else "Message font",
+                style = t.titlePage,
+                color = c.accent
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 460.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Live preview
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(CairnRadii.md),
+                    color = c.surfaceAlt,
+                    border = BorderStroke(1.dp, c.accent.copy(alpha = 0.5f))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = if (isPolish) "PODGLĄD WIADOMOŚCI" else "MESSAGE PREVIEW",
+                            style = t.labelCaps,
+                            color = c.textDim
+                        )
+                        Text(
+                            text = if (isPolish) {
+                                "Zażółć gęślą jaźń — 0h, #waw, @[Bartek] test 123"
+                            } else {
+                                "Quick brown fox — direct, #test, @[Alex] msg 123"
+                            },
+                            fontFamily = activeFont.fontFamily(),
+                            fontWeight = previewWeight,
+                            fontSize = selectedSize.sp,
+                            lineHeight = (selectedSize * 1.38f).sp,
+                            color = c.textPrimary
+                        )
+                    }
+                }
+
+                // Size control
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isPolish) "ROZMIAR" else "SIZE",
+                            style = t.labelCaps,
+                            color = c.textSecondary
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(CairnRadii.sm),
+                                color = c.surfaceAlt,
+                                border = BorderStroke(1.dp, c.border),
+                                modifier = Modifier.clickable {
+                                    selectedSize = (selectedSize - 1).coerceAtLeast(CairnMessageFont.MIN_SIZE_SP)
+                                }
+                            ) {
+                                Text(
+                                    text = "−",
+                                    style = t.titleCard,
+                                    color = c.textPrimary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                                )
+                            }
+                            Text(
+                                text = "$selectedSize sp",
+                                style = t.monoData.copy(fontWeight = FontWeight.SemiBold),
+                                color = c.accent
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(CairnRadii.sm),
+                                color = c.surfaceAlt,
+                                border = BorderStroke(1.dp, c.border),
+                                modifier = Modifier.clickable {
+                                    selectedSize = (selectedSize + 1).coerceAtMost(CairnMessageFont.MAX_SIZE_SP)
+                                }
+                            ) {
+                                Text(
+                                    text = "+",
+                                    style = t.titleCard,
+                                    color = c.textPrimary,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                    Slider(
+                        value = selectedSize.toFloat(),
+                        onValueChange = {
+                            selectedSize = it.toInt().coerceIn(
+                                CairnMessageFont.MIN_SIZE_SP,
+                                CairnMessageFont.MAX_SIZE_SP
+                            )
+                        },
+                        valueRange = CairnMessageFont.MIN_SIZE_SP.toFloat()..CairnMessageFont.MAX_SIZE_SP.toFloat(),
+                        steps = CairnMessageFont.MAX_SIZE_SP - CairnMessageFont.MIN_SIZE_SP - 1,
+                        colors = SliderDefaults.colors(
+                            thumbColor = c.accent,
+                            activeTrackColor = c.accent,
+                            inactiveTrackColor = c.border
+                        )
+                    )
+                }
+
+                Text(
+                    text = if (isPolish) "KRÓJ CZCIONKI (TYLKO WIADOMOŚCI)" else "TYPEFACE (MESSAGES ONLY)",
+                    style = t.labelCaps,
+                    color = c.textSecondary
+                )
+
+                CairnMessageFont.entries.forEach { font ->
+                    val isSelected = font.id == selectedFontId
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { selectedFontId = font.id },
+                        shape = RoundedCornerShape(CairnRadii.sm),
+                        color = if (isSelected) c.accent.copy(alpha = 0.14f) else c.surfaceAlt,
+                        border = BorderStroke(
+                            width = if (isSelected) 1.5.dp else 1.dp,
+                            color = if (isSelected) c.accent else c.border
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = font.displayName,
+                                    fontFamily = font.fontFamily(),
+                                    fontWeight = if (font == CairnMessageFont.MONTSERRAT) FontWeight.SemiBold else FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    color = if (isSelected) c.accent else c.textPrimary
+                                )
+                                Text(
+                                    text = "${if (isPolish) font.subtitlePl else font.subtitleEn} · ${font.license}",
+                                    style = t.bodySmall,
+                                    color = c.textSecondary
+                                )
+                            }
+                            if (isSelected) {
+                                Text(text = "✓", style = t.titleCard, color = c.accent)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(selectedFontId, selectedSize) }) {
+                Text(if (isPolish) "Zapisz" else "Save", color = c.accent)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (isPolish) "Anuluj" else "Cancel", color = c.textSecondary)
+            }
+        }
+    )
+}
+
+@Composable
+fun ObserverSettingsDialog(
+    prefs: AppPreferences,
+    isPolish: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (primaryUrl: String, fallbackEnabled: Boolean, fallbackUrl: String) -> Unit
+) {
+    val c = LocalCairnColors.current
+    val t = LocalCairnTypography.current
+    var primaryUrl by remember(prefs.observerApiUrl) { mutableStateOf(prefs.observerApiUrl) }
+    var fallbackEnabled by remember(prefs.litescopeFallbackEnabled) { mutableStateOf(prefs.litescopeFallbackEnabled) }
+    var fallbackUrl by remember(prefs.litescopeFallbackUrl) { mutableStateOf(prefs.litescopeFallbackUrl) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.surface,
+        title = {
+            Text(
+                text = if (isPolish) "Źródła observerów" else "Observer sources",
+                style = t.titlePage,
+                color = c.accent
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = if (isPolish) {
+                        "Zapytanie jest wysyłane wyłącznie na żądanie z menu wiadomości (długie przytrzymanie)."
+                    } else {
+                        "Queries run strictly on demand from the message long-press menu."
+                    },
+                    style = t.bodySmall,
+                    color = c.textSecondary
+                )
+                OutlinedTextField(
+                    value = primaryUrl,
+                    onValueChange = { primaryUrl = it },
+                    label = {
+                        Text(
+                            if (isPolish) "Źródło główne (API)" else "Primary source (API)",
+                            style = t.bodySmall
+                        )
+                    },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = c.accent,
+                        unfocusedBorderColor = c.border,
+                        focusedTextColor = c.textPrimary,
+                        unfocusedTextColor = c.textPrimary,
+                        focusedLabelColor = c.accent,
+                        unfocusedLabelColor = c.textSecondary,
+                        cursorColor = c.accent
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(CairnRadii.sm),
+                        color = c.surfaceAlt,
+                        border = BorderStroke(1.dp, c.border),
+                        modifier = Modifier.clickable {
+                            primaryUrl = AppPreferences.DEFAULT_OBSERVER_API_URL
+                        }
+                    ) {
+                        Text(
+                            text = if (isPolish) "Przywróć domyślny" else "Reset default",
+                            style = t.monoData,
+                            color = c.textSecondary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = if (isPolish) "Awaryjny liteScope" else "Fallback liteScope",
+                            style = t.body,
+                            color = c.textPrimary
+                        )
+                        Text(
+                            text = if (isPolish) {
+                                "Użyj, gdy źródło główne zwróci błąd lub 404"
+                            } else {
+                                "Used when primary returns an error or 404"
+                            },
+                            style = t.bodySmall,
+                            color = c.textSecondary
+                        )
+                    }
+                    Switch(
+                        checked = fallbackEnabled,
+                        onCheckedChange = { fallbackEnabled = it },
+                        colors = SwitchDefaults.colors(checkedThumbColor = c.onAccent, checkedTrackColor = c.accent)
+                    )
+                }
+                if (fallbackEnabled) {
+                    OutlinedTextField(
+                        value = fallbackUrl,
+                        onValueChange = { fallbackUrl = it },
+                        label = {
+                            Text(
+                                if (isPolish) "Adres URL liteScope" else "liteScope URL",
+                                style = t.bodySmall
+                            )
+                        },
+                        placeholder = {
+                            Text(AppPreferences.DEFAULT_LITESCOPE_URL, style = t.bodySmall, color = c.textDim)
+                        },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = c.accent,
+                            unfocusedBorderColor = c.border,
+                            focusedTextColor = c.textPrimary,
+                            unfocusedTextColor = c.textPrimary,
+                            focusedLabelColor = c.accent,
+                            unfocusedLabelColor = c.textSecondary,
+                            cursorColor = c.accent
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onSave(primaryUrl, fallbackEnabled, fallbackUrl)
+            }) {
+                Text(if (isPolish) "Zapisz" else "Save", color = c.accent)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (isPolish) "Anuluj" else "Cancel", color = c.textSecondary)
+            }
+        }
+    )
+}
+

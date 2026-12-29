@@ -685,6 +685,19 @@ fun ChatThreadScreen(
                                     color = metaColor
                                 )
                             }
+                            if (msg.isOutgoing && msg.isChannel && msg.deliveryStatus == 2) {
+                                val ackCount = msg.heardCount.coerceAtLeast(1)
+                                Text(
+                                    text = "/",
+                                    style = t.monoData.copy(fontSize = 10.sp),
+                                    color = metaColor
+                                )
+                                Text(
+                                    text = "$ackCount ack",
+                                    style = t.monoData.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                    color = c.ok
+                                )
+                            }
                             val totalPaths = (if (msg.pathHex.isNotBlank()) 1 else 0) + msg.altPathsCount
                             if (!msg.isOutgoing && totalPaths > 1) {
                                 Text(

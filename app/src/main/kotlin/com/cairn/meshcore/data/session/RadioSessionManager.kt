@@ -625,7 +625,13 @@ class RadioSessionManager(
                 pendingChannelAcks.remove(msgId)
                 val current = db.messageDao().getById(pid, msgId) ?: return@launch
                 if (current.deliveryStatus != 2) {
-                    db.messageDao().upsert(current.copy(deliveryStatus = 2, retryLabel = null))
+                    db.messageDao().upsert(
+                        current.copy(
+                            deliveryStatus = 2,
+                            retryLabel = null,
+                            heardCount = maxOf(current.heardCount, 1)
+                        )
+                    )
                 }
             }
         } else {
@@ -1595,7 +1601,12 @@ class RadioSessionManager(
                                     db.messageDao().upsert(
                                         existing.copy(
                                             altPathsCount = existing.altPathsCount + 1,
-                                            altPathsJson = updatedAlts
+                                            altPathsJson = updatedAlts,
+                                            heardCount = if (existing.isOutgoing && existing.isChannel) {
+                                                existing.heardCount + 1
+                                            } else {
+                                                existing.heardCount
+                                            }
                                         )
                                     )
                                 }

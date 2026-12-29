@@ -2,6 +2,11 @@
 
 Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
 
+## [0.0.40] - 2026-12-29
+### Dodano
+- Znacznik potwierdzenia emisji dla wysłanych wiadomości kanałowych (`1 ack`, `2 ack`, ...) wyświetlany po regionie na zielono, gdy repeatery usłyszą i powtórzą nadany pakiet.
+- Zliczanie kolejnych unikalnych ech repeaterów (`heardCount`) po `packetHashHex` dla wiadomości wychodzących na kanale.
+
 ## [0.0.39] - 2026-12-29
 ### Dodano
 - Pozycja **Kontakt** (`fi9o@duck.com`, otwiera `mailto:`) na samym dole ekranu ustawień.

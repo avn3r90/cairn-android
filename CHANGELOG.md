@@ -2,6 +2,12 @@
 
 Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
 
+## [0.0.41] - 2026-12-29
+### Zmieniono
+- Wskazanie na mapie dowolnego węzła (`COMP`, `RPT`, `ROOM`, `SENS`) lub własnego companiona automatycznie wyświetla plakietkę z jego nazwą na wierzchu.
+- Podczas odtwarzania trasy pakietu na mapie widoczne są wyłącznie trasa pakietu, repeatery uczestniczące w przesyle oraz własny companion.
+- Uporządkowano menu pod długim przytrzymaniem wiadomości: usunięto reakcje emoji, pole własnego emoji, wiersz `Trasa:` z pełnymi nazwami węzłów, nawias z hashami w etykiecie `Kopiuj ścieżkę` oraz dopisek `(Reply)` przy `Odpowiedz`.
+
 ## [0.0.40] - 2026-12-29
 ### Dodano
 - Znacznik potwierdzenia emisji dla wysłanych wiadomości kanałowych (`1 ack`, `2 ack`, ...) wyświetlany po regionie na zielono, gdy repeatery usłyszą i powtórzą nadany pakiet.

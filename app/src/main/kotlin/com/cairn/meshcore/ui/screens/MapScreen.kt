@@ -119,6 +119,7 @@ fun MapScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
 
     var selectedNode by remember { mutableStateOf<ContactEntity?>(null) }
+    var focusSelfBadge by remember { mutableStateOf(false) }
     var showSourceSheet by remember { mutableStateOf(false) }
     var showLabels by remember { mutableStateOf(false) }
     var animSteps by remember { mutableStateOf<List<Pair<GeoPoint, String>>>(emptyList()) }
@@ -188,6 +189,7 @@ fun MapScreen(
                 mapView.controller.animateTo(GeoPoint(selfInfo.latitude, selfInfo.longitude))
                 mapView.controller.setZoom(14.5)
                 selectedNode = null
+                focusSelfBadge = true
             }
             onConsumeFocus()
         } else if (focusedContactKey != null) {
@@ -196,6 +198,7 @@ fun MapScreen(
                 mapView.controller.animateTo(GeoPoint(target.latitude, target.longitude))
                 mapView.controller.setZoom(14.5)
                 selectedNode = target
+                focusSelfBadge = false
             }
             onConsumeFocus()
         }
@@ -206,7 +209,7 @@ fun MapScreen(
     val animPacketMarker = remember(mapView) { Marker(mapView) }
 
     // Redraw overlays when nodes, routes, or theme colors change
-    LaunchedEffect(geoContacts, selfInfo, prefs.mapShowRoutes, highlightedRoute, showLabels, c.themeId, selectedRouteIdx) {
+    LaunchedEffect(geoContacts, selfInfo, prefs.mapShowRoutes, highlightedRoute, showLabels, c.themeId, selectedRouteIdx, selectedNode, focusSelfBadge) {
         mapView.overlays.clear()
 
         val selfPoint = if (selfInfo != null && (selfInfo.latitude != 0.0 || selfInfo.longitude != 0.0)) {
@@ -325,7 +328,7 @@ fun MapScreen(
         }
         animSteps = nextAnimSteps
 
-        if (prefs.mapShowRoutes && selfPoint != null) {
+        if (highlightedRoute == null && prefs.mapShowRoutes && selfPoint != null) {
             geoContacts.forEach { node ->
                 val nodePt = GeoPoint(node.latitude!!, node.longitude!!)
                 val hops = GeoHelpers.resolvePathHops(node, contacts)
@@ -355,7 +358,7 @@ fun MapScreen(
                 position = selfPoint
                 title = selfInfo?.nodeName ?: "Mój węzeł"
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                icon = if (showLabels || highlightedRoute != null) {
+                icon = if (showLabels || highlightedRoute != null || focusSelfBadge) {
                     createCairnNodeDrawable(
                         context = context,
                         label = selfInfo?.nodeName ?: "JA",
@@ -375,40 +378,45 @@ fun MapScreen(
             mapView.overlays.add(selfMarker)
         }
 
-        geoContacts.forEach { node ->
-            val type = ContactType.fromCode(node.typeCode)
-            val badgeColor = when (type) {
-                ContactType.REPEATER -> c.warn
-                ContactType.ROOM -> c.tabChats
-                ContactType.SENSOR -> c.ok
-                else -> c.tabNodes
-            }
-            val marker = Marker(mapView).apply {
-                position = GeoPoint(node.latitude!!, node.longitude!!)
-                title = node.name
-                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                icon = if (showLabels) {
-                    createCairnNodeDrawable(
-                        context = context,
-                        label = node.name.take(12),
-                        bgColor = c.surface.toArgb(),
-                        borderColor = badgeColor.toArgb(),
-                        textColor = c.textPrimary.toArgb()
-                    )
-                } else {
-                    createCairnDotDrawable(
-                        context = context,
-                        fillColor = badgeColor.toArgb(),
-                        borderColor = c.surface.toArgb(),
-                        sizeDp = 14f
-                    )
+        if (highlightedRoute == null) {
+            val orderedContacts = geoContacts.sortedBy { if (it.publicKeyHex == selectedNode?.publicKeyHex) 1 else 0 }
+            orderedContacts.forEach { node ->
+                val isSelected = selectedNode?.publicKeyHex == node.publicKeyHex
+                val type = ContactType.fromCode(node.typeCode)
+                val badgeColor = when (type) {
+                    ContactType.REPEATER -> c.warn
+                    ContactType.ROOM -> c.tabChats
+                    ContactType.SENSOR -> c.ok
+                    else -> c.tabNodes
                 }
-                setOnMarkerClickListener { _, _ ->
-                    selectedNode = node
-                    true
+                val marker = Marker(mapView).apply {
+                    position = GeoPoint(node.latitude!!, node.longitude!!)
+                    title = node.name
+                    setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                    icon = if (showLabels || isSelected) {
+                        createCairnNodeDrawable(
+                            context = context,
+                            label = if (isSelected) node.name.take(24) else node.name.take(12),
+                            bgColor = c.surface.toArgb(),
+                            borderColor = badgeColor.toArgb(),
+                            textColor = if (isSelected) badgeColor.toArgb() else c.textPrimary.toArgb()
+                        )
+                    } else {
+                        createCairnDotDrawable(
+                            context = context,
+                            fillColor = badgeColor.toArgb(),
+                            borderColor = c.surface.toArgb(),
+                            sizeDp = 14f
+                        )
+                    }
+                    setOnMarkerClickListener { _, _ ->
+                        focusSelfBadge = false
+                        selectedNode = node
+                        true
+                    }
                 }
+                mapView.overlays.add(marker)
             }
-            mapView.overlays.add(marker)
         }
 
         if (highlightedRoute != null && animSteps.size >= 2) {

@@ -973,56 +973,11 @@ fun ChatThreadScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("👍", "❤️", "😂", "📡", "✅", "🔥").forEach { emoji ->
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(CairnRadii.sm))
-                                .background(c.surfaceAlt)
-                                .clickable {
-                                    onReact(msg, emoji)
-                                    selectedMessage = null
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(emoji, fontSize = 20.sp)
-                        }
-                    }
-                }
-                var customEmoji by remember(msg.id) { mutableStateOf("") }
-                OutlinedTextField(
-                    value = customEmoji,
-                    onValueChange = { txt ->
-                        val trimmed = txt.trim()
-                        if (trimmed.isNotEmpty()) {
-                            onReact(msg, trimmed)
-                            selectedMessage = null
-                        } else {
-                            customEmoji = txt
-                        }
-                    },
-                    placeholder = {
-                        Text(
-                            text = if (isPolish) "Własne emoji z klawiatury..." else "Custom system emoji...",
-                            style = t.bodySmall,
-                            color = c.textSecondary
-                        )
-                    },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = c.accent,
-                        unfocusedBorderColor = c.border,
-                        focusedTextColor = c.textPrimary,
-                        unfocusedTextColor = c.textPrimary
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
                 CairnCard(modifier = Modifier.fillMaxWidth(), onClick = {
                     triggerReply(msg)
                     selectedMessage = null
                 }) {
-                    Text(if (isPolish) "Odpowiedz (Reply)" else "Reply", style = t.titleCard, color = c.textPrimary)
+                    Text(if (isPolish) "Odpowiedz" else "Reply", style = t.titleCard, color = c.textPrimary)
                 }
                 if (!msg.isOutgoing && msg.isChannel && !msg.senderName.isNullOrBlank()) {
                     CairnCard(modifier = Modifier.fillMaxWidth(), onClick = {
@@ -1048,20 +1003,13 @@ fun ChatThreadScreen(
                 val routeReadable = GeoHelpers.formatRouteReadable(msg.pathHex, hashSize, contacts)
                 val routeHashes = GeoHelpers.formatRouteHashes(msg.pathHex, hashSize)
                 if (routeReadable.isNotEmpty() || routeHashes.isNotEmpty()) {
-                    if (routeReadable.isNotEmpty()) {
-                        Text(
-                            text = if (isPolish) "Trasa: $routeReadable" else "Route: $routeReadable",
-                            style = t.monoData,
-                            color = c.accent
-                        )
-                    }
                     val copyText = routeHashes.ifEmpty { routeReadable }
                     CairnCard(modifier = Modifier.fillMaxWidth(), onClick = {
                         clipboard.setText(AnnotatedString(copyText))
                         selectedMessage = null
                     }) {
                         Text(
-                            text = if (isPolish) "Kopiuj ścieżkę ($copyText)" else "Copy route ($copyText)",
+                            text = if (isPolish) "Kopiuj ścieżkę" else "Copy route",
                             style = t.titleCard,
                             color = c.accent
                         )

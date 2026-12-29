@@ -1,0 +1,46 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Mesh links -->
+    <path
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M54,43 L34,68 M54,43 L74,68 M34,68 L74,68" />
+    <!-- Outer LoRa radio waves -->
+    <path
+        android:strokeColor="#00D4AA"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round"
+        android:pathData="M35,34 A24,24 0 0,0 35,54 M73,34 A24,24 0 0,1 73,54" />
+    <!-- Inner LoRa radio waves -->
+    <path
+        android:strokeColor="#00D4AA"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round"
+        android:pathData="M42,38 A14,14 0 0,0 42,50 M66,38 A14,14 0 0,1 66,50" />
+    <!-- Central antenna mast -->
+    <path
+        android:strokeColor="#E6EDF3"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M54,44 L54,75 M46,75 L62,75" />
+    <!-- Top beacon node -->
+    <path
+        android:fillColor="#00D4AA"
+        android:pathData="M54,43m-5,0a5,5 0,1 1,10 0a5,5 0,1 1,-10 0" />
+    <!-- Left mesh node -->
+    <path
+        android:fillColor="#0A0E12"
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="2.6"
+        android:pathData="M34,68m-4.5,0a4.5,4.5 0,1 1,9 0a4.5,4.5 0,1 1,-9 0" />
+    <!-- Right mesh node -->
+    <path
+        android:fillColor="#0A0E12"
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="2.6"
+        android:pathData="M74,68m-4.5,0a4.5,4.5 0,1 1,9 0a4.5,4.5 0,1 1,-9 0" />
+</vector>

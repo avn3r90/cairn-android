@@ -1,0 +1,34 @@
+# Changelog
+
+Wszystkie istotne zmiany w projekcie **CAIRN MeshCore Android** są dokumentowane w tym pliku.
+
+## [0.0.5] - 2026-12-29
+### Dodano
+- Podpowiadanie nicków użytkowników po wpisaniu `@` w polu wiadomości (wstawia `@[Nick] `).
+- Gest przesunięcia palcem w lewo lub w prawo (*swipe-to-reply*) na dymku wiadomości do szybkiej odpowiedzi autorowi.
+- Wyświetlanie ustawionego regionu kanału (lub `globalny`) oraz liczby unikalnych widzianych użytkowników w podnagłówku kanału.
+- Adaptacyjna wektorowa ikona aplikacji nawiązująca do radia LoRa i sieci MeshCore w palecie CAIRN.
+- Dokumentacja `README.md` oraz `CHANGELOG.md`.
+
+### Zmieniono
+- Naprawiono logikę odpowiedzi (*Reply*): odpowiedź wstawia teraz `@[autor] ` bez cytowania treści wiadomości.
+- Zmniejszono wysokość pola wpisywania wiadomości (`42.dp`) i zaoblono je promieniem `CairnRadii.md` spójnym z chmurkami wiadomości.
+
+## [0.0.4] - 2026-12-29
+### Dodano
+- Stopka przy wiadomościach nadanych i odebranych z liczbą usłyszanych repeaterów (`N rpt`), regionem, rozmiarem hasha ścieżki (`1B`/`2B`/`3B`) i godziną.
+- Przełącznik rozmiaru hasha ścieżki (`1B`/`2B`/`3B`, `CMD_SET_PATH_HASH_MODE`) w ustawieniach radia LoRa.
+- Kopiowanie czytelnej ścieżki pakietu (`rpt1 > rpt2 > rpt3`) oraz przycisk „Pokaż trasę pakietu na mapie” z podświetleniem na `MapScreen`.
+
+## [0.0.3] - 2026-12-29
+### Dodano
+- Etap 3: pełny ekran `Węzły`, filtry, log ruchu RX, generator/importer QR `meshcore://`, wykrywanie i śledzenie tras (`Trace`) oraz pełnoekranowa mapa `osmdroid` (OSM Online, folder `{z}/{x}/{y}.png`, `.mbtiles`).
+- Etap 4: zdalna administracja repeaterem (`RepeaterAdminScreen`), dekoder telemetrii CayenneLPP, zdalne i lokalne CLI oraz pełne ustawienia radia LoRa i urządzenia (`RadioSettingsScreen`).
+
+## [0.0.2] - 2026-12-29
+### Dodano
+- Etap 2: lista czatów (`ChatsScreen`), wątki wiadomości DM/kanały/roomy (`ChatThreadScreen`), auto-ponawianie (`3× trasa` + `2× flood`), szybkie odpowiedzi (`QuickRepliesScreen`), paleta emoji i reakcje, licznik bajtów UTF-8.
+
+## [0.0.1] - 2026-12-29
+### Dodano
+- Etap 1: moduł `:protocol`, transporty BLE / USB Serial / TCP / Demo, baza Room, DataStore, usługa w tle, ekran `Home`, szybki panel statusu i 9 motywów CAIRN.

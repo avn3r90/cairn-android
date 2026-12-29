@@ -8,11 +8,9 @@ import org.junit.Test
 class ChatHelpersTest {
 
     @Test
-    fun replyPayloadFormatsAndSplitsCleanly() {
-        val wire = ChatHelpers.formatReplyPayload("Cześć, jaka pozycja?", "Jestem na przełęczy")
-        val (quote, body) = ChatHelpers.splitReplyAndBody(wire)
-        assertEquals("Cześć, jaka pozycja?", quote)
-        assertEquals("Jestem na przełęczy", body)
+    fun replyPayloadDoesNotPrependQuote() {
+        val wire = ChatHelpers.formatReplyPayload("Cześć, jaka pozycja?", "@[Bob] Jestem na przełęczy")
+        assertEquals("@[Bob] Jestem na przełęczy", wire)
     }
 
     @Test

@@ -1,10 +1,15 @@
 package com.cairn.meshcore.ui.screens
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,8 +21,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,10 +53,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cairn.meshcore.data.chat.ChatHelpers
@@ -65,6 +75,8 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -102,6 +114,19 @@ fun ChatThreadScreen(
     var selectedMessage by remember { mutableStateOf<MessageEntity?>(null) }
     var readerMessage by remember { mutableStateOf<MessageEntity?>(null) }
     var showChatMenu by remember { mutableStateOf(false) }
+
+    fun triggerReply(msg: MessageEntity) {
+        val targetAuthor = if (msg.isChannel) {
+            msg.senderName?.trim()?.takeIf { it.isNotEmpty() }
+        } else null
+        if (targetAuthor != null) {
+            val mention = "@[$targetAuthor] "
+            if (!draft.contains(mention)) {
+                draft = if (draft.isBlank()) mention else "$mention$draft"
+            }
+        }
+        replyTarget = null
+    }
     var showRoomLoginDialog by remember { mutableStateOf(false) }
     var showScopeSheet by remember { mutableStateOf(false) }
 
@@ -152,8 +177,20 @@ fun ChatThreadScreen(
         ) {
             val routeText = when {
                 conversation.isChannel -> {
-                    val sc = conversation.channel?.scopeRegion
-                    if (!sc.isNullOrBlank()) "Scope: #$sc" else (if (isPolish) "Kanał · ${messages.size} wiad." else "Channel · ${messages.size} msgs")
+                    val sc = conversation.channel?.scopeRegion?.takeIf { it.isNotBlank() }
+                        ?: defaultScopeRegion?.takeIf { it.isNotBlank() }
+                    val regionLabel = sc ?: (if (isPolish) "globalny" else "global")
+                    val seenUsers = messages
+                        .asSequence()
+                        .filter { !it.isOutgoing && !it.senderName.isNullOrBlank() }
+                        .map { it.senderName!!.trim() }
+                        .distinct()
+                        .count()
+                    if (isPolish) {
+                        "Kanał · ${messages.size} wiad. · $seenUsers uż. · region: $regionLabel"
+                    } else {
+                        "Channel · ${messages.size} msgs · $seenUsers users · region: $regionLabel"
+                    }
                 }
                 conversation.contact?.outPathLen == 0xFF -> if (isPolish) "Ścieżka: Flood" else "Path: Flood"
                 conversation.contact != null -> {
@@ -163,7 +200,13 @@ fun ChatThreadScreen(
                 }
                 else -> ""
             }
-            Text(text = routeText, style = t.monoData, color = c.textSecondary)
+            Text(
+                text = routeText,
+                style = t.monoData,
+                color = c.textSecondary,
+                maxLines = 2,
+                modifier = Modifier.weight(1f)
+            )
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(CairnRadii.xs))
@@ -217,6 +260,7 @@ fun ChatThreadScreen(
                         else -> c.border
                     }
                     val reactions = ChatHelpers.parseReactions(msg.reactionsJson)
+                    val swipeOffset = remember(msg.id) { Animatable(0f) }
 
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -224,10 +268,28 @@ fun ChatThreadScreen(
                     ) {
                         Column(
                             modifier = Modifier
+                                .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
                                 .widthIn(max = 310.dp)
                                 .clip(RoundedCornerShape(CairnRadii.md))
                                 .background(bubbleBg)
                                 .border(1.dp, bubbleBorder, RoundedCornerShape(CairnRadii.md))
+                                .pointerInput(msg.id) {
+                                    detectHorizontalDragGestures(
+                                        onDragEnd = {
+                                            if (abs(swipeOffset.value) >= 64f) {
+                                                triggerReply(msg)
+                                            }
+                                            scope.launch { swipeOffset.animateTo(0f) }
+                                        },
+                                        onDragCancel = {
+                                            scope.launch { swipeOffset.animateTo(0f) }
+                                        },
+                                        onHorizontalDrag = { _, dragAmount ->
+                                            val next = (swipeOffset.value + dragAmount).coerceIn(-110f, 110f)
+                                            scope.launch { swipeOffset.snapTo(next) }
+                                        }
+                                    )
+                                }
                                 .combinedClickable(
                                     onClick = { readerMessage = msg },
                                     onLongClick = { selectedMessage = msg }
@@ -241,26 +303,6 @@ fun ChatThreadScreen(
                                     color = c.tabChats
                                 )
                                 Spacer(Modifier.height(2.dp))
-                            }
-                            if (!msg.replyToText.isNullOrBlank()) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(CairnRadii.xs))
-                                        .background(Color.Black.copy(alpha = 0.25f))
-                                        .padding(6.dp)
-                                ) {
-                                    Box(modifier = Modifier.width(3.dp).height(18.dp).background(c.accent))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = msg.replyToText,
-                                        style = t.bodySmall,
-                                        color = c.textSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Spacer(Modifier.height(4.dp))
                             }
 
                             Text(text = msg.text, style = t.body, color = c.textPrimary)
@@ -340,30 +382,51 @@ fun ChatThreadScreen(
             }
         }
 
-        // Reply bar
-        replyTarget?.let { target ->
+        // @mention autocomplete bar
+        val mentionQuery = remember(draft) {
+            val atIdx = draft.lastIndexOf('@')
+            if (atIdx >= 0 && (atIdx == 0 || draft[atIdx - 1].isWhitespace())) {
+                val tail = draft.substring(atIdx + 1)
+                if (!tail.contains(' ') && !tail.contains('\n') && !tail.contains('[')) tail else null
+            } else null
+        }
+        val mentionCandidates = remember(mentionQuery, messages, contacts, selfName) {
+            if (mentionQuery == null) emptyList()
+            else {
+                val fromThread = messages.asReversed()
+                    .mapNotNull { it.senderName?.trim()?.takeIf { n -> n.isNotEmpty() } }
+                val fromContacts = contacts.map { it.name.trim() }.filter { it.isNotEmpty() }
+                (fromThread + fromContacts)
+                    .distinct()
+                    .filter { it != selfName && it.contains(mentionQuery, ignoreCase = true) }
+                    .take(10)
+            }
+        }
+        if (mentionCandidates.isNotEmpty()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(c.surfaceAlt)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    text = "↩ ${target.text.take(40)}",
-                    style = t.bodySmall,
-                    color = c.accent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = "✕",
-                    style = t.titleCard,
-                    color = c.textSecondary,
-                    modifier = Modifier.clickable { replyTarget = null }.padding(6.dp)
-                )
+                mentionCandidates.forEach { nick ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(CairnRadii.md))
+                            .background(c.surfaceAlt)
+                            .border(1.dp, c.accent, RoundedCornerShape(CairnRadii.md))
+                            .clickable {
+                                val atIdx = draft.lastIndexOf('@')
+                                if (atIdx >= 0) {
+                                    draft = draft.substring(0, atIdx) + "@[$nick] "
+                                }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(text = "@$nick", style = t.monoData, color = c.accent)
+                    }
+                }
             }
         }
 
@@ -443,10 +506,10 @@ fun ChatThreadScreen(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(CairnRadii.sm))
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(CairnRadii.md))
                         .background(if (showQuickReplies) c.accentSoft else c.surface)
-                        .border(1.dp, c.border, RoundedCornerShape(CairnRadii.sm))
+                        .border(1.dp, c.border, RoundedCornerShape(CairnRadii.md))
                         .clickable {
                             showQuickReplies = !showQuickReplies
                             showEmojiPicker = false
@@ -458,36 +521,54 @@ fun ChatThreadScreen(
 
                 Box(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(CairnRadii.sm))
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(CairnRadii.md))
                         .background(if (showEmojiPicker) c.accentSoft else c.surface)
-                        .border(1.dp, c.border, RoundedCornerShape(CairnRadii.sm))
+                        .border(1.dp, c.border, RoundedCornerShape(CairnRadii.md))
                         .clickable {
                             showEmojiPicker = !showEmojiPicker
                             showQuickReplies = false
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("☺", fontSize = 20.sp, color = c.textPrimary)
+                    Text("☺", fontSize = 18.sp, color = c.textPrimary)
                 }
 
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    maxLines = 3,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = c.accent,
-                        unfocusedBorderColor = c.border,
-                        focusedTextColor = c.textPrimary,
-                        unfocusedTextColor = c.textPrimary
-                    ),
-                    modifier = Modifier.weight(1f)
-                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 42.dp, max = 96.dp)
+                        .clip(RoundedCornerShape(CairnRadii.md))
+                        .background(c.surfaceAlt)
+                        .border(
+                            1.dp,
+                            if (draft.isNotEmpty()) c.accent else c.border,
+                            RoundedCornerShape(CairnRadii.md)
+                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (draft.isEmpty()) {
+                        Text(
+                            text = if (isPolish) "Wiadomość..." else "Message...",
+                            style = t.body,
+                            color = c.textSecondary
+                        )
+                    }
+                    BasicTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        textStyle = t.body.copy(color = c.textPrimary),
+                        cursorBrush = SolidColor(c.accent),
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
 
                 Button(
                     onClick = {
                         if (draft.isNotBlank() && remainingBytes >= 0) {
-                            onSendText(draft.trim(), replyTarget?.text)
+                            onSendText(draft.trim(), null)
                             draft = ""
                             replyTarget = null
                             showEmojiPicker = false
@@ -496,8 +577,8 @@ fun ChatThreadScreen(
                     },
                     enabled = draft.isNotBlank() && remainingBytes >= 0,
                     colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
-                    shape = RoundedCornerShape(CairnRadii.sm),
-                    modifier = Modifier.height(48.dp)
+                    shape = RoundedCornerShape(CairnRadii.md),
+                    modifier = Modifier.height(42.dp)
                 ) {
                     Text(if (isPolish) "Wyślij" else "Send", style = t.titleCard)
                 }
@@ -534,7 +615,7 @@ fun ChatThreadScreen(
                     }
                 }
                 CairnCard(modifier = Modifier.fillMaxWidth(), onClick = {
-                    replyTarget = msg
+                    triggerReply(msg)
                     selectedMessage = null
                 }) {
                     Text(if (isPolish) "Odpowiedz (Reply)" else "Reply", style = t.titleCard, color = c.textPrimary)

@@ -41,13 +41,7 @@ object ChatHelpers {
         "⚠️", "🆘", "👋", "🙏", "👌", "👀", "🤔", "💬"
     )
 
-    fun formatReplyPayload(replyToText: String?, body: String): String {
-        if (replyToText.isNullOrBlank()) return body
-        val snippet = replyToText.replace("\n", " ").take(42).let {
-            if (replyToText.length > 42) "$it…" else it
-        }
-        return "↩ $snippet\n$body"
-    }
+    fun formatReplyPayload(replyToText: String?, body: String): String = body
 
     fun splitReplyAndBody(rawText: String): Pair<String?, String> {
         if (rawText.startsWith("↩ ")) {

@@ -1,0 +1,190 @@
+package com.cairn.meshcore.ui.i18n
+
+import androidx.compose.runtime.staticCompositionLocalOf
+
+data class CairnStrings(
+    val navHome: String,
+    val navChats: String,
+    val navNodes: String,
+    val navMap: String,
+    val navRadio: String,
+    val navSettings: String,
+
+    val disconnected: String,
+    val connecting: String,
+    val connected: String,
+    val syncInProgress: String,
+
+    val cardBattery: String,
+    val cardChats: String,
+    val cardNodes: String,
+    val cardRadio: String,
+    val cardGps: String,
+    val cardConnection: String,
+    val cardTraffic: String,
+    val openLink: String,
+
+    val noData: String,
+    val connectRadioPrompt: String,
+    val connectAction: String,
+    val disconnectAction: String,
+    val demoModeLabel: String,
+    val demoModeDesc: String,
+    val bleScanTitle: String,
+    val bleStartScan: String,
+    val bleStopScan: String,
+    val usbSerialTitle: String,
+    val usbRefresh: String,
+    val tcpWifiTitle: String,
+    val tcpHost: String,
+    val tcpPort: String,
+    val tcpConnect: String,
+
+    val quickPanelTitle: String,
+    val quickAdvertZero: String,
+    val quickAdvertFlood: String,
+    val quickRefresh: String,
+    val quickTheme: String,
+
+    val settingsTitle: String,
+    val settingsLora: String,
+    val settingsConnect: String,
+    val settingsLocation: String,
+    val settingsDevice: String,
+    val settingsAppearance: String,
+    val settingsSystem: String,
+    val themeTitle: String,
+    val languageTitle: String,
+    val autoReconnectTitle: String,
+    val backgroundServiceTitle: String,
+    val licensesTitle: String,
+
+    val stage2Pending: String,
+    val stage3Pending: String
+)
+
+val PolishStrings = CairnStrings(
+    navHome = "Home",
+    navChats = "Czaty",
+    navNodes = "Węzły",
+    navMap = "Mapa",
+    navRadio = "Radio",
+    navSettings = "Ustawienia",
+
+    disconnected = "Rozłączono",
+    connecting = "Łączenie…",
+    connected = "Połączono",
+    syncInProgress = "Synchronizacja…",
+
+    cardBattery = "BATERIA",
+    cardChats = "CZATY",
+    cardNodes = "WĘZŁY",
+    cardRadio = "RADIO LoRa",
+    cardGps = "GPS / MAPA",
+    cardConnection = "POŁĄCZENIE",
+    cardTraffic = "LOG RUCHU · NA ŻYWO",
+    openLink = "Otwórz ›",
+
+    noData = "Brak danych",
+    connectRadioPrompt = "Połącz radio MeshCore lub uruchom Tryb Demo",
+    connectAction = "Połącz radio",
+    disconnectAction = "Rozłącz",
+    demoModeLabel = "Tryb Demo (symulowane radio)",
+    demoModeDesc = "Testuj interfejs i protokół bez fizycznego sprzętu",
+    bleScanTitle = "Bluetooth LE (Nordic UART)",
+    bleStartScan = "Skanuj BLE",
+    bleStopScan = "Zatrzymaj",
+    usbSerialTitle = "USB Serial (OTG)",
+    usbRefresh = "Odśwież porty",
+    tcpWifiTitle = "TCP / Wi-Fi",
+    tcpHost = "Adres IP / Host",
+    tcpPort = "Port",
+    tcpConnect = "Połącz TCP",
+
+    quickPanelTitle = "Szybki panel",
+    quickAdvertZero = "Advert Zero-hop",
+    quickAdvertFlood = "Advert Flood",
+    quickRefresh = "Odśwież telemetrię",
+    quickTheme = "Motyw",
+
+    settingsTitle = "Ustawienia",
+    settingsLora = "LoRa",
+    settingsConnect = "Połączenie",
+    settingsLocation = "Lokalizacja",
+    settingsDevice = "Urządzenie",
+    settingsAppearance = "Wygląd",
+    settingsSystem = "System",
+    themeTitle = "Motyw CAIRN",
+    languageTitle = "Język",
+    autoReconnectTitle = "Autoreconnect",
+    backgroundServiceTitle = "Praca w tle i powiadomienia",
+    licensesTitle = "Licencje i źródła",
+
+    stage2Pending = "Pełna obsługa czatów i wiadomości w Etapie 2.",
+    stage3Pending = "Pełnoekranowa mapa offline (MBTiles/PNG) i trasy w Etapie 3."
+)
+
+val EnglishStrings = CairnStrings(
+    navHome = "Home",
+    navChats = "Chats",
+    navNodes = "Nodes",
+    navMap = "Map",
+    navRadio = "Radio",
+    navSettings = "Settings",
+
+    disconnected = "Disconnected",
+    connecting = "Connecting…",
+    connected = "Connected",
+    syncInProgress = "Syncing…",
+
+    cardBattery = "BATTERY",
+    cardChats = "CHATS",
+    cardNodes = "NODES",
+    cardRadio = "LoRa RADIO",
+    cardGps = "GPS / MAP",
+    cardConnection = "CONNECTION",
+    cardTraffic = "LIVE TRAFFIC LOG",
+    openLink = "Open ›",
+
+    noData = "No data",
+    connectRadioPrompt = "Connect a MeshCore radio or start Demo Mode",
+    connectAction = "Connect radio",
+    disconnectAction = "Disconnect",
+    demoModeLabel = "Demo Mode (simulated radio)",
+    demoModeDesc = "Test UI and protocol flows without hardware",
+    bleScanTitle = "Bluetooth LE (Nordic UART)",
+    bleStartScan = "Scan BLE",
+    bleStopScan = "Stop",
+    usbSerialTitle = "USB Serial (OTG)",
+    usbRefresh = "Refresh ports",
+    tcpWifiTitle = "TCP / Wi-Fi",
+    tcpHost = "IP Address / Host",
+    tcpPort = "Port",
+    tcpConnect = "Connect TCP",
+
+    quickPanelTitle = "Quick panel",
+    quickAdvertZero = "Advert Zero-hop",
+    quickAdvertFlood = "Advert Flood",
+    quickRefresh = "Refresh telemetry",
+    quickTheme = "Theme",
+
+    settingsTitle = "Settings",
+    settingsLora = "LoRa",
+    settingsConnect = "Connect",
+    settingsLocation = "Location",
+    settingsDevice = "Device",
+    settingsAppearance = "Appearance",
+    settingsSystem = "System",
+    themeTitle = "CAIRN Theme",
+    languageTitle = "Language",
+    autoReconnectTitle = "Auto-reconnect",
+    backgroundServiceTitle = "Background link & notifications",
+    licensesTitle = "Licenses & notices",
+
+    stage2Pending = "Full messaging and channel threads coming in Stage 2.",
+    stage3Pending = "Full-screen offline map (MBTiles/PNG) and routes coming in Stage 3."
+)
+
+fun stringsForTag(tag: String): CairnStrings = if (tag.startsWith("en")) EnglishStrings else PolishStrings
+
+val LocalCairnStrings = staticCompositionLocalOf { PolishStrings }

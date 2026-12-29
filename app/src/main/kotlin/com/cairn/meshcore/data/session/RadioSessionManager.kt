@@ -1,0 +1,498 @@
+package com.cairn.meshcore.data.session
+
+import android.content.Context
+import com.cairn.meshcore.data.local.AppDatabase
+import com.cairn.meshcore.data.local.BatterySampleEntity
+import com.cairn.meshcore.data.local.ChannelEntity
+import com.cairn.meshcore.data.local.ContactEntity
+import com.cairn.meshcore.data.local.MessageEntity
+import com.cairn.meshcore.data.local.PacketLogEntity
+import com.cairn.meshcore.data.local.SettingsDataStore
+import com.cairn.meshcore.protocol.BatteryAndStorage
+import com.cairn.meshcore.protocol.CompanionStats
+import com.cairn.meshcore.protocol.DeviceInfo
+import com.cairn.meshcore.protocol.MeshCoreCommandBuilder
+import com.cairn.meshcore.protocol.MeshCoreConstants
+import com.cairn.meshcore.protocol.MeshCoreFrame
+import com.cairn.meshcore.protocol.MeshCoreFrameParser
+import com.cairn.meshcore.protocol.RadioContact
+import com.cairn.meshcore.protocol.RadioTransport
+import com.cairn.meshcore.protocol.RawPacket
+import com.cairn.meshcore.protocol.SelfInfo
+import com.cairn.meshcore.protocol.TransportState
+import com.cairn.meshcore.protocol.TransportType
+import com.cairn.meshcore.protocol.toHex
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.UUID
+import kotlin.math.min
+
+enum class RfPulseType { TX, RX }
+
+data class EphemeralNotice(
+    val text: String,
+    val isError: Boolean = false,
+    val timestampMs: Long = System.currentTimeMillis()
+)
+
+data class RadioSessionState(
+    val transportType: TransportType? = null,
+    val transportState: TransportState = TransportState.Disconnected,
+    val selfInfo: SelfInfo? = null,
+    val deviceInfo: DeviceInfo? = null,
+    val battery: BatteryAndStorage? = null,
+    val batteryPercent: Int? = null,
+    val coreStats: CompanionStats.Core? = null,
+    val radioStats: CompanionStats.Radio? = null,
+    val packetStats: CompanionStats.Packets? = null,
+    val newAdvertCount: Int = 0,
+    val isSyncing: Boolean = false,
+    val reconnectAttempt: Int = 0,
+    val notice: EphemeralNotice? = null
+) {
+    val isConnected: Boolean get() = transportState is TransportState.Connected
+}
+
+/**
+ * Coordinates a single active [RadioTransport], serializes command-response exchanges,
+ * runs the MeshCore Companion handshake, persists synced contacts/channels/messages/packets
+ * into Room, and handles exponential-backoff autoreconnect.
+ */
+class RadioSessionManager(
+    context: Context,
+    private val db: AppDatabase,
+    private val settings: SettingsDataStore
+) {
+    private val appContext = context.applicationContext
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val _state = MutableStateFlow(RadioSessionState())
+    val state: StateFlow<RadioSessionState> = _state.asStateFlow()
+
+    private val _rfPulse = MutableSharedFlow<RfPulseType>(extraBufferCapacity = 32)
+    val rfPulse: SharedFlow<RfPulseType> = _rfPulse.asSharedFlow()
+
+    private val commandMutex = Mutex()
+    private var activeTransport: RadioTransport? = null
+    private var transportFactory: (() -> RadioTransport)? = null
+    private var manualDisconnect = false
+
+    private var stateCollectJob: Job? = null
+    private var frameCollectJob: Job? = null
+    private var pollJob: Job? = null
+    private var reconnectJob: Job? = null
+
+    private var pendingContacts = mutableListOf<RadioContact>()
+    private var pendingReplySignal: CompletableDeferred<MeshCoreFrame>? = null
+    private var pendingReplyPredicate: ((MeshCoreFrame) -> Boolean)? = null
+
+    suspend fun connectWith(factory: () -> RadioTransport) {
+        manualDisconnect = false
+        reconnectJob?.cancel()
+        transportFactory = factory
+        startConnection(factory)
+    }
+
+    suspend fun disconnect() {
+        manualDisconnect = true
+        reconnectJob?.cancel()
+        pollJob?.cancel()
+        frameCollectJob?.cancel()
+        stateCollectJob?.cancel()
+        runCatching { activeTransport?.disconnect() }
+        activeTransport = null
+        _state.update {
+            it.copy(
+                transportState = TransportState.Disconnected,
+                isSyncing = false,
+                reconnectAttempt = 0
+            )
+        }
+    }
+
+    private suspend fun startConnection(factory: () -> RadioTransport) {
+        pollJob?.cancel()
+        frameCollectJob?.cancel()
+        stateCollectJob?.cancel()
+        runCatching { activeTransport?.disconnect() }
+
+        val transport = factory()
+        activeTransport = transport
+        _state.update {
+            it.copy(
+                transportType = transport.transportType,
+                transportState = TransportState.Connecting(transport.transportType.name),
+                notice = null
+            )
+        }
+
+        stateCollectJob = scope.launch {
+            transport.connectionState.collect { tState ->
+                _state.update { it.copy(transportState = tState) }
+                if (tState is TransportState.Disconnected || tState is TransportState.Error) {
+                    if (!manualDisconnect && transportFactory != null) {
+                        scheduleReconnectIfEnabled()
+                    }
+                }
+            }
+        }
+
+        frameCollectJob = scope.launch {
+            transport.incomingFrames.collect { raw ->
+                _rfPulse.tryEmit(RfPulseType.RX)
+                val parsed = MeshCoreFrameParser.parse(raw)
+                handleIncomingFrame(parsed)
+            }
+        }
+
+        try {
+            transport.connect()
+            _state.update { it.copy(reconnectAttempt = 0) }
+            runInitialHandshake()
+            startPolling()
+        } catch (t: Throwable) {
+            _state.update {
+                it.copy(
+                    transportState = TransportState.Error(t.message ?: "Connection failed", t),
+                    notice = EphemeralNotice(t.message ?: "Connection failed", isError = true)
+                )
+            }
+            if (!manualDisconnect) scheduleReconnectIfEnabled()
+        }
+    }
+
+    private fun scheduleReconnectIfEnabled() {
+        if (reconnectJob?.isActive == true) return
+        reconnectJob = scope.launch {
+            val prefs = settings.preferences.first()
+            if (!prefs.autoReconnect) return@launch
+            var attempt = 1
+            while (isActive && !manualDisconnect) {
+                val backoffMs = min(30_000L, 2_000L * (1 shl min(attempt - 1, 4)))
+                _state.update { it.copy(reconnectAttempt = attempt) }
+                delay(backoffMs)
+                if (manualDisconnect) break
+                val factory = transportFactory ?: break
+                try {
+                    startConnection(factory)
+                    break
+                } catch (_: Throwable) {
+                    attempt++
+                }
+            }
+        }
+    }
+
+    private suspend fun runInitialHandshake() {
+        _state.update { it.copy(isSyncing = true) }
+        try {
+            // 1. CMD_APP_START -> SELF_INFO
+            sendCommandExpecting(MeshCoreCommandBuilder.appStart("CairnAndroid", 1)) {
+                it is MeshCoreFrame.SelfInfoFrame
+            }
+            // 2. CMD_DEVICE_QUERY -> DEVICE_INFO
+            sendCommandExpecting(MeshCoreCommandBuilder.deviceQuery()) {
+                it is MeshCoreFrame.DeviceInfoFrame
+            }
+            // 3. CMD_SET_DEVICE_TIME -> OK/ERR
+            sendCommandExpecting(MeshCoreCommandBuilder.setDeviceTime(System.currentTimeMillis() / 1000L)) {
+                it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+            }
+            // 4. CMD_GET_CONTACTS -> CONTACTS_START .. END_OF_CONTACTS
+            pendingContacts.clear()
+            sendCommandExpecting(MeshCoreCommandBuilder.getContacts(), timeoutMs = 8_000L) {
+                it is MeshCoreFrame.EndOfContacts || it is MeshCoreFrame.Error
+            }
+            // 5. CMD_GET_CHANNEL 0..maxChannels (cap at 8 on initial sync for speed, or deviceInfo.maxChannels)
+            val maxCh = (_state.value.deviceInfo?.maxChannels ?: 8).coerceAtMost(16)
+            for (idx in 0 until maxCh) {
+                val reply = sendCommandExpecting(MeshCoreCommandBuilder.getChannel(idx), timeoutMs = 2_000L) {
+                    it is MeshCoreFrame.ChannelInfoFrame || it is MeshCoreFrame.Error
+                }
+                if (reply is MeshCoreFrame.Error) break
+            }
+            // 6. Sync queued messages
+            drainOfflineMessages()
+            // 7. Battery & stats
+            refreshTelemetrySnapshot()
+        } finally {
+            _state.update { it.copy(isSyncing = false) }
+        }
+    }
+
+    private suspend fun drainOfflineMessages() {
+        repeat(64) {
+            val reply = sendCommandExpecting(MeshCoreCommandBuilder.syncNextMessage(), timeoutMs = 3_000L) {
+                it is MeshCoreFrame.ContactMsgRecv ||
+                    it is MeshCoreFrame.ChannelMsgRecv ||
+                    it is MeshCoreFrame.ChannelDataRecv ||
+                    it is MeshCoreFrame.NoMoreMessages ||
+                    it is MeshCoreFrame.Error
+            }
+            if (reply == null || reply is MeshCoreFrame.NoMoreMessages || reply is MeshCoreFrame.Error) {
+                return
+            }
+        }
+    }
+
+    private fun startPolling() {
+        pollJob?.cancel()
+        pollJob = scope.launch {
+            while (isActive) {
+                delay(15_000L)
+                if (_state.value.isConnected) {
+                    refreshTelemetrySnapshot()
+                }
+            }
+        }
+    }
+
+    suspend fun refreshTelemetrySnapshot() {
+        sendCommandExpecting(MeshCoreCommandBuilder.getBattAndStorage(), timeoutMs = 3_000L) {
+            it is MeshCoreFrame.BattAndStorage || it is MeshCoreFrame.Error
+        }
+        sendCommandExpecting(MeshCoreCommandBuilder.getStats(MeshCoreConstants.STATS_TYPE_CORE), timeoutMs = 3_000L) {
+            it is MeshCoreFrame.StatsFrame || it is MeshCoreFrame.Error
+        }
+        sendCommandExpecting(MeshCoreCommandBuilder.getStats(MeshCoreConstants.STATS_TYPE_RADIO), timeoutMs = 3_000L) {
+            it is MeshCoreFrame.StatsFrame || it is MeshCoreFrame.Error
+        }
+    }
+
+    suspend fun sendSelfAdvert(flood: Boolean) {
+        val res = sendCommandExpecting(MeshCoreCommandBuilder.sendSelfAdvert(flood)) {
+            it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+        }
+        val msg = if (res is MeshCoreFrame.Ok) {
+            if (flood) "Wysłano rozgłoszenie (Flood)" else "Wysłano rozgłoszenie (Zero-hop)"
+        } else {
+            "Błąd wysyłania rozgłoszenia"
+        }
+        showNotice(msg, isError = res !is MeshCoreFrame.Ok)
+    }
+
+    fun showNotice(text: String, isError: Boolean = false) {
+        _state.update { it.copy(notice = EphemeralNotice(text, isError)) }
+        scope.launch {
+            delay(4_000L)
+            _state.update { cur ->
+                if (cur.notice?.text == text) cur.copy(notice = null) else cur
+            }
+        }
+    }
+
+    fun clearNewAdverts() {
+        _state.update { it.copy(newAdvertCount = 0) }
+    }
+
+    suspend fun sendCommandExpecting(
+        frame: ByteArray,
+        timeoutMs: Long = 5_000L,
+        predicate: (MeshCoreFrame) -> Boolean
+    ): MeshCoreFrame? = commandMutex.withLock {
+        val transport = activeTransport ?: return@withLock null
+        val signal = CompletableDeferred<MeshCoreFrame>()
+        pendingReplySignal = signal
+        pendingReplyPredicate = predicate
+        return@withLock try {
+            _rfPulse.tryEmit(RfPulseType.TX)
+            transport.sendFrame(frame)
+            withTimeoutOrNull(timeoutMs) { signal.await() }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            pendingReplySignal = null
+            pendingReplyPredicate = null
+        }
+    }
+
+    private suspend fun handleIncomingFrame(frame: MeshCoreFrame) {
+        when (frame) {
+            is MeshCoreFrame.SelfInfoFrame -> {
+                _state.update { it.copy(selfInfo = frame.selfInfo) }
+            }
+            is MeshCoreFrame.DeviceInfoFrame -> {
+                _state.update { it.copy(deviceInfo = frame.deviceInfo) }
+            }
+            is MeshCoreFrame.Contact -> {
+                pendingContacts.add(frame.contact)
+            }
+            is MeshCoreFrame.EndOfContacts -> {
+                val entities = pendingContacts.map { c ->
+                    ContactEntity(
+                        publicKeyHex = c.publicKeyHex,
+                        prefixHex = c.prefixHex,
+                        name = c.name,
+                        typeCode = c.type.code,
+                        flags = c.flags,
+                        outPathLen = c.outPathLen,
+                        outPathHex = c.outPath.copyOfRange(0, (c.outPathLen and 63).coerceAtMost(64)).toHex(),
+                        lastAdvertTimestamp = c.lastAdvertTimestamp,
+                        latitude = c.latitude,
+                        longitude = c.longitude,
+                        lastModified = c.lastModified
+                    )
+                }
+                db.contactDao().clearAll()
+                db.contactDao().upsertAll(entities)
+            }
+            is MeshCoreFrame.ChannelInfoFrame -> {
+                if (!frame.channel.isEmpty) {
+                    db.channelDao().upsert(
+                        ChannelEntity(
+                            index = frame.channel.index,
+                            name = frame.channel.name,
+                            secretHex = frame.channel.secret.toHex()
+                        )
+                    )
+                }
+            }
+            is MeshCoreFrame.ContactMsgRecv -> {
+                val m = frame.message
+                val prefixHex = m.senderPrefix.toHex()
+                db.messageDao().upsert(
+                    MessageEntity(
+                        id = UUID.randomUUID().toString(),
+                        conversationKey = prefixHex,
+                        isChannel = false,
+                        senderName = null,
+                        text = m.text,
+                        timestampSeconds = m.timestampSeconds,
+                        isOutgoing = false,
+                        deliveryStatus = 2,
+                        expectedAckHash = null,
+                        snrDb = m.snrDb,
+                        hopCount = if (m.pathLen == 0xFF) 0 else m.pathLen and 63,
+                        isRead = false
+                    )
+                )
+            }
+            is MeshCoreFrame.ChannelMsgRecv -> {
+                val m = frame.message
+                db.messageDao().upsert(
+                    MessageEntity(
+                        id = UUID.randomUUID().toString(),
+                        conversationKey = "ch:${m.channelIndex}",
+                        isChannel = true,
+                        senderName = null,
+                        text = m.text,
+                        timestampSeconds = m.timestampSeconds,
+                        isOutgoing = false,
+                        deliveryStatus = 2,
+                        expectedAckHash = null,
+                        snrDb = m.snrDb,
+                        hopCount = if (m.pathLen == 0xFF) 0 else m.pathLen and 63,
+                        isRead = false
+                    )
+                )
+            }
+            is MeshCoreFrame.BattAndStorage -> {
+                val mv = frame.data.batteryMillivolts
+                val pct = estimateLiIonPercent(mv)
+                _state.update { it.copy(battery = frame.data, batteryPercent = pct) }
+                if (mv >= 2000) {
+                    db.batteryDao().insert(
+                        BatterySampleEntity(
+                            timestampMs = System.currentTimeMillis(),
+                            millivolts = mv,
+                            percent = pct
+                        )
+                    )
+                }
+            }
+            is MeshCoreFrame.StatsFrame -> {
+                when (val s = frame.stats) {
+                    is CompanionStats.Core -> _state.update { it.copy(coreStats = s) }
+                    is CompanionStats.Radio -> _state.update { it.copy(radioStats = s) }
+                    is CompanionStats.Packets -> _state.update { it.copy(packetStats = s) }
+                }
+            }
+            is MeshCoreFrame.PushMsgWaiting -> {
+                scope.launch { drainOfflineMessages() }
+            }
+            is MeshCoreFrame.PushNewAdvert -> {
+                val c = frame.contact
+                _state.update { it.copy(newAdvertCount = it.newAdvertCount + 1) }
+                db.contactDao().upsertAll(
+                    listOf(
+                        ContactEntity(
+                            publicKeyHex = c.publicKeyHex,
+                            prefixHex = c.prefixHex,
+                            name = c.name,
+                            typeCode = c.type.code,
+                            flags = c.flags,
+                            outPathLen = c.outPathLen,
+                            outPathHex = "",
+                            lastAdvertTimestamp = c.lastAdvertTimestamp,
+                            latitude = c.latitude,
+                            longitude = c.longitude,
+                            lastModified = c.lastModified
+                        )
+                    )
+                )
+            }
+            is MeshCoreFrame.PushLogRxData -> {
+                val pkt = RawPacket.tryParse(frame.rawPacketBytes)
+                db.packetLogDao().insert(
+                    PacketLogEntity(
+                        timestampMs = System.currentTimeMillis(),
+                        payloadType = pkt?.payloadType ?: -1,
+                        routeType = pkt?.routeType ?: -1,
+                        hopCount = pkt?.hopCount ?: 0,
+                        pathHex = pkt?.pathBytes?.toHex() ?: "",
+                        rssiDbm = frame.rssiDbm,
+                        snrDb = frame.snrDb,
+                        packetHashHex = pkt?.packetHashHex ?: "",
+                        summary = payloadTypeCode(pkt?.payloadType ?: -1)
+                    )
+                )
+                db.packetLogDao().trimToLimit()
+            }
+            else -> Unit
+        }
+
+        val predicate = pendingReplyPredicate
+        if (predicate != null && predicate(frame)) {
+            pendingReplySignal?.complete(frame)
+        }
+    }
+
+    private fun estimateLiIonPercent(mv: Int): Int {
+        if (mv < 2000) return 0
+        val clamped = mv.coerceIn(3300, 4200)
+        return ((clamped - 3300) * 100) / 900
+    }
+
+    private fun payloadTypeCode(type: Int): String = when (type) {
+        MeshCoreConstants.PAYLOAD_TYPE_REQ -> "REQ"
+        MeshCoreConstants.PAYLOAD_TYPE_RESPONSE -> "RSP"
+        MeshCoreConstants.PAYLOAD_TYPE_TXT_MSG -> "MSG"
+        MeshCoreConstants.PAYLOAD_TYPE_ACK -> "ACK"
+        MeshCoreConstants.PAYLOAD_TYPE_ADVERT -> "ADV"
+        MeshCoreConstants.PAYLOAD_TYPE_GRP_TXT -> "GTX"
+        MeshCoreConstants.PAYLOAD_TYPE_GRP_DATA -> "GDA"
+        MeshCoreConstants.PAYLOAD_TYPE_ANON_REQ -> "ANQ"
+        MeshCoreConstants.PAYLOAD_TYPE_PATH -> "PTH"
+        MeshCoreConstants.PAYLOAD_TYPE_TRACE -> "TRC"
+        MeshCoreConstants.PAYLOAD_TYPE_MULTIPART -> "MPT"
+        MeshCoreConstants.PAYLOAD_TYPE_CONTROL -> "CTL"
+        else -> "RAW"
+    }
+}

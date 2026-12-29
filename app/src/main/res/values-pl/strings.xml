@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CAIRN MeshCore</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_chats">Czaty</string>
+    <string name="nav_nodes">Węzły</string>
+    <string name="nav_map">Mapa</string>
+    <string name="nav_radio">Radio</string>
+    <string name="nav_settings">Ustawienia</string>
+    <string name="status_disconnected">Rozłączono</string>
+    <string name="status_connecting">Łączenie…</string>
+    <string name="status_connected">Połączono</string>
+    <string name="fg_channel_name">Połączenie MeshCore</string>
+    <string name="fg_channel_desc">Utrzymuje połączenie z radiem w tle</string>
+    <string name="fg_title_connected">MeshCore połączono</string>
+    <string name="fg_title_disconnected">MeshCore rozłączono</string>
+    <string name="msg_channel_name">Wiadomości Mesh</string>
+</resources>

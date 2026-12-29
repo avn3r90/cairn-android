@@ -1,0 +1,411 @@
+package com.cairn.meshcore.protocol
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/**
+ * Simulated MeshCore Companion Radio for testing UI & protocol flows without physical hardware.
+ * Responds to handshake, contacts, channels, messages (including Polish UTF-8), stats, and emits
+ * periodic RX traffic frames.
+ */
+class DemoRadioTransport(
+    private val nodeName: String = "Marek-L2 (Demo)"
+) : RadioTransport {
+
+    override val transportType: TransportType = TransportType.DEMO
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val _connectionState = MutableStateFlow<TransportState>(TransportState.Disconnected)
+    override val connectionState: StateFlow<TransportState> = _connectionState.asStateFlow()
+
+    private val _incomingFrames = MutableSharedFlow<ByteArray>(extraBufferCapacity = 64)
+    override val incomingFrames: Flow<ByteArray> = _incomingFrames.asSharedFlow()
+
+    private var trafficJob: Job? = null
+    private var batteryMv = 3980
+    private var deviceTime = System.currentTimeMillis() / 1000L
+    private var freqHz = 869_618_000L
+    private var bwHz = 62_500L
+    private var sf = 8
+    private var cr = 5
+    private var txPower = 22
+    private var uptimeStart = System.currentTimeMillis() / 1000L - 3 * 86400 - 4 * 3600
+
+    private val selfPubKey = ByteArray(32) { (0xA0 + it).toByte() }
+    private val bobPubKey = ByteArray(32) { (0x10 + it).toByte() }
+    private val alicePubKey = ByteArray(32) { (0x20 + it).toByte() }
+    private val rptPubKey = ByteArray(32) { (0x30 + it).toByte() }
+    private val roomPubKey = ByteArray(32) { (0x40 + it).toByte() }
+    private val sensorPubKey = ByteArray(32) { (0x50 + it).toByte() }
+
+    private val demoContacts = listOf(
+        RadioContact(
+            publicKey = bobPubKey,
+            type = ContactType.CHAT,
+            flags = MeshCoreConstants.CONTACT_FLAG_FAVORITE,
+            outPathLen = 0,
+            outPath = ByteArray(64),
+            name = "Bob",
+            lastAdvertTimestamp = deviceTime - 120,
+            latitude = 49.2850,
+            longitude = 19.9610,
+            lastModified = deviceTime - 120
+        ),
+        RadioContact(
+            publicKey = rptPubKey,
+            type = ContactType.REPEATER,
+            flags = MeshCoreConstants.CONTACT_FLAG_FAVORITE,
+            outPathLen = 1,
+            outPath = ByteArray(64).apply { this[0] = 0x4E },
+            name = "RPT-Giewont",
+            lastAdvertTimestamp = deviceTime - 60,
+            latitude = 49.2510,
+            longitude = 19.9340,
+            lastModified = deviceTime - 60
+        ),
+        RadioContact(
+            publicKey = roomPubKey,
+            type = ContactType.ROOM,
+            flags = 0,
+            outPathLen = 2,
+            outPath = ByteArray(64).apply { this[0] = 0x4E; this[1] = 0xA1.toByte() },
+            name = "WzgórzeRoom",
+            lastAdvertTimestamp = deviceTime - 3600,
+            latitude = 49.2992,
+            longitude = 19.9496,
+            lastModified = deviceTime - 3600
+        ),
+        RadioContact(
+            publicKey = alicePubKey,
+            type = ContactType.CHAT,
+            flags = 0,
+            outPathLen = 1,
+            outPath = ByteArray(64).apply { this[0] = 0x4E },
+            name = "Alicja",
+            lastAdvertTimestamp = deviceTime - 86400,
+            latitude = 49.3100,
+            longitude = 19.9800,
+            lastModified = deviceTime - 86400
+        ),
+        RadioContact(
+            publicKey = sensorPubKey,
+            type = ContactType.SENSOR,
+            flags = 0,
+            outPathLen = 0,
+            outPath = ByteArray(64),
+            name = "Polana-WX",
+            lastAdvertTimestamp = deviceTime - 720,
+            latitude = 49.2700,
+            longitude = 19.9100,
+            lastModified = deviceTime - 720
+        )
+    )
+
+    private val demoChannels = listOf(
+        ChannelInfo(0, "Public", MeshCoreConstants.PUBLIC_CHANNEL_PSK),
+        ChannelInfo(1, "#tatry-ratunek", MeshCoreProtocolHelper.hashtagChannelKey("#tatry-ratunek"))
+    )
+
+    private val offlineMessages = ArrayDeque<ByteArray>()
+
+    override suspend fun connect() {
+        _connectionState.value = TransportState.Connecting("Demo Radio")
+        delay(250)
+        seedInitialMessages()
+        _connectionState.value = TransportState.Connected("Demo: $nodeName")
+        startBackgroundTraffic()
+    }
+
+    override suspend fun disconnect() {
+        trafficJob?.cancel()
+        trafficJob = null
+        _connectionState.value = TransportState.Disconnected
+    }
+
+    private fun seedInitialMessages() {
+        offlineMessages.clear()
+        // DM from Bob with Polish characters
+        offlineMessages.addLast(buildContactMsgV3(
+            snrDb = 8.5,
+            prefix = bobPubKey.copyOfRange(0, 6),
+            pathLen = 0xFF,
+            ts = deviceTime - 180,
+            text = "Cześć! Jestem już na przełęczy, sygnał bardzo czysty 🏔️"
+        ))
+        // Channel message on #Public
+        offlineMessages.addLast(buildChannelMsgV3(
+            snrDb = 5.25,
+            channelIdx = 0,
+            pathLen = 1,
+            ts = deviceTime - 300,
+            text = "Alicja: Ktoś testuje pasmo 869.618 MHz?"
+        ))
+    }
+
+    private fun startBackgroundTraffic() {
+        trafficJob?.cancel()
+        trafficJob = scope.launch {
+            var tick = 0
+            while (isActive) {
+                delay(4_500)
+                tick++
+                val snr = if (tick % 2 == 0) 6.5 else 3.25
+                val rssi = if (tick % 2 == 0) -87 else -94
+                val pktType = if (tick % 3 == 0) MeshCoreConstants.PAYLOAD_TYPE_ADVERT else MeshCoreConstants.PAYLOAD_TYPE_GRP_TXT
+                val header = (pktType shl 2) or RawPacket.ROUTE_FLOOD
+                val rawPkt = byteArrayOf(header.toByte(), 0x01, 0x4E) + "DEMO_PKT_$tick".toByteArray()
+                val w = BufferWriter()
+                w.writeByte(MeshCoreConstants.PUSH_CODE_LOG_RX_DATA)
+                w.writeByte((snr * 4).toInt().toByte().toInt())
+                w.writeByte(rssi.toByte().toInt())
+                w.writeBytes(rawPkt)
+                _incomingFrames.emit(w.toBytes())
+            }
+        }
+    }
+
+    override suspend fun sendFrame(frame: ByteArray) {
+        if (frame.isEmpty()) return
+        val cmd = frame[0].toInt() and 0xFF
+        delay(35)
+        when (cmd) {
+            MeshCoreConstants.CMD_APP_START -> emitSelfInfo()
+            MeshCoreConstants.CMD_DEVICE_QUERY -> emitDeviceInfo()
+            MeshCoreConstants.CMD_GET_DEVICE_TIME -> {
+                val w = BufferWriter()
+                w.writeByte(MeshCoreConstants.RESP_CODE_CURR_TIME)
+                w.writeUInt32LE(deviceTime)
+                _incomingFrames.emit(w.toBytes())
+            }
+            MeshCoreConstants.CMD_SET_DEVICE_TIME -> {
+                if (frame.size >= 5) deviceTime = BufferReader(frame.copyOfRange(1, 5)).readUInt32LE()
+                _incomingFrames.emit(byteArrayOf(MeshCoreConstants.RESP_CODE_OK.toByte()))
+            }
+            MeshCoreConstants.CMD_GET_CONTACTS -> emitContacts()
+            MeshCoreConstants.CMD_GET_CHANNEL -> {
+                val idx = if (frame.size >= 2) frame[1].toInt() and 0xFF else 0
+                val ch = demoChannels.firstOrNull { it.index == idx }
+                if (ch != null) {
+                    val w = BufferWriter()
+                    w.writeByte(MeshCoreConstants.RESP_CODE_CHANNEL_INFO)
+                    w.writeByte(ch.index)
+                    w.writeCString(ch.name, 32)
+                    w.writeBytesPadded(ch.secret, 16)
+                    _incomingFrames.emit(w.toBytes())
+                } else {
+                    _incomingFrames.emit(byteArrayOf(MeshCoreConstants.RESP_CODE_ERR.toByte(), MeshCoreConstants.ERR_CODE_NOT_FOUND.toByte()))
+                }
+            }
+            MeshCoreConstants.CMD_SYNC_NEXT_MESSAGE -> {
+                val next = offlineMessages.removeFirstOrNull()
+                if (next != null) {
+                    _incomingFrames.emit(next)
+                } else {
+                    _incomingFrames.emit(byteArrayOf(MeshCoreConstants.RESP_CODE_NO_MORE_MESSAGES.toByte()))
+                }
+            }
+            MeshCoreConstants.CMD_GET_BATT_AND_STORAGE -> {
+                val w = BufferWriter()
+                w.writeByte(MeshCoreConstants.RESP_CODE_BATT_AND_STORAGE)
+                w.writeUInt16LE(batteryMv)
+                w.writeUInt32LE(128L)
+                w.writeUInt32LE(4096L)
+                _incomingFrames.emit(w.toBytes())
+            }
+            MeshCoreConstants.CMD_GET_STATS -> {
+                val sub = if (frame.size >= 2) frame[1].toInt() and 0xFF else 0
+                emitStats(sub)
+            }
+            MeshCoreConstants.CMD_SEND_SELF_ADVERT -> {
+                _incomingFrames.emit(byteArrayOf(MeshCoreConstants.RESP_CODE_OK.toByte()))
+            }
+            MeshCoreConstants.CMD_SEND_TXT_MSG -> handleSendText(frame)
+            MeshCoreConstants.CMD_SEND_CHANNEL_TXT_MSG -> {
+                _incomingFrames.emit(byteArrayOf(MeshCoreConstants.RESP_CODE_OK.toByte()))
+            }
+            MeshCoreConstants.CMD_RUN_CLI_COMMAND -> {
+                val cli = frame.copyOfRange(1, frame.size).toString(Charsets.UTF_8).trim()
+                val reply = when {
+                    cli == "ver" -> "v1.19.0 (Build: Cairn142-Demo)"
+                    cli == "board" -> "Seeed Wio Tracker L2 Pro (Demo)"
+                    else -> "OK: $cli"
+                }
+                val w = BufferWriter()
+                w.writeByte(MeshCoreConstants.RESP_CODE_CLI_REPLY)
+                w.writeString(reply)
+                _incomingFrames.emit(w.toBytes())
+            }
+            else -> _incomingFrames.emit(byteArrayOf(MeshCoreConstants.RESP_CODE_OK.toByte()))
+        }
+    }
+
+    private suspend fun handleSendText(frame: ByteArray) {
+        val r = BufferReader(frame)
+        r.skipBytes(1) // cmd
+        r.readByte() // txtType
+        val attempt = r.readByte()
+        val ts = r.readUInt32LE()
+        val prefix = r.readBytes(6)
+        val text = r.readCString()
+        val ackHash = MeshCoreProtocolHelper.computeExpectedAckHash(ts, attempt, text, selfPubKey)
+        val w = BufferWriter()
+        w.writeByte(MeshCoreConstants.RESP_CODE_SENT)
+        w.writeByte(0) // direct
+        w.writeUInt32LE(ackHash)
+        w.writeUInt32LE(4500L)
+        _incomingFrames.emit(w.toBytes())
+
+        scope.launch {
+            delay(500)
+            val ack = BufferWriter()
+            ack.writeByte(MeshCoreConstants.PUSH_CODE_SEND_CONFIRMED)
+            ack.writeUInt32LE(ackHash)
+            ack.writeUInt32LE(480L)
+            _incomingFrames.emit(ack.toBytes())
+        }
+    }
+
+    private suspend fun emitSelfInfo() {
+        val w = BufferWriter()
+        w.writeByte(MeshCoreConstants.RESP_CODE_SELF_INFO)
+        w.writeByte(MeshCoreConstants.ADV_TYPE_CHAT)
+        w.writeByte(txPower)
+        w.writeByte(22)
+        w.writeBytes(selfPubKey)
+        w.writeInt32LE((49.2992 * 1_000_000).toInt())
+        w.writeInt32LE((19.9496 * 1_000_000).toInt())
+        w.writeByte(1) // multiAcks
+        w.writeByte(1) // advertLocPolicy
+        w.writeByte(0x2A) // telemetry perms
+        w.writeByte(0) // manualAddContacts
+        w.writeUInt32LE(freqHz / 1000L)
+        w.writeUInt32LE(bwHz)
+        w.writeByte(sf)
+        w.writeByte(cr)
+        w.writeString(nodeName)
+        _incomingFrames.emit(w.toBytes())
+    }
+
+    private suspend fun emitDeviceInfo() {
+        val w = BufferWriter()
+        w.writeByte(MeshCoreConstants.RESP_CODE_DEVICE_INFO)
+        w.writeByte(14) // FIRMWARE_VER_CODE 14+
+        w.writeByte(255) // MAX_CONTACTS / 2
+        w.writeByte(40) // MAX_GROUP_CHANNELS
+        w.writeUInt32LE(482916L)
+        w.writeCString("2026-12-11", 12)
+        w.writeCString("Cairn Demo Simulator", 40)
+        w.writeCString("v1.19.0-Cairn142", 20)
+        w.writeByte(0)
+        w.writeByte(0)
+        _incomingFrames.emit(w.toBytes())
+    }
+
+    private suspend fun emitContacts() {
+        val start = BufferWriter()
+        start.writeByte(MeshCoreConstants.RESP_CODE_CONTACTS_START)
+        start.writeUInt32LE(demoContacts.size.toLong())
+        _incomingFrames.emit(start.toBytes())
+
+        for (c in demoContacts) {
+            val w = BufferWriter()
+            w.writeByte(MeshCoreConstants.RESP_CODE_CONTACT)
+            w.writeBytes(c.publicKey)
+            w.writeByte(c.type.code)
+            w.writeByte(c.flags)
+            w.writeByte(c.outPathLen)
+            w.writeBytesPadded(c.outPath, 64)
+            w.writeCString(c.name, 32)
+            w.writeUInt32LE(c.lastAdvertTimestamp)
+            w.writeInt32LE(((c.latitude ?: 0.0) * 1_000_000).toInt())
+            w.writeInt32LE(((c.longitude ?: 0.0) * 1_000_000).toInt())
+            w.writeUInt32LE(c.lastModified)
+            _incomingFrames.emit(w.toBytes())
+        }
+
+        val end = BufferWriter()
+        end.writeByte(MeshCoreConstants.RESP_CODE_END_OF_CONTACTS)
+        end.writeUInt32LE(deviceTime)
+        _incomingFrames.emit(end.toBytes())
+    }
+
+    private suspend fun emitStats(subType: Int) {
+        val w = BufferWriter()
+        w.writeByte(MeshCoreConstants.RESP_CODE_STATS)
+        w.writeByte(subType)
+        when (subType) {
+            MeshCoreConstants.STATS_TYPE_CORE -> {
+                w.writeUInt16LE(batteryMv)
+                w.writeUInt32LE(deviceTime - uptimeStart)
+                w.writeUInt16LE(0)
+                w.writeByte(0)
+            }
+            MeshCoreConstants.STATS_TYPE_RADIO -> {
+                w.writeInt16LE(-112)
+                w.writeByte((-98).toByte().toInt())
+                w.writeByte((6.5 * 4).toInt())
+                w.writeUInt32LE(142L)
+                w.writeUInt32LE(618L)
+            }
+            MeshCoreConstants.STATS_TYPE_PACKETS -> {
+                w.writeUInt32LE(5310L)
+                w.writeUInt32LE(1284L)
+                w.writeUInt32LE(410L)
+                w.writeUInt32LE(874L)
+                w.writeUInt32LE(3800L)
+                w.writeUInt32LE(1510L)
+                w.writeUInt32LE(12L)
+            }
+        }
+        _incomingFrames.emit(w.toBytes())
+    }
+
+    private fun buildContactMsgV3(
+        snrDb: Double,
+        prefix: ByteArray,
+        pathLen: Int,
+        ts: Long,
+        text: String
+    ): ByteArray {
+        val w = BufferWriter()
+        w.writeByte(MeshCoreConstants.RESP_CODE_CONTACT_MSG_RECV_V3)
+        w.writeByte((snrDb * 4).toInt().toByte().toInt())
+        w.writeBytes(byteArrayOf(0, 0))
+        w.writeBytes(prefix)
+        w.writeByte(pathLen)
+        w.writeByte(MeshCoreConstants.TXT_TYPE_PLAIN)
+        w.writeUInt32LE(ts)
+        w.writeString(text)
+        return w.toBytes()
+    }
+
+    private fun buildChannelMsgV3(
+        snrDb: Double,
+        channelIdx: Int,
+        pathLen: Int,
+        ts: Long,
+        text: String
+    ): ByteArray {
+        val w = BufferWriter()
+        w.writeByte(MeshCoreConstants.RESP_CODE_CHANNEL_MSG_RECV_V3)
+        w.writeByte((snrDb * 4).toInt().toByte().toInt())
+        w.writeBytes(byteArrayOf(0, 0))
+        w.writeByte(channelIdx)
+        w.writeByte(pathLen)
+        w.writeByte(MeshCoreConstants.TXT_TYPE_PLAIN)
+        w.writeUInt32LE(ts)
+        w.writeString(text)
+        return w.toBytes()
+    }
+}

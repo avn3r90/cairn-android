@@ -1,0 +1,358 @@
+package com.cairn.meshcore.ui.theme
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.cairn.meshcore.R
+
+enum class CairnThemeId(val id: String, val displayName: String, val subtitleEn: String, val subtitlePl: String) {
+    DARK("dark", "Dark", "Standard", "Standardowy"),
+    NEON("neon", "Neon", "Glowing", "Neonowy"),
+    LIGHT("light", "Light", "On white", "Jasny"),
+    SUNLIGHT("sunlight", "Sunlight", "Outdoors", "W pełnym słońcu"),
+    OCEAN("ocean", "Ocean", "Deep blue", "Głęboki błękit"),
+    CARTOON("cartoon", "Cartoon", "Bold lines", "Wyraziste linie"),
+    RED_RADAR("red_radar", "Red Radar", "Red scope", "Czerwony radar"),
+    GREEN_RADAR("green_radar", "Green Radar", "Phosphor", "Zielony fosfor"),
+    NIGHT("night", "Night", "Dim reds", "Nocny (czerwony)");
+
+    companion object {
+        fun fromId(id: String): CairnThemeId = entries.firstOrNull { it.id == id } ?: DARK
+    }
+}
+
+@Immutable
+data class CairnColors(
+    val themeId: CairnThemeId,
+    val isLight: Boolean,
+    val background: Color,
+    val surface: Color,
+    val surfaceAlt: Color,
+    val border: Color,
+    val borderWidth: Dp,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val textDim: Color,
+    val accent: Color,
+    val accentSoft: Color,
+    val onAccent: Color,
+    val tabHome: Color,
+    val tabChats: Color,
+    val tabNodes: Color,
+    val tabRadio: Color,
+    val tabMap: Color,
+    val tabSettings: Color,
+    val ok: Color,
+    val warn: Color,
+    val danger: Color,
+    val magenta: Color,
+    val navBarBg: Color
+)
+
+object CairnPalettes {
+    fun forId(id: CairnThemeId): CairnColors = when (id) {
+        CairnThemeId.DARK -> CairnColors(
+            themeId = id, isLight = false,
+            background = Color(0xFF000000),
+            surface = Color(0xFF101010),
+            surfaceAlt = Color(0xFF181C20),
+            border = Color(0xFF393839),
+            borderWidth = 1.dp,
+            textPrimary = Color(0xFFF6F2F6),
+            textSecondary = Color(0xFF9C999C),
+            textDim = Color(0xFF6B696B),
+            accent = Color(0xFF00F3DE),
+            accentSoft = Color(0xFF004139),
+            onAccent = Color(0xFF00201C),
+            tabHome = Color(0xFF00F3DE),
+            tabChats = Color(0xFF2F8FFF),
+            tabNodes = Color(0xFFB87CFF),
+            tabRadio = Color(0xFFFFB340),
+            tabMap = Color(0xFF34D399),
+            tabSettings = Color(0xFF9AA2AD),
+            ok = Color(0xFF34D399),
+            warn = Color(0xFFFFB340),
+            danger = Color(0xFFFF3B30),
+            magenta = Color(0xFFE072B0),
+            navBarBg = Color(0xFF0A0B0C)
+        )
+        CairnThemeId.NEON -> CairnColors(
+            themeId = id, isLight = false,
+            background = Color(0xFF080410),
+            surface = Color(0xFF201039),
+            surfaceAlt = Color(0xFF291C21),
+            border = Color(0xFF6B1C9C),
+            borderWidth = 1.5.dp,
+            textPrimary = Color(0xFFF7F3FF),
+            textSecondary = Color(0xFFBDB6DE),
+            textDim = Color(0xFF736194),
+            accent = Color(0xFF00F2FF),
+            accentSoft = Color(0xFF003B42),
+            onAccent = Color(0xFF001C20),
+            tabHome = Color(0xFF00F2FF),
+            tabChats = Color(0xFF3B9EFF),
+            tabNodes = Color(0xFFC084FC),
+            tabRadio = Color(0xFFFFD600),
+            tabMap = Color(0xFF52FF73),
+            tabSettings = Color(0xFFBDB6DE),
+            ok = Color(0xFF52FF73),
+            warn = Color(0xFFFFD600),
+            danger = Color(0xFFFF4D6D),
+            magenta = Color(0xFFFF5FA2),
+            navBarBg = Color(0xFF0D0618)
+        )
+        CairnThemeId.LIGHT -> CairnColors(
+            themeId = id, isLight = true,
+            background = Color(0xFFF4F6F8),
+            surface = Color(0xFFFFFFFF),
+            surfaceAlt = Color(0xFFEEF2EE),
+            border = Color(0xFFC5CAD5),
+            borderWidth = 1.dp,
+            textPrimary = Color(0xFF101418),
+            textSecondary = Color(0xFF41484A),
+            textDim = Color(0xFF6B737E),
+            accent = Color(0xFF009B8D),
+            accentSoft = Color(0xFFD7F5F1),
+            onAccent = Color(0xFFFFFFFF),
+            tabHome = Color(0xFF009B8D),
+            tabChats = Color(0xFF1D74D8),
+            tabNodes = Color(0xFF7C4DFF),
+            tabRadio = Color(0xFFD97706),
+            tabMap = Color(0xFF15803D),
+            tabSettings = Color(0xFF41484A),
+            ok = Color(0xFF15803D),
+            warn = Color(0xFFD97706),
+            danger = Color(0xFFDC2626),
+            magenta = Color(0xFFC026D3),
+            navBarBg = Color(0xFFFFFFFF)
+        )
+        CairnThemeId.SUNLIGHT -> CairnColors(
+            themeId = id, isLight = false,
+            background = Color(0xFF000000),
+            surface = Color(0xFF101010),
+            surfaceAlt = Color(0xFF181C18),
+            border = Color(0xFF6A696A),
+            borderWidth = 1.5.dp,
+            textPrimary = Color(0xFFFFFFFF),
+            textSecondary = Color(0xFFDEDEDE),
+            textDim = Color(0xFFACAAAC),
+            accent = Color(0xFF00FFE5),
+            accentSoft = Color(0xFF004D45),
+            onAccent = Color(0xFF000000),
+            tabHome = Color(0xFF00FFE5),
+            tabChats = Color(0xFF5CB3FF),
+            tabNodes = Color(0xFFD4A5FF),
+            tabRadio = Color(0xFFFFC845),
+            tabMap = Color(0xFF4ADE80),
+            tabSettings = Color(0xFFFFFFFF),
+            ok = Color(0xFF4ADE80),
+            warn = Color(0xFFFFC845),
+            danger = Color(0xFFFF453A),
+            magenta = Color(0xFFFF6EC7),
+            navBarBg = Color(0xFF000000)
+        )
+        CairnThemeId.OCEAN -> CairnColors(
+            themeId = id, isLight = false,
+            background = Color(0xFF04121D),
+            surface = Color(0xFF082031),
+            surfaceAlt = Color(0xFF102839),
+            border = Color(0xFF183452),
+            borderWidth = 1.dp,
+            textPrimary = Color(0xFFE6EEFF),
+            textSecondary = Color(0xFFACC2D5),
+            textDim = Color(0xFF6E8CA0),
+            accent = Color(0xFF4FD8C9),
+            accentSoft = Color(0xFF0C3B4E),
+            onAccent = Color(0xFF00201C),
+            tabHome = Color(0xFF4FD8C9),
+            tabChats = Color(0xFF38BDF8),
+            tabNodes = Color(0xFFA78BFA),
+            tabRadio = Color(0xFFFBBF24),
+            tabMap = Color(0xFF34D399),
+            tabSettings = Color(0xFFACC2D5),
+            ok = Color(0xFF34D399),
+            warn = Color(0xFFFBBF24),
+            danger = Color(0xFFF87171),
+            magenta = Color(0xFFF472B6),
+            navBarBg = Color(0xFF061724)
+        )
+        CairnThemeId.CARTOON -> CairnColors(
+            themeId = id, isLight = true,
+            background = Color(0xFFF2F4F8),
+            surface = Color(0xFFFFFFFF),
+            surfaceAlt = Color(0xFFEEEEEE),
+            border = Color(0xFF181829),
+            borderWidth = 2.5.dp,
+            textPrimary = Color(0xFF181829),
+            textSecondary = Color(0xFF414052),
+            textDim = Color(0xFF524C5A),
+            accent = Color(0xFF00B4A2),
+            accentSoft = Color(0xFFCCF4EE),
+            onAccent = Color(0xFF181829),
+            tabHome = Color(0xFF00B4A2),
+            tabChats = Color(0xFF1D74D8),
+            tabNodes = Color(0xFF7C4DFF),
+            tabRadio = Color(0xFFD97706),
+            tabMap = Color(0xFF15803D),
+            tabSettings = Color(0xFF181829),
+            ok = Color(0xFF15803D),
+            warn = Color(0xFFD97706),
+            danger = Color(0xFFDC2626),
+            magenta = Color(0xFFC026D3),
+            navBarBg = Color(0xFFFFFFFF)
+        )
+        CairnThemeId.RED_RADAR -> CairnColors(
+            themeId = id, isLight = false,
+            background = Color(0xFF080000),
+            surface = Color(0xFF180000),
+            surfaceAlt = Color(0xFF200000),
+            border = Color(0xFF4A0400),
+            borderWidth = 1.dp,
+            textPrimary = Color(0xFFFF3820),
+            textSecondary = Color(0xFFD52410),
+            textDim = Color(0xFF8A180C),
+            accent = Color(0xFFFF3820),
+            accentSoft = Color(0xFF3D0600),
+            onAccent = Color(0xFF180000),
+            tabHome = Color(0xFFFF3820),
+            tabChats = Color(0xFFFF3820),
+            tabNodes = Color(0xFFFF3820),
+            tabRadio = Color(0xFFFF5533),
+            tabMap = Color(0xFFFF3820),
+            tabSettings = Color(0xFFD52410),
+            ok = Color(0xFFFF3820),
+            warn = Color(0xFFFF6644),
+            danger = Color(0xFFFF1A00),
+            magenta = Color(0xFFFF3820),
+            navBarBg = Color(0xFF0D0000)
+        )
+        CairnThemeId.GREEN_RADAR -> CairnColors(
+            themeId = id, isLight = false,
+            background = Color(0xFF000800),
+            surface = Color(0xFF001400),
+            surfaceAlt = Color(0xFF002000),
+            border = Color(0xFF004410),
+            borderWidth = 1.dp,
+            textPrimary = Color(0xFF39FF5A),
+            textSecondary = Color(0xFF20C239),
+            textDim = Color(0xFF147A24),
+            accent = Color(0xFF39FF5A),
+            accentSoft = Color(0xFF003810),
+            onAccent = Color(0xFF001400),
+            tabHome = Color(0xFF39FF5A),
+            tabChats = Color(0xFF39FF5A),
+            tabNodes = Color(0xFF39FF5A),
+            tabRadio = Color(0xFF6AFF80),
+            tabMap = Color(0xFF39FF5A),
+            tabSettings = Color(0xFF20C239),
+            ok = Color(0xFF39FF5A),
+            warn = Color(0xFF99FF44),
+            danger = Color(0xFFFF5533),
+            magenta = Color(0xFF39FF5A),
+            navBarBg = Color(0xFF000C00)
+        )
+        CairnThemeId.NIGHT -> CairnColors(
+            themeId = id, isLight = false,
+            background = Color(0xFF0A0100),
+            surface = Color(0xFF200400),
+            surfaceAlt = Color(0xFF290800),
+            border = Color(0xFF390C08),
+            borderWidth = 1.dp,
+            textPrimary = Color(0xFFEE5039),
+            textSecondary = Color(0xFFCD4839),
+            textDim = Color(0xFF8C3022),
+            accent = Color(0xFFFF8C42),
+            accentSoft = Color(0xFF3D1408),
+            onAccent = Color(0xFF1A0400),
+            tabHome = Color(0xFFFF8C42),
+            tabChats = Color(0xFFEE5039),
+            tabNodes = Color(0xFFEE5039),
+            tabRadio = Color(0xFFFF8C42),
+            tabMap = Color(0xFFEE5039),
+            tabSettings = Color(0xFFCD4839),
+            ok = Color(0xFFFF8C42),
+            warn = Color(0xFFFF8C42),
+            danger = Color(0xFFFF3820),
+            magenta = Color(0xFFEE5039),
+            navBarBg = Color(0xFF100200)
+        )
+    }
+}
+
+val MontserratFamily = FontFamily(
+    Font(R.font.montserrat_medium, FontWeight.Medium),
+    Font(R.font.montserrat_semibold, FontWeight.SemiBold),
+    Font(R.font.montserrat_bold, FontWeight.Bold)
+)
+
+val JetBrainsMonoFamily = FontFamily(
+    Font(R.font.jetbrains_mono, FontWeight.Normal),
+    Font(R.font.jetbrains_mono, FontWeight.Medium),
+    Font(R.font.jetbrains_mono, FontWeight.Bold)
+)
+
+@Immutable
+data class CairnTypography(
+    val displayClock: TextStyle = TextStyle(
+        fontFamily = MontserratFamily, fontWeight = FontWeight.Bold, fontSize = 44.sp,
+        fontFeatureSettings = "tnum"
+    ),
+    val metricLarge: TextStyle = TextStyle(
+        fontFamily = MontserratFamily, fontWeight = FontWeight.Bold, fontSize = 25.sp,
+        fontFeatureSettings = "tnum"
+    ),
+    val titlePage: TextStyle = TextStyle(
+        fontFamily = MontserratFamily, fontWeight = FontWeight.SemiBold, fontSize = 18.sp
+    ),
+    val titleCard: TextStyle = TextStyle(
+        fontFamily = MontserratFamily, fontWeight = FontWeight.SemiBold, fontSize = 15.sp
+    ),
+    val body: TextStyle = TextStyle(
+        fontFamily = MontserratFamily, fontWeight = FontWeight.Medium, fontSize = 14.sp
+    ),
+    val bodySmall: TextStyle = TextStyle(
+        fontFamily = MontserratFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp
+    ),
+    val labelCaps: TextStyle = TextStyle(
+        fontFamily = MontserratFamily, fontWeight = FontWeight.SemiBold, fontSize = 11.sp,
+        letterSpacing = 0.8.sp
+    ),
+    val monoData: TextStyle = TextStyle(
+        fontFamily = JetBrainsMonoFamily, fontWeight = FontWeight.Medium, fontSize = 12.sp,
+        fontFeatureSettings = "tnum"
+    )
+)
+
+object CairnRadii {
+    val xs = 4.dp
+    val sm = 8.dp
+    val md = 12.dp
+    val lg = 16.dp
+    val pill = 999.dp
+}
+
+val LocalCairnColors = staticCompositionLocalOf { CairnPalettes.forId(CairnThemeId.DARK) }
+val LocalCairnTypography = staticCompositionLocalOf { CairnTypography() }
+
+@Composable
+fun CairnTheme(
+    themeId: CairnThemeId = CairnThemeId.DARK,
+    content: @Composable () -> Unit
+) {
+    val colors = CairnPalettes.forId(themeId)
+    val typography = CairnTypography()
+    CompositionLocalProvider(
+        LocalCairnColors provides colors,
+        LocalCairnTypography provides typography,
+        content = content
+    )
+}

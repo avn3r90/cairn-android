@@ -551,10 +551,11 @@ private fun RecentAdvertsTile(
                         ContactType.SENSOR -> c.ok
                         else -> c.tabNodes
                     }
+                    val hops = node.outPathLen and 63
                     val pathStr = when {
                         node.outPathLen == 0xFF -> "Flood"
-                        node.outPathLen == 0 -> "0h"
-                        else -> "${node.outPathLen and 63}h"
+                        hops == 0 -> "0h"
+                        else -> "${hops}h"
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -580,7 +581,7 @@ private fun RecentAdvertsTile(
                             )
                         }
                         Text(
-                            text = "$pathStr · ${GeoHelpers.formatRelativeTime(node.lastAdvertTimestamp, isPolish, nowSec)}",
+                            text = "$pathStr · ${GeoHelpers.formatContactLastSeen(GeoHelpers.resolveContactLastSeen(node, nowSec), isPolish, nowSec)}",
                             style = t.monoData.copy(fontSize = 10.sp),
                             color = c.textSecondary
                         )

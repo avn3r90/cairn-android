@@ -32,6 +32,30 @@ object GeoHelpers {
         }
     }
 
+    fun resolveContactLastSeen(
+        node: ContactEntity,
+        nowSec: Long = System.currentTimeMillis() / 1000L
+    ): Long {
+        val adv = if (node.lastAdvertTimestamp > 0L) minOf(node.lastAdvertTimestamp, nowSec) else 0L
+        val mod = if (node.lastModified > 0L) minOf(node.lastModified, nowSec) else 0L
+        return maxOf(adv, mod)
+    }
+
+    fun formatContactLastSeen(
+        epochSec: Long,
+        isPolish: Boolean,
+        nowSec: Long = System.currentTimeMillis() / 1000L
+    ): String {
+        if (epochSec <= 0L) return if (isPolish) "brak" else "never"
+        val diff = nowSec - epochSec
+        return when {
+            diff < 300L -> if (isPolish) "teraz" else "now"
+            diff < 3600L -> if (isPolish) "${diff / 60}m temu" else "${diff / 60}m ago"
+            diff < 86400L -> if (isPolish) "${diff / 3600}h temu" else "${diff / 3600}h ago"
+            else -> if (isPolish) "${diff / 86400}d temu" else "${diff / 86400}d ago"
+        }
+    }
+
     /**
      * Resolves outPathHex hop prefixes to known contacts (matching 1-byte or 2-byte prefixes).
      */

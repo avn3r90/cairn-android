@@ -92,7 +92,8 @@ fun filterAndSortNodes(
 ): List<ContactEntity> {
     val q = search.trim()
     val filtered = contacts.filter { node ->
-        if (onlyWithTimestamp && node.lastAdvertTimestamp <= 0L) return@filter false
+        val lastSeen = GeoHelpers.resolveContactLastSeen(node, nowSec)
+        if (onlyWithTimestamp && lastSeen <= 0L) return@filter false
         val matchesType = when (state.typeFilter) {
             NodeFilter.ALL -> true
             NodeFilter.FAVORITES -> (node.flags and MeshCoreConstants.CONTACT_FLAG_FAVORITE) != 0
@@ -101,18 +102,19 @@ fun filterAndSortNodes(
             NodeFilter.ROOM -> ContactType.fromCode(node.typeCode) == ContactType.ROOM
             NodeFilter.SENSOR -> ContactType.fromCode(node.typeCode) == ContactType.SENSOR
         }
-        val hops = node.outPathLen
+        val isFlood = node.outPathLen == 0xFF
+        val hops = if (isFlood) 0xFF else (node.outPathLen and 63)
         val matchesHops = when (state.hopFilter) {
             HopFilter.ALL -> true
-            HopFilter.ZERO_HOP -> hops == 0
-            HopFilter.ONE_TWO -> hops in 1..2
-            HopFilter.THREE_PLUS -> hops in 3..63
-            HopFilter.FLOOD -> hops == 0xFF
+            HopFilter.ZERO_HOP -> !isFlood && hops == 0
+            HopFilter.ONE_TWO -> !isFlood && hops in 1..2
+            HopFilter.THREE_PLUS -> !isFlood && hops in 3..63
+            HopFilter.FLOOD -> isFlood
         }
         val matchesTime = when (state.timeFilter) {
             TimeWindowFilter.ALL -> true
-            TimeWindowFilter.ONE_HOUR -> node.lastAdvertTimestamp >= nowSec - 3600L
-            TimeWindowFilter.TWENTY_FOUR_HOURS -> node.lastAdvertTimestamp >= nowSec - 86400L
+            TimeWindowFilter.ONE_HOUR -> lastSeen >= nowSec - 3600L
+            TimeWindowFilter.TWENTY_FOUR_HOURS -> lastSeen >= nowSec - 86400L
         }
         val matchesGps = !state.onlyWithGps || (node.latitude != null && node.longitude != null)
         val matchesSearch = q.isEmpty() ||
@@ -121,17 +123,20 @@ fun filterAndSortNodes(
         matchesType && matchesHops && matchesTime && matchesGps && matchesSearch
     }
     return when (state.sort) {
-        NodeSort.NEWEST -> filtered.sortedByDescending { it.lastAdvertTimestamp }
+        NodeSort.NEWEST -> filtered.sortedByDescending { GeoHelpers.resolveContactLastSeen(it, nowSec) }
         NodeSort.OLDEST -> filtered.sortedWith(
-            compareBy<ContactEntity> { if (it.lastAdvertTimestamp <= 0L) Long.MAX_VALUE else it.lastAdvertTimestamp }
+            compareBy<ContactEntity> {
+                val ls = GeoHelpers.resolveContactLastSeen(it, nowSec)
+                if (ls <= 0L) Long.MAX_VALUE else ls
+            }
         )
         NodeSort.HOPS_ASC -> filtered.sortedWith(
             compareBy<ContactEntity> { if (it.outPathLen == 0xFF) Int.MAX_VALUE else (it.outPathLen and 63) }
-                .thenByDescending { it.lastAdvertTimestamp }
+                .thenByDescending { GeoHelpers.resolveContactLastSeen(it, nowSec) }
         )
         NodeSort.HOPS_DESC -> filtered.sortedWith(
             compareByDescending<ContactEntity> { if (it.outPathLen == 0xFF) 1000 else (it.outPathLen and 63) }
-                .thenByDescending { it.lastAdvertTimestamp }
+                .thenByDescending { GeoHelpers.resolveContactLastSeen(it, nowSec) }
         )
     }
 }
@@ -652,10 +657,12 @@ private fun NodeRowCard(
         else -> c.tabNodes
     }
     val isFav = (node.flags and MeshCoreConstants.CONTACT_FLAG_FAVORITE) != 0
+    val hops = node.outPathLen and 63
+    val hashWidth = ((node.outPathLen and 0xC0) ushr 6) + 1
     val pathText = when {
         node.outPathLen == 0xFF -> "Flood"
-        node.outPathLen == 0 -> if (isPolish) "Bezpośrednio" else "Direct"
-        else -> "${node.outPathLen and 63} hop"
+        hops == 0 -> if (isPolish) "Bezpośrednio" else "Direct"
+        else -> "$hops hop · ${hashWidth}B"
     }
     val distText = if (selfInfo != null && (selfInfo.latitude != 0.0 || selfInfo.longitude != 0.0) && node.latitude != null && node.longitude != null) {
         " · " + GeoHelpers.formatDistance(
@@ -718,7 +725,10 @@ private fun NodeRowCard(
                 color = c.textSecondary
             )
             Text(
-                text = GeoHelpers.formatRelativeTime(node.lastAdvertTimestamp, isPolish),
+                text = GeoHelpers.formatContactLastSeen(
+                    GeoHelpers.resolveContactLastSeen(node),
+                    isPolish
+                ),
                 style = t.monoData,
                 color = c.textSecondary
             )

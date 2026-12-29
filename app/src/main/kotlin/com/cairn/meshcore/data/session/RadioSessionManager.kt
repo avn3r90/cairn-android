@@ -158,6 +158,7 @@ class RadioSessionManager(
     private var lowBatteryNotified = false
 
     private var pendingContacts = mutableListOf<RadioContact>()
+    private var isBulkSyncingContacts = false
     private var pendingReplySignal: CompletableDeferred<MeshCoreFrame>? = null
     private var pendingReplyPredicate: ((MeshCoreFrame) -> Boolean)? = null
 
@@ -1164,26 +1165,22 @@ class RadioSessionManager(
             is MeshCoreFrame.DeviceInfoFrame -> {
                 _state.update { it.copy(deviceInfo = frame.deviceInfo) }
             }
+            is MeshCoreFrame.ContactsStart -> {
+                isBulkSyncingContacts = true
+                pendingContacts.clear()
+            }
             is MeshCoreFrame.Contact -> {
-                pendingContacts.add(frame.contact)
+                if (isBulkSyncingContacts) {
+                    pendingContacts.add(frame.contact)
+                } else {
+                    val nowSec = System.currentTimeMillis() / 1000L
+                    db.contactDao().upsert(contactToEntity(frame.contact, nowSec))
+                }
             }
             is MeshCoreFrame.EndOfContacts -> {
+                isBulkSyncingContacts = false
                 val nowSec = System.currentTimeMillis() / 1000L
-                val entities = pendingContacts.map { c ->
-                    ContactEntity(
-                        publicKeyHex = c.publicKeyHex,
-                        prefixHex = c.prefixHex,
-                        name = c.name,
-                        typeCode = c.type.code,
-                        flags = c.flags,
-                        outPathLen = c.outPathLen,
-                        outPathHex = c.outPath.copyOfRange(0, (c.outPathLen and 63).coerceAtMost(64)).toHex(),
-                        lastAdvertTimestamp = if (c.lastAdvertTimestamp > 0L) minOf(c.lastAdvertTimestamp, nowSec) else 0L,
-                        latitude = c.latitude,
-                        longitude = c.longitude,
-                        lastModified = c.lastModified
-                    )
-                }
+                val entities = pendingContacts.map { c -> contactToEntity(c, nowSec) }
                 db.contactDao().clearAll()
                 db.contactDao().upsertAll(entities)
             }
@@ -1356,11 +1353,33 @@ class RadioSessionManager(
                 val existing = db.contactDao().findByKeyOrPrefix(pubHex)
                     ?: db.contactDao().findByKeyOrPrefix(pubHex.take(12))
                 if (existing != null) {
-                    db.contactDao().upsert(existing.copy(lastAdvertTimestamp = nowSec))
+                    db.contactDao().upsert(existing.copy(lastAdvertTimestamp = nowSec, lastModified = nowSec))
                     _state.update { it.copy(newAdvertCount = it.newAdvertCount + 1) }
                     if (settings.preferences.first().notifyAdverts) {
                         val type = ContactType.fromCode(existing.typeCode)
                         notifyIncomingMessage("Advert · ${type.shortLabel()}", existing.name)
+                    }
+                }
+                if (frame.publicKey.size >= MeshCoreConstants.PUB_KEY_SIZE) {
+                    scope.launch {
+                        sendCommandExpecting(
+                            MeshCoreCommandBuilder.getContactByKey(frame.publicKey),
+                            timeoutMs = 2_000L
+                        ) {
+                            it is MeshCoreFrame.Contact || it is MeshCoreFrame.Error
+                        }
+                    }
+                }
+            }
+            is MeshCoreFrame.PushPathUpdated -> {
+                if (frame.publicKey.size >= MeshCoreConstants.PUB_KEY_SIZE) {
+                    scope.launch {
+                        sendCommandExpecting(
+                            MeshCoreCommandBuilder.getContactByKey(frame.publicKey),
+                            timeoutMs = 2_000L
+                        ) {
+                            it is MeshCoreFrame.Contact || it is MeshCoreFrame.Error
+                        }
                     }
                 }
             }
@@ -1369,21 +1388,7 @@ class RadioSessionManager(
                 val nowSec = System.currentTimeMillis() / 1000L
                 _state.update { it.copy(newAdvertCount = it.newAdvertCount + 1) }
                 db.contactDao().upsertAll(
-                    listOf(
-                        ContactEntity(
-                            publicKeyHex = c.publicKeyHex,
-                            prefixHex = c.prefixHex,
-                            name = c.name,
-                            typeCode = c.type.code,
-                            flags = c.flags,
-                            outPathLen = c.outPathLen,
-                            outPathHex = "",
-                            lastAdvertTimestamp = if (c.lastAdvertTimestamp > 0L) minOf(c.lastAdvertTimestamp, nowSec) else nowSec,
-                            latitude = c.latitude,
-                            longitude = c.longitude,
-                            lastModified = c.lastModified
-                        )
-                    )
+                    listOf(contactToEntity(c, nowSec, defaultToNowIfZero = true))
                 )
                 val prefs = settings.preferences.first()
                 if (prefs.notifyAdverts) {
@@ -1531,6 +1536,39 @@ class RadioSessionManager(
         }
         val clamped = mv.coerceIn(minMv, maxMv)
         return ((clamped - minMv) * 100) / (maxMv - minMv)
+    }
+
+    private fun contactToEntity(
+        c: RadioContact,
+        nowSec: Long,
+        defaultToNowIfZero: Boolean = false
+    ): ContactEntity {
+        val pathByteLen = if (c.outPathLen == 0xFF) {
+            0
+        } else {
+            val width = ((c.outPathLen and 0xC0) ushr 6) + 1
+            val hops = c.outPathLen and 0x3F
+            (hops * width).coerceAtMost(c.outPath.size)
+        }
+        val ts = when {
+            c.lastAdvertTimestamp > 0L -> minOf(c.lastAdvertTimestamp, nowSec)
+            defaultToNowIfZero -> nowSec
+            else -> 0L
+        }
+        val mod = if (c.lastModified > 0L) minOf(c.lastModified, nowSec) else 0L
+        return ContactEntity(
+            publicKeyHex = c.publicKeyHex,
+            prefixHex = c.prefixHex,
+            name = c.name,
+            typeCode = c.type.code,
+            flags = c.flags,
+            outPathLen = c.outPathLen,
+            outPathHex = if (pathByteLen > 0) c.outPath.copyOfRange(0, pathByteLen).toHex() else "",
+            lastAdvertTimestamp = ts,
+            latitude = c.latitude,
+            longitude = c.longitude,
+            lastModified = mod
+        )
     }
 
     private fun payloadTypeCode(type: Int): String = when (type) {

@@ -2,6 +2,13 @@
 
 Wszystkie istotne zmiany w projekcie **CAIRN MeshCore Android** są dokumentowane w tym pliku.
 
+## [0.0.22] - 2026-12-29
+### Naprawiono
+- Przebudowano obsługę danych węzłów na wzór `meshcore-open`:
+  - Dodano `CMD_GET_CONTACT_BY_KEY` oraz odświeżanie kontaktu po `PushAdvert` (`0x80`) i `PushPathUpdated` (`0x81`).
+  - Poprawiono dekodowanie `outPathHex` dla ścieżek `1B`/`2B`/`3B` (również w `PushNewAdvert`) oraz maskowanie `outPathLen and 63` w filtrach skoków i wyświetlaniu trasy (`X hop · 1B/2B/3B`).
+  - Zastosowano `resolveContactLastSeen` (`max(lastAdvertTimestamp, lastModified)`) oraz `formatContactLastSeen` (`teraz` dla `< 5 min` zamiast `0s temu`).
+
 ## [0.0.21] - 2026-12-29
 ### Dodano
 - Sortowanie i kolejność kanałów na zakładce **Czaty**: tryby **Najnowsza**, **Domyślna** (indeks dodania) i **Ręczna** (przyciski `↑`/`↓`) oraz przypinanie ulubionych kanałów (`★`) u góry listy.

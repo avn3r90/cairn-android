@@ -26,6 +26,14 @@ object MeshCoreCommandBuilder {
         return w.toBytes()
     }
 
+    fun getContactByKey(publicKey: ByteArray): ByteArray {
+        require(publicKey.size >= MeshCoreConstants.PUB_KEY_SIZE) { "Public key must be 32 bytes" }
+        val w = BufferWriter()
+        w.writeByte(MeshCoreConstants.CMD_GET_CONTACT_BY_KEY)
+        w.writeBytes(publicKey.copyOfRange(0, MeshCoreConstants.PUB_KEY_SIZE))
+        return w.toBytes()
+    }
+
     fun getDeviceTime(): ByteArray = byteArrayOf(MeshCoreConstants.CMD_GET_DEVICE_TIME.toByte())
 
     fun setDeviceTime(epochSeconds: Long): ByteArray {

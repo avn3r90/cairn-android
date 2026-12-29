@@ -13,8 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,171 +49,120 @@ fun SettingsScreen(
     onToggleLanguage: (String) -> Unit,
     onToggleAutoReconnect: (Boolean) -> Unit,
     onToggleBackgroundService: (Boolean) -> Unit,
-    onToggleAutoRetry: (Boolean) -> Unit,
-    onOpenQuickReplies: () -> Unit
+    onToggleAutoRetry: (Boolean) -> Unit
 ) {
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
     val s = LocalCairnStrings.current
     val isPolish = prefs.languageTag.startsWith("pl")
-    val cols = if (isWideScreen) 3 else 2
+    val nextLang = if (isPolish) "en" else "pl"
 
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(cols),
+    LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(c.background),
         contentPadding = PaddingValues(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
-            CairnCard(
-                modifier = Modifier.fillMaxWidth().height(104.dp),
-                onClick = onOpenRadioSettings
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(CairnIcons.Radio, null, tint = c.tabRadio, modifier = Modifier.size(18.dp))
-                    Text(text = s.settingsLora, style = t.titleCard, color = c.textPrimary)
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = session.selfInfo?.let { "${"%.3f".format(it.freqMHz)} MHz · SF${it.sf}" } ?: s.noData,
-                    style = t.monoData,
-                    color = c.textSecondary
-                )
-            }
+            Text(
+                text = if (isPolish) "POŁĄCZENIE I RADIO" else "CONNECTION & RADIO",
+                style = t.labelCaps,
+                color = c.textSecondary,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+            )
         }
 
         item {
-            CairnCard(
-                modifier = Modifier.fillMaxWidth().height(104.dp),
+            SettingsMenuRow(
+                icon = CairnIcons.Bluetooth,
+                iconTint = c.tabChats,
+                title = s.settingsConnect,
+                subtitle = if (session.isConnected) "${s.connected} (${session.transportType?.name})" else s.disconnected,
+                subtitleColor = if (session.isConnected) c.ok else c.textSecondary,
                 onClick = onOpenConnect
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(CairnIcons.Bluetooth, null, tint = c.tabChats, modifier = Modifier.size(18.dp))
-                    Text(text = s.settingsConnect, style = t.titleCard, color = c.textPrimary)
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = if (session.isConnected) "${s.connected} (${session.transportType?.name})" else s.disconnected,
-                    style = t.monoData,
-                    color = if (session.isConnected) c.ok else c.textSecondary
-                )
-            }
+            )
         }
 
         item {
-            CairnCard(
-                modifier = Modifier.fillMaxWidth().height(104.dp),
+            SettingsMenuRow(
+                icon = CairnIcons.Radio,
+                iconTint = c.tabRadio,
+                title = s.settingsLora,
+                subtitle = session.selfInfo?.let { "${"%.3f".format(it.freqMHz)} MHz · SF${it.sf}" } ?: s.noData,
+                subtitleColor = c.textSecondary,
+                onClick = onOpenRadioSettings
+            )
+        }
+
+        item {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (isPolish) "WYGLĄD I JĘZYK" else "APPEARANCE & LANGUAGE",
+                style = t.labelCaps,
+                color = c.textSecondary,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+            )
+        }
+
+        item {
+            SettingsMenuRow(
+                icon = CairnIcons.Palette,
+                iconTint = c.tabNodes,
+                title = s.settingsAppearance,
+                subtitle = "${s.themeTitle}: ${c.themeId.displayName}",
+                subtitleColor = c.accent,
                 onClick = onOpenThemes
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(CairnIcons.Palette, null, tint = c.tabNodes, modifier = Modifier.size(18.dp))
-                    Text(text = s.settingsAppearance, style = t.titleCard, color = c.textPrimary)
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(text = "${s.themeTitle}: ${c.themeId.displayName}", style = t.monoData, color = c.accent)
-            }
+            )
         }
 
         item {
-            val nextLang = if (prefs.languageTag.startsWith("pl")) "en" else "pl"
-            CairnCard(
-                modifier = Modifier.fillMaxWidth().height(104.dp),
+            SettingsMenuRow(
+                icon = CairnIcons.Info,
+                iconTint = c.textPrimary,
+                title = s.languageTitle,
+                subtitle = if (isPolish) "Polski (PL)" else "English (EN)",
+                subtitleColor = c.accent,
                 onClick = { onToggleLanguage(nextLang) }
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Icon(CairnIcons.Info, null, tint = c.textPrimary, modifier = Modifier.size(18.dp))
-                    Text(text = s.languageTitle, style = t.titleCard, color = c.textPrimary)
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = if (prefs.languageTag.startsWith("pl")) "Polski (PL)" else "English (EN)",
-                    style = t.monoData,
-                    color = c.accent
-                )
-            }
+            )
         }
 
-        item(span = { GridItemSpan(cols) }) {
-            CairnCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(text = s.autoReconnectTitle, style = t.titleCard, color = c.textPrimary)
-                    Switch(
-                        checked = prefs.autoReconnect,
-                        onCheckedChange = onToggleAutoReconnect,
-                        colors = SwitchDefaults.colors(checkedThumbColor = c.onAccent, checkedTrackColor = c.accent)
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(text = s.backgroundServiceTitle, style = t.titleCard, color = c.textPrimary)
-                    Switch(
-                        checked = prefs.backgroundServiceEnabled,
-                        onCheckedChange = onToggleBackgroundService,
-                        colors = SwitchDefaults.colors(checkedThumbColor = c.onAccent, checkedTrackColor = c.accent)
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isPolish) "Auto-ponawianie (3× trasa · 2× flood)" else "Auto-retry (3× path · 2× flood)",
-                            style = t.titleCard,
-                            color = c.textPrimary
-                        )
-                    }
-                    Switch(
-                        checked = prefs.autoRetryEnabled,
-                        onCheckedChange = onToggleAutoRetry,
-                        colors = SwitchDefaults.colors(checkedThumbColor = c.onAccent, checkedTrackColor = c.accent)
-                    )
-                }
-            }
+        item {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (isPolish) "ZACHOWANIE" else "BEHAVIOR",
+                style = t.labelCaps,
+                color = c.textSecondary,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+            )
         }
 
-        item(span = { GridItemSpan(cols) }) {
-            CairnCard(
-                modifier = Modifier.fillMaxWidth(),
-                onClick = onOpenQuickReplies
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isPolish) "Szybkie odpowiedzi" else "Quick replies",
-                            style = t.titleCard,
-                            color = c.textPrimary
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = if (isPolish) "10 szablonów · maks. 32 B UTF-8" else "10 templates · max 32 B UTF-8",
-                            style = t.bodySmall,
-                            color = c.textSecondary
-                        )
-                    }
-                    Text(text = "Aa ›", style = t.monoData, color = c.accent)
-                }
-            }
+        item {
+            SettingsToggleRow(
+                title = s.autoReconnectTitle,
+                checked = prefs.autoReconnect,
+                onCheckedChange = onToggleAutoReconnect
+            )
         }
 
-        item(span = { GridItemSpan(cols) }) {
+        item {
+            SettingsToggleRow(
+                title = s.backgroundServiceTitle,
+                checked = prefs.backgroundServiceEnabled,
+                onCheckedChange = onToggleBackgroundService
+            )
+        }
+
+        item {
+            SettingsToggleRow(
+                title = if (isPolish) "Auto-ponawianie (3× trasa · 2× flood)" else "Auto-retry (3× path · 2× flood)",
+                checked = prefs.autoRetryEnabled,
+                onCheckedChange = onToggleAutoRetry
+            )
+        }
+
+        item {
+            Spacer(Modifier.height(4.dp))
             CairnCard(modifier = Modifier.fillMaxWidth()) {
                 Text(text = s.licensesTitle, style = t.titleCard, color = c.textPrimary)
                 Spacer(Modifier.height(4.dp))
@@ -223,6 +172,64 @@ fun SettingsScreen(
                     color = c.textSecondary
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun SettingsMenuRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconTint: androidx.compose.ui.graphics.Color,
+    title: String,
+    subtitle: String,
+    subtitleColor: androidx.compose.ui.graphics.Color,
+    onClick: () -> Unit
+) {
+    val c = LocalCairnColors.current
+    val t = LocalCairnTypography.current
+    CairnCard(modifier = Modifier.fillMaxWidth(), onClick = onClick) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(icon, null, tint = iconTint, modifier = Modifier.size(20.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = title, style = t.titleCard, color = c.textPrimary)
+                    Spacer(Modifier.height(2.dp))
+                    Text(text = subtitle, style = t.monoData, color = subtitleColor)
+                }
+            }
+            Text(text = "›", style = t.titlePage, color = c.textSecondary)
+        }
+    }
+}
+
+@Composable
+private fun SettingsToggleRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val c = LocalCairnColors.current
+    val t = LocalCairnTypography.current
+    CairnCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(text = title, style = t.titleCard, color = c.textPrimary, modifier = Modifier.weight(1f))
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                colors = SwitchDefaults.colors(checkedThumbColor = c.onAccent, checkedTrackColor = c.accent)
+            )
         }
     }
 }

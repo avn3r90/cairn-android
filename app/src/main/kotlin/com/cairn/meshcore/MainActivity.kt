@@ -634,8 +634,7 @@ private fun CairnRootContent(
                             },
                             onToggleAutoRetry = { en ->
                                 scope.launch { app.settingsDataStore.setAutoRetry(en) }
-                            },
-                            onOpenQuickReplies = { subRoute = SubRoute.QUICK_REPLIES }
+                            }
                         )
                     }
                 }

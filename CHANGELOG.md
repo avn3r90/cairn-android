@@ -2,6 +2,11 @@
 
 Wszystkie istotne zmiany w projekcie **CAIRN MeshCore Android** są dokumentowane w tym pliku.
 
+## [0.0.9] - 2026-12-29
+### Zmieniono
+- Przebudowano ekran **Ustawienia** (`SettingsScreen`) z widoku kafelkowego na klasyczne menu listowe z podziałem na sekcje (`Połączenie i radio`, `Wygląd i język`, `Zachowanie`, `Licencje`).
+- Usunięto pozycję „Szybkie odpowiedzi” z menu Ustawień.
+
 ## [0.0.8] - 2026-12-29
 ### Dodano
 - Adaptacyjny kafelek **SPECTRUM · CH** na dole ekranu `Home` (wykres `live / avg / peak` + waterfall w stylu CAIRN zasilany rzeczywistymi danymi `radioStats` i `PushLogRxData` na aktywnym kanale LoRa), automatycznie dopasowujący wysokość do wolnego miejsca na ekranie.

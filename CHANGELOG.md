@@ -2,6 +2,16 @@
 
 Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
 
+## [0.0.35] - 2026-12-29
+### Dodano
+- Usprawnione rozwiązywanie ścieżek `1B`/`2B`/`3B` w `GeoHelpers` (priorytet dla repeaterów/pokoi oraz wybór najbliższego węzła przy kolizji prefiksu).
+- Wyróżnianie głównej ścieżki pakietu oraz rysowanie alternatywnych ścieżek w kolorze szarym na mapie.
+- Płynna animacja trasy pakietu od pierwszego znanego repeatera aż do companiona z dynamicznymi plakietkami nazw przeskoku (`▶ A → B`).
+- Panel sterowania animacją na mapie: `Start` / `Pauza`, `Stop`, wybór śledzonej ścieżki (`Główna`, `Alt 1`, ...), kroki `⏮` / `⏭`, tryb `Śledź` (podążanie kamery za pakietem) oraz `Dopasuj` (dopasowanie widoku do całej trasy).
+
+### Poprawiono
+- Klawiatura w polu wpisywania wiadomości w wątku czatu domyślnie zaczyna zdania wielką literą (`KeyboardCapitalization.Sentences`).
+
 ## [0.0.34] - 2026-12-29
 ### Dodano
 - Klikalne linki URL (`http://`, `https://`, `www.`) w treści wiadomości w oknie rozmowy (`LinkAnnotation.Url` z podkreśleniem i otwieraniem w przeglądarce).

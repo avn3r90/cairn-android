@@ -11,6 +11,7 @@ import android.graphics.drawable.Drawable
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -33,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -83,7 +86,8 @@ data class MessageRoutePreview(
     val pathHashBytes: Int,
     val peerLat: Double?,
     val peerLon: Double?,
-    val readableRoute: String
+    val readableRoute: String,
+    val altPaths: List<String> = emptyList()
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -117,6 +121,19 @@ fun MapScreen(
     var selectedNode by remember { mutableStateOf<ContactEntity?>(null) }
     var showSourceSheet by remember { mutableStateOf(false) }
     var showLabels by remember { mutableStateOf(false) }
+    var animSteps by remember { mutableStateOf<List<Pair<GeoPoint, String>>>(emptyList()) }
+    var isAnimPlaying by remember(highlightedRoute) { mutableStateOf(highlightedRoute != null) }
+    var activeAnimLabel by remember(highlightedRoute) { mutableStateOf("") }
+    var selectedRouteIdx by remember(highlightedRoute) { mutableIntStateOf(0) }
+    var animSeg by remember(highlightedRoute, selectedRouteIdx) { mutableIntStateOf(0) }
+    var animStep by remember(highlightedRoute, selectedRouteIdx) { mutableIntStateOf(0) }
+    var animResetNonce by remember(highlightedRoute) { mutableIntStateOf(0) }
+    var followPacketCamera by remember(highlightedRoute) { mutableStateOf(false) }
+    var routeBoundsPoints by remember(highlightedRoute, selectedRouteIdx) { mutableStateOf<List<GeoPoint>>(emptyList()) }
+    val allRouteHexes = remember(highlightedRoute) {
+        if (highlightedRoute == null) emptyList()
+        else listOf(highlightedRoute.pathHex) + highlightedRoute.altPaths
+    }
 
     val geoContacts = remember(contacts, prefs.mapShowOnlyFavorites) {
         contacts.filter {
@@ -184,44 +201,129 @@ fun MapScreen(
         }
     }
 
+    // Dedicated overlays for packet route animation (updated smoothly without clearing map)
+    val animTrailLine = remember { Polyline() }
+    val animPacketMarker = remember(mapView) { Marker(mapView) }
+
     // Redraw overlays when nodes, routes, or theme colors change
-    LaunchedEffect(geoContacts, selfInfo, prefs.mapShowRoutes, highlightedRoute, showLabels, c.themeId) {
+    LaunchedEffect(geoContacts, selfInfo, prefs.mapShowRoutes, highlightedRoute, showLabels, c.themeId, selectedRouteIdx) {
         mapView.overlays.clear()
 
         val selfPoint = if (selfInfo != null && (selfInfo.latitude != 0.0 || selfInfo.longitude != 0.0)) {
             GeoPoint(selfInfo.latitude, selfInfo.longitude)
         } else null
 
+        val nextAnimSteps = mutableListOf<Pair<GeoPoint, String>>()
+
         if (highlightedRoute != null) {
+            val allRoutePts = mutableListOf<GeoPoint>()
+            val activeIdx = selectedRouteIdx.coerceIn(0, (allRouteHexes.size - 1).coerceAtLeast(0))
+            val activePathHex = allRouteHexes.getOrNull(activeIdx) ?: highlightedRoute.pathHex
+
+            // Draw non-selected paths first in muted grey
+            allRouteHexes.forEachIndexed { idx, otherHex ->
+                if (idx == activeIdx) return@forEachIndexed
+                val altPts = mutableListOf<GeoPoint>()
+                if (highlightedRoute.peerLat != null && highlightedRoute.peerLon != null) {
+                    altPts.add(GeoPoint(highlightedRoute.peerLat, highlightedRoute.peerLon))
+                }
+                GeoHelpers.resolveRawPathHops(
+                    pathHex = otherHex,
+                    pathHashBytes = highlightedRoute.pathHashBytes,
+                    allContacts = contacts,
+                    anchorLat = highlightedRoute.peerLat ?: selfPoint?.latitude,
+                    anchorLon = highlightedRoute.peerLon ?: selfPoint?.longitude
+                ).forEach { (_, hopContact) ->
+                    if (hopContact?.latitude != null && hopContact.longitude != null) {
+                        val pt = GeoPoint(hopContact.latitude, hopContact.longitude)
+                        altPts.add(pt)
+                        val altDot = Marker(mapView).apply {
+                            position = pt
+                            title = hopContact.name
+                            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                            icon = createCairnDotDrawable(
+                                context = context,
+                                fillColor = c.textDim.toArgb(),
+                                borderColor = c.surface.toArgb(),
+                                sizeDp = 10f
+                            )
+                        }
+                        mapView.overlays.add(altDot)
+                    }
+                }
+                if (selfPoint != null) altPts.add(selfPoint)
+                if (altPts.size >= 2) {
+                    val altLine = Polyline().apply {
+                        setPoints(altPts)
+                        outlinePaint.color = c.textDim.copy(alpha = 0.65f).toArgb()
+                        outlinePaint.strokeWidth = 5f
+                    }
+                    mapView.overlays.add(altLine)
+                    allRoutePts.addAll(altPts)
+                }
+            }
+
+            // Draw selected path on top in bright warning/accent color
             val pts = mutableListOf<GeoPoint>()
             if (highlightedRoute.peerLat != null && highlightedRoute.peerLon != null) {
                 pts.add(GeoPoint(highlightedRoute.peerLat, highlightedRoute.peerLon))
             }
-            GeoHelpers.resolveRawPathHops(
-                highlightedRoute.pathHex,
-                highlightedRoute.pathHashBytes,
-                contacts
-            ).forEach { (_, hopContact) ->
+            val resolvedHops = GeoHelpers.resolveRawPathHops(
+                pathHex = activePathHex,
+                pathHashBytes = highlightedRoute.pathHashBytes,
+                allContacts = contacts,
+                anchorLat = highlightedRoute.peerLat ?: selfPoint?.latitude,
+                anchorLon = highlightedRoute.peerLon ?: selfPoint?.longitude
+            )
+            resolvedHops.forEachIndexed { idx, (prefix, hopContact) ->
                 if (hopContact?.latitude != null && hopContact.longitude != null) {
-                    pts.add(GeoPoint(hopContact.latitude, hopContact.longitude))
+                    val hopPt = GeoPoint(hopContact.latitude, hopContact.longitude)
+                    pts.add(hopPt)
+                    nextAnimSteps.add(hopPt to hopContact.name)
+                    val hopMarker = Marker(mapView).apply {
+                        position = hopPt
+                        title = "${idx + 1}. ${hopContact.name} ($prefix)"
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                        icon = createCairnNodeDrawable(
+                            context = context,
+                            label = "#${idx + 1} ${hopContact.name}",
+                            bgColor = c.surface.toArgb(),
+                            borderColor = c.warn.toArgb(),
+                            textColor = c.warn.toArgb()
+                        )
+                    }
+                    mapView.overlays.add(hopMarker)
                 }
             }
-            if (selfPoint != null) pts.add(selfPoint)
+            if (selfPoint != null) {
+                pts.add(selfPoint)
+                nextAnimSteps.add(selfPoint to (selfInfo?.nodeName ?: "Companion"))
+            }
             if (pts.size >= 2) {
                 val hl = Polyline().apply {
                     setPoints(pts)
-                    outlinePaint.color = c.warn.toArgb()
-                    outlinePaint.strokeWidth = 9f
+                    outlinePaint.color = c.warn.copy(alpha = 0.45f).toArgb()
+                    outlinePaint.strokeWidth = 8f
                 }
                 mapView.overlays.add(hl)
-                if (pts.size > 1) {
-                    mapView.zoomToBoundingBox(BoundingBox.fromGeoPoints(pts), true, 140)
+                allRoutePts.addAll(pts)
+            }
+            if (allRoutePts.size >= 2) {
+                routeBoundsPoints = allRoutePts.toList()
+                if (!followPacketCamera) {
+                    mapView.zoomToBoundingBox(BoundingBox.fromGeoPoints(allRoutePts), true, 140)
                 }
             } else if (pts.size == 1) {
+                routeBoundsPoints = pts.toList()
                 mapView.controller.animateTo(pts.first())
                 mapView.controller.setZoom(14.0)
+            } else {
+                routeBoundsPoints = emptyList()
             }
+        } else {
+            routeBoundsPoints = emptyList()
         }
+        animSteps = nextAnimSteps
 
         if (prefs.mapShowRoutes && selfPoint != null) {
             geoContacts.forEach { node ->
@@ -253,7 +355,7 @@ fun MapScreen(
                 position = selfPoint
                 title = selfInfo?.nodeName ?: "Mój węzeł"
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                icon = if (showLabels) {
+                icon = if (showLabels || highlightedRoute != null) {
                     createCairnNodeDrawable(
                         context = context,
                         label = selfInfo?.nodeName ?: "JA",
@@ -309,7 +411,93 @@ fun MapScreen(
             mapView.overlays.add(marker)
         }
 
+        if (highlightedRoute != null && animSteps.size >= 2) {
+            animTrailLine.outlinePaint.color = c.warn.toArgb()
+            animTrailLine.outlinePaint.strokeWidth = 10f
+            animPacketMarker.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+            animPacketMarker.icon = createCairnDotDrawable(
+                context = context,
+                fillColor = c.warn.toArgb(),
+                borderColor = android.graphics.Color.WHITE,
+                sizeDp = 18f
+            )
+            mapView.overlays.add(animTrailLine)
+            mapView.overlays.add(animPacketMarker)
+        }
+
         mapView.invalidate()
+    }
+
+    // Animate packet travel from first known RPT to companion
+    LaunchedEffect(highlightedRoute, animSteps, isAnimPlaying, animResetNonce, followPacketCamera) {
+        if (highlightedRoute == null || animSteps.size < 2) return@LaunchedEffect
+        val points = animSteps.map { it.first }
+        val steps = 26
+        val initSeg = animSeg.coerceIn(0, points.lastIndex - 1)
+        val initStep = animStep.coerceIn(0, steps)
+        val initT = initStep / steps.toFloat()
+        val initStart = points[initSeg]
+        val initEnd = points[initSeg + 1]
+        val initPt = GeoPoint(
+            initStart.latitude + (initEnd.latitude - initStart.latitude) * initT,
+            initStart.longitude + (initEnd.longitude - initStart.longitude) * initT
+        )
+        activeAnimLabel = "${animSteps[initSeg].second} → ${animSteps[initSeg + 1].second}"
+        animPacketMarker.position = initPt
+        animPacketMarker.icon = createCairnNodeDrawable(
+            context = context,
+            label = "▶ ${animSteps[initSeg].second.take(10)} → ${animSteps[initSeg + 1].second.take(10)}",
+            bgColor = c.warn.toArgb(),
+            borderColor = android.graphics.Color.WHITE,
+            textColor = android.graphics.Color.BLACK
+        )
+        animTrailLine.setPoints(points.subList(0, initSeg + 1) + initPt)
+        if (followPacketCamera) {
+            if (mapView.zoomLevelDouble < 12.0) mapView.controller.setZoom(12.5)
+            mapView.controller.setCenter(initPt)
+        }
+        mapView.invalidate()
+
+        while (isAnimPlaying) {
+            for (seg in animSeg.coerceIn(0, points.lastIndex - 1) until points.lastIndex) {
+                if (!isAnimPlaying) break
+                animSeg = seg
+                val start = points[seg]
+                val end = points[seg + 1]
+                val fromName = animSteps[seg].second
+                val toName = animSteps[seg + 1].second
+                activeAnimLabel = "$fromName → $toName"
+                animPacketMarker.icon = createCairnNodeDrawable(
+                    context = context,
+                    label = "▶ ${fromName.take(10)} → ${toName.take(10)}",
+                    bgColor = c.warn.toArgb(),
+                    borderColor = android.graphics.Color.WHITE,
+                    textColor = android.graphics.Color.BLACK
+                )
+                val startStep = if (seg == animSeg) animStep.coerceIn(0, steps) else 0
+                for (step in startStep..steps) {
+                    if (!isAnimPlaying) break
+                    animStep = step
+                    val tFrac = step / steps.toFloat()
+                    val lat = start.latitude + (end.latitude - start.latitude) * tFrac
+                    val lon = start.longitude + (end.longitude - start.longitude) * tFrac
+                    val curPt = GeoPoint(lat, lon)
+                    animPacketMarker.position = curPt
+                    animTrailLine.setPoints(points.subList(0, seg + 1) + curPt)
+                    if (followPacketCamera) {
+                        mapView.controller.setCenter(curPt)
+                    }
+                    mapView.invalidate()
+                    kotlinx.coroutines.delay(38L)
+                }
+                if (isAnimPlaying) animStep = 0
+            }
+            if (isAnimPlaying) {
+                animSeg = 0
+                animStep = 0
+                kotlinx.coroutines.delay(850L)
+            }
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize().background(c.background)) {
@@ -403,31 +591,138 @@ fun MapScreen(
                     .fillMaxWidth()
                     .padding(12.dp)
             ) {
-                Row(
+                Column(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = highlightedRoute.title,
+                                style = t.labelCaps,
+                                color = c.warn
+                            )
+                            val activeHex = allRouteHexes.getOrNull(selectedRouteIdx) ?: highlightedRoute.pathHex
+                            val activeReadable = remember(activeHex, highlightedRoute.pathHashBytes, contacts) {
+                                GeoHelpers.formatRouteReadable(activeHex, highlightedRoute.pathHashBytes, contacts)
+                                    .ifBlank { highlightedRoute.readableRoute }
+                            }
+                            Text(
+                                text = activeReadable,
+                                style = t.monoData,
+                                color = c.textPrimary
+                            )
+                            if (activeAnimLabel.isNotEmpty()) {
+                                Text(
+                                    text = "▶ $activeAnimLabel",
+                                    style = t.monoData,
+                                    color = c.accent
+                                )
+                            }
+                        }
                         Text(
-                            text = highlightedRoute.title,
-                            style = t.labelCaps,
-                            color = c.warn
-                        )
-                        Text(
-                            text = highlightedRoute.readableRoute,
-                            style = t.monoData,
-                            color = c.textPrimary
+                            text = "✕",
+                            style = t.titleCard,
+                            color = c.warn,
+                            modifier = Modifier
+                                .clickable { onClearHighlightedRoute() }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
                         )
                     }
-                    Text(
-                        text = "✕",
-                        style = t.titleCard,
-                        color = c.warn,
-                        modifier = Modifier
-                            .clickable { onClearHighlightedRoute() }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        MapFloatingButton(
+                            label = if (isAnimPlaying) {
+                                if (isPolish) "⏸ Pauza" else "⏸ Pause"
+                            } else {
+                                if (isPolish) "▶ Start" else "▶ Play"
+                            },
+                            active = isAnimPlaying,
+                            activeColor = c.warn,
+                            onClick = { isAnimPlaying = !isAnimPlaying }
+                        )
+                        MapFloatingButton(
+                            label = "⏹ Stop",
+                            active = false,
+                            activeColor = c.danger,
+                            onClick = {
+                                isAnimPlaying = false
+                                animSeg = 0
+                                animStep = 0
+                                animResetNonce++
+                            }
+                        )
+                        if (animSteps.size >= 2) {
+                            MapFloatingButton(
+                                label = "⏮",
+                                active = false,
+                                activeColor = c.tabMap,
+                                onClick = {
+                                    isAnimPlaying = false
+                                    animSeg = (animSeg - 1).coerceAtLeast(0)
+                                    animStep = 0
+                                    followPacketCamera = true
+                                    animResetNonce++
+                                }
+                            )
+                            MapFloatingButton(
+                                label = "⏭",
+                                active = false,
+                                activeColor = c.tabMap,
+                                onClick = {
+                                    isAnimPlaying = false
+                                    animSeg = (animSeg + 1).coerceAtMost((animSteps.lastIndex - 1).coerceAtLeast(0))
+                                    animStep = 0
+                                    followPacketCamera = true
+                                    animResetNonce++
+                                }
+                            )
+                            MapFloatingButton(
+                                label = if (isPolish) "Śledź" else "Follow",
+                                active = followPacketCamera,
+                                activeColor = c.accent,
+                                onClick = { followPacketCamera = !followPacketCamera }
+                            )
+                        }
+                        if (routeBoundsPoints.size >= 2) {
+                            MapFloatingButton(
+                                label = if (isPolish) "Dopasuj" else "Fit",
+                                active = !followPacketCamera,
+                                activeColor = c.tabMap,
+                                onClick = {
+                                    followPacketCamera = false
+                                    mapView.zoomToBoundingBox(BoundingBox.fromGeoPoints(routeBoundsPoints), true, 140)
+                                }
+                            )
+                        }
+                        if (allRouteHexes.size > 1) {
+                            allRouteHexes.forEachIndexed { idx, _ ->
+                                val label = if (idx == 0) {
+                                    if (isPolish) "Główna" else "Main"
+                                } else {
+                                    "Alt $idx"
+                                }
+                                MapFloatingButton(
+                                    label = label,
+                                    active = selectedRouteIdx == idx,
+                                    activeColor = c.accent,
+                                    onClick = {
+                                        selectedRouteIdx = idx
+                                        animSeg = 0
+                                        animStep = 0
+                                        animResetNonce++
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

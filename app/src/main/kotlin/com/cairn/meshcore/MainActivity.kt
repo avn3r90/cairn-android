@@ -775,7 +775,8 @@ private fun CairnRootContent(
                                             pathHashBytes = hashWidth,
                                             peerLat = peer?.latitude,
                                             peerLon = peer?.longitude,
-                                            readableRoute = readable
+                                            readableRoute = readable,
+                                            altPaths = msg.altPathsJson.split("|").filter { it.isNotEmpty() }
                                         )
                                         selectedTab = CairnTab.MAP
                                     },

@@ -941,6 +941,10 @@ fun ChatThreadScreen(
                         onValueChange = { draft = it },
                         textStyle = t.body.copy(color = limitColor ?: c.textPrimary),
                         cursorBrush = SolidColor(limitColor ?: c.accent),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences,
+                            autoCorrectEnabled = true
+                        ),
                         maxLines = 3,
                         modifier = Modifier
                             .fillMaxWidth()

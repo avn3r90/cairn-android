@@ -56,23 +56,59 @@ object GeoHelpers {
         }
     }
 
+    private fun pickBestHopContact(
+        prefix: String,
+        allContacts: List<ContactEntity>,
+        anchorLat: Double?,
+        anchorLon: Double?
+    ): ContactEntity? {
+        val candidates = allContacts.filter { it.publicKeyHex.startsWith(prefix, ignoreCase = true) }
+        if (candidates.isEmpty()) return null
+        if (candidates.size == 1) return candidates.first()
+        return candidates.minWithOrNull(
+            compareBy<ContactEntity>(
+                { if (it.typeCode == 2 || it.typeCode == 3) 0 else 1 }, // Repeater / Room first
+                { if (it.latitude != null && it.longitude != null) 0 else 1 },
+                {
+                    if (anchorLat != null && anchorLon != null && it.latitude != null && it.longitude != null) {
+                        haversineMeters(anchorLat, anchorLon, it.latitude, it.longitude)
+                    } else {
+                        Double.MAX_VALUE
+                    }
+                }
+            )
+        )
+    }
+
     /**
-     * Resolves outPathHex hop prefixes to known contacts (matching 1-byte or 2-byte prefixes).
+     * Resolves outPathHex hop prefixes to known contacts (matching 1B, 2B, or 3B prefixes).
      */
-    fun resolvePathHops(contact: ContactEntity, allContacts: List<ContactEntity>): List<Pair<String, ContactEntity?>> {
+    fun resolvePathHops(
+        contact: ContactEntity,
+        allContacts: List<ContactEntity>,
+        anchorLat: Double? = contact.latitude,
+        anchorLon: Double? = contact.longitude
+    ): List<Pair<String, ContactEntity?>> {
         if (contact.outPathLen == 0xFF || contact.outPathLen == 0 || contact.outPathHex.isBlank()) {
             return emptyList()
         }
         val hopCount = contact.outPathLen and 63
         if (hopCount <= 0) return emptyList()
         val hex = contact.outPathHex.lowercase()
-        val hashChars = if (hex.length >= hopCount * 4) 4 else 2
+        val widthBytes = (((contact.outPathLen and 0xC0) ushr 6) + 1).coerceIn(1, 3)
+        val hashChars = widthBytes * 2
         val result = mutableListOf<Pair<String, ContactEntity?>>()
+        var curLat = anchorLat
+        var curLon = anchorLon
         for (i in 0 until hopCount) {
             val start = i * hashChars
             if (start + hashChars > hex.length) break
             val prefix = hex.substring(start, start + hashChars)
-            val matched = allContacts.firstOrNull { it.publicKeyHex.lowercase().startsWith(prefix) }
+            val matched = pickBestHopContact(prefix, allContacts, curLat, curLon)
+            if (matched?.latitude != null && matched.longitude != null) {
+                curLat = matched.latitude
+                curLon = matched.longitude
+            }
             result.add(prefix.uppercase() to matched)
         }
         return result
@@ -84,16 +120,24 @@ object GeoHelpers {
     fun resolveRawPathHops(
         pathHex: String,
         pathHashBytes: Int,
-        allContacts: List<ContactEntity>
+        allContacts: List<ContactEntity>,
+        anchorLat: Double? = null,
+        anchorLon: Double? = null
     ): List<Pair<String, ContactEntity?>> {
         val clean = pathHex.trim().lowercase()
         if (clean.isEmpty()) return emptyList()
         val width = (pathHashBytes.coerceIn(1, 3)) * 2
         val result = mutableListOf<Pair<String, ContactEntity?>>()
+        var curLat = anchorLat
+        var curLon = anchorLon
         var i = 0
         while (i + width <= clean.length) {
             val prefix = clean.substring(i, i + width)
-            val matched = allContacts.firstOrNull { it.publicKeyHex.lowercase().startsWith(prefix) }
+            val matched = pickBestHopContact(prefix, allContacts, curLat, curLon)
+            if (matched?.latitude != null && matched.longitude != null) {
+                curLat = matched.latitude
+                curLon = matched.longitude
+            }
             result.add(prefix.uppercase() to matched)
             i += width
         }

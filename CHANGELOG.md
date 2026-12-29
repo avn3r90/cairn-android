@@ -2,6 +2,10 @@
 
 Wszystkie istotne zmiany w projekcie **CAIRN MeshCore Android** są dokumentowane w tym pliku.
 
+## [0.0.8] - 2026-12-29
+### Dodano
+- Adaptacyjny kafelek **SPECTRUM · CH** na dole ekranu `Home` (wykres `live / avg / peak` + waterfall w stylu CAIRN zasilany rzeczywistymi danymi `radioStats` i `PushLogRxData` na aktywnym kanale LoRa), automatycznie dopasowujący wysokość do wolnego miejsca na ekranie.
+
 ## [0.0.7] - 2026-12-29
 ### Naprawiono
 - Naprawiono zapis parametrów radia LoRa (`CMD_SET_RADIO_PARAMS`): częstotliwość jest teraz wysyłana w kHz (`freqHz / 1000`) zgodnie z firmware'em MeshCore (`150000..2500000`), oraz ograniczono moc TX do `maxTxPowerDbm` urządzenia.

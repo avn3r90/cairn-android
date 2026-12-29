@@ -9,8 +9,8 @@
 ### Ekran główny, lista czatów i wątek wiadomości
 ![Ekran główny, lista czatów i wątek wiadomości](docs/screenshots/home-chats.png)
 
-### Węzły, mapa pełnoekranowa (offline/online) i ustawienia z motywami CAIRN
-![Węzły, mapa i ustawienia](docs/screenshots/nodes-map-settings.png)
+### Węzły/Mapa z animacją trasy, 3-zakładkowy panel RPT i ustawienia z kontaktem
+![Mapa z animacją trasy, panel RPT i ustawienia](docs/screenshots/nodes-map-settings.png)
 
 ### Układ tabletowy (widok dwupanelowy)
 ![Widok tabletowy](docs/screenshots/tablet.png)

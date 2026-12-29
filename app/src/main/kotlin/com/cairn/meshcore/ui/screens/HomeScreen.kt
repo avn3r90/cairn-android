@@ -11,11 +11,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -72,25 +74,12 @@ fun HomeScreen(
     val s = LocalCairnStrings.current
     val columns = if (isWideScreen) 3 else 2
 
-    val clockText = remember { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()) }
-    val dateText = remember { SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date()) }
-    val uptimeText = session.coreStats?.uptimeSeconds?.let { sec ->
-        val d = sec / 86400
-        val h = (sec % 86400) / 3600
-        val m = (sec % 3600) / 60
-        when {
-            d > 0 -> "up ${d}d ${h}h"
-            h > 0 -> "up ${h}h ${m}m"
-            else -> "up ${m}m"
-        }
-    } ?: "up --"
-
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(c.background)
     ) {
-        val spectrumHeight = (maxHeight - 545.dp).coerceIn(136.dp, 240.dp)
+        val spectrumHeight = (maxHeight - 475.dp).coerceIn(155.dp, 240.dp)
 
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
@@ -99,28 +88,9 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-        // Clock & date header
+        // Telemetry strip & connect prompt
         item(span = { GridItemSpan(columns) }) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onOpenQuickPanel() }
-                        .padding(horizontal = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    Text(
-                        text = clockText,
-                        style = t.displayClock,
-                        color = c.textPrimary
-                    )
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(text = dateText, style = t.titleCard, color = c.textPrimary)
-                        Text(text = uptimeText, style = t.monoData, color = c.accent)
-                    }
-                }
-
                 // Telemetry strip
                 Row(
                     modifier = Modifier
@@ -128,6 +98,7 @@ fun HomeScreen(
                         .clip(RoundedCornerShape(CairnRadii.sm))
                         .background(c.surface)
                         .border(c.borderWidth, c.border, RoundedCornerShape(CairnRadii.sm))
+                        .clickable { onOpenQuickPanel() }
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -388,13 +359,12 @@ fun HomeScreen(
             }
         }
 
-        // 8. RF Channel Spectrum & Waterfall (CAIRN-style, adaptive bottom tile)
+        // 8. WadaMesh-style RF Spectrum & Waterfall tile
         item(span = { GridItemSpan(columns) }) {
             CairnSpectrumTile(
                 session = session,
                 recentPackets = recentPackets,
-                modifier = Modifier.fillMaxWidth().height(spectrumHeight),
-                onClick = onOpenSpectrum
+                modifier = Modifier.fillMaxWidth().height(spectrumHeight)
             )
         }
     }
@@ -405,46 +375,45 @@ fun HomeScreen(
 private fun CairnSpectrumTile(
     session: RadioSessionState,
     recentPackets: List<PacketLogEntity>,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
+    modifier: Modifier = Modifier
 ) {
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
     val freqLabel = session.selfInfo?.let { "${"%.3f".format(Locale.US, it.freqMHz)} MHz" } ?: "---.--- MHz"
-    val noiseDbm = session.radioStats?.noiseFloorDbm ?: -115
+    val rbwLabel = session.selfInfo?.let { "RBW ${it.bwKHz.toInt()}k" } ?: "RBW --"
+    val noiseDbm = session.radioStats?.noiseFloorDbm ?: -134
     val lastRssi = session.radioStats?.lastRssiDbm ?: recentPackets.firstOrNull()?.rssiDbm ?: noiseDbm
+    val peakDbm = recentPackets.take(24).maxOfOrNull { it.rssiDbm } ?: session.radioStats?.lastRssiDbm
 
     CairnCard(
         modifier = modifier,
-        accentOverride = c.accent,
-        onClick = onClick
+        accentOverride = c.accent
     ) {
+        // WadaMesh top bar: RBW, span/CH, peak
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(text = "SPECTRUM · CH", style = t.labelCaps, color = c.accent)
-                Text(text = freqLabel, style = t.monoData, color = c.ok)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(text = rbwLabel, style = t.monoData, color = c.textSecondary)
+                Text(text = "CH $freqLabel", style = t.monoData, color = c.textSecondary)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(text = "live", style = t.monoData.copy(fontSize = 10.sp), color = c.accent)
-                Text(text = "avg", style = t.monoData.copy(fontSize = 10.sp), color = c.textPrimary)
-                Text(text = "peak", style = t.monoData.copy(fontSize = 10.sp), color = c.warn)
-            }
+            Text(
+                text = if (peakDbm != null) "peak $peakDbm" else "peak --",
+                style = t.monoData,
+                color = c.warn
+            )
         }
         Spacer(Modifier.height(4.dp))
 
         val bins = 64
         val packetSamples = remember(recentPackets, noiseDbm, lastRssi) {
-            val base = FloatArray(bins) { noiseDbm.toFloat() }
-            // Center channel energy from live radio stats + recent RX packets
+            val base = FloatArray(bins) { noiseDbm.toFloat().coerceIn(-134f, -80f) }
             val recent = recentPackets.take(bins)
             recent.forEachIndexed { idx, pkt ->
                 val targetBin = ((bins / 2) + ((idx - recent.size / 2) / 2)).coerceIn(2, bins - 3)
                 base[targetBin] = maxOf(base[targetBin], pkt.rssiDbm.toFloat())
-                // Slight skirt around channel center
                 base[targetBin - 1] = maxOf(base[targetBin - 1], (pkt.rssiDbm - 8).toFloat())
                 base[targetBin + 1] = maxOf(base[targetBin + 1], (pkt.rssiDbm - 8).toFloat())
             }
@@ -452,109 +421,126 @@ private fun CairnSpectrumTile(
             base
         }
 
-        // Top spectrum trace (live / avg / peak)
-        Canvas(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(0.58f)
-                .clip(RoundedCornerShape(CairnRadii.xs))
-                .background(Color(0xFF060A0E))
-                .border(1.dp, c.border, RoundedCornerShape(CairnRadii.xs))
+                .weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            val w = size.width
-            val h = size.height
-            fun dbmToY(dbm: Float): Float {
-                val clamped = dbm.coerceIn(-120f, -60f)
-                val norm = (clamped - (-120f)) / 60f
-                return h - (norm * h * 0.88f) - 4f
-            }
-
-            // Horizontal dBm grid lines (-70, -90, -110)
-            listOf(-70f, -90f, -110f).forEach { lvl ->
-                val y = dbmToY(lvl)
-                drawLine(
-                    color = Color.White.copy(alpha = 0.08f),
-                    start = Offset(0f, y),
-                    end = Offset(w, y),
-                    strokeWidth = 1f
-                )
-            }
-
-            // Center CH marker
-            drawLine(
-                color = c.ok.copy(alpha = 0.65f),
-                start = Offset(w / 2f, 0f),
-                end = Offset(w / 2f, h),
-                strokeWidth = 2f
-            )
-
-            // Live step trace + fill
-            val stepW = w / bins
-            val livePath = Path()
-            val fillPath = Path()
-            val avgPath = Path()
-            packetSamples.forEachIndexed { idx, dbm ->
-                val x = idx * stepW
-                val y = dbmToY(dbm)
-                val avgY = dbmToY((dbm + noiseDbm) / 2f)
-                if (idx == 0) {
-                    livePath.moveTo(x, y)
-                    fillPath.moveTo(x, h)
-                    fillPath.lineTo(x, y)
-                    avgPath.moveTo(x, avgY)
-                } else {
-                    livePath.lineTo(x, y)
-                    fillPath.lineTo(x, y)
-                    avgPath.lineTo(x, avgY)
+            // Left dBm axis + rainbow color legend bar (WadaMesh style)
+            Column(
+                modifier = Modifier
+                    .width(28.dp)
+                    .fillMaxHeight(),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.End
+            ) {
+                Column(
+                    modifier = Modifier.weight(0.45f),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                    horizontalAlignment = Alignment.End
+                ) {
+                    Text("-80", style = t.monoData.copy(fontSize = 9.sp), color = c.textSecondary)
+                    Text("-107", style = t.monoData.copy(fontSize = 9.sp), color = c.textSecondary)
+                    Text("-134", style = t.monoData.copy(fontSize = 9.sp), color = c.textSecondary)
                 }
-                if (dbm > noiseDbm + 6f) {
-                    drawCircle(
-                        color = c.warn,
-                        radius = 2.5f,
-                        center = Offset(x + stepW / 2f, y - 3f)
-                    )
-                }
-            }
-            fillPath.lineTo(w, h)
-            fillPath.close()
-
-            drawPath(fillPath, color = c.accent.copy(alpha = 0.18f))
-            drawPath(avgPath, color = c.textPrimary.copy(alpha = 0.65f), style = Stroke(width = 1.5f))
-            drawPath(livePath, color = c.accent, style = Stroke(width = 2.2f))
-        }
-
-        Spacer(Modifier.height(3.dp))
-
-        // Bottom Waterfall
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(0.42f)
-                .clip(RoundedCornerShape(CairnRadii.xs))
-                .background(Color(0xFF140826))
-        ) {
-            val rows = 14
-            val rowH = size.height / rows
-            val colW = size.width / bins
-            for (r in 0 until rows) {
-                val pkt = recentPackets.getOrNull(r)
-                val rowBase = noiseDbm.toFloat()
-                for (col in 0 until bins) {
-                    val isCenter = kotlin.math.abs(col - bins / 2) <= 1
-                    val dbm = if (pkt != null && isCenter) pkt.rssiDbm.toFloat() else rowBase
-                    val norm = ((dbm - (-120f)) / 60f).coerceIn(0f, 1f)
-                    val cellColor = when {
-                        norm > 0.72f -> Color(0xFFFDE047)
-                        norm > 0.50f -> Color(0xFFF59E0B)
-                        norm > 0.30f -> Color(0xFF9D2A6B)
-                        isCenter -> Color(0xFF3A125E)
-                        else -> Color(0xFF190A2E)
+                Spacer(Modifier.height(4.dp))
+                Column(
+                    modifier = Modifier
+                        .weight(0.55f)
+                        .width(10.dp)
+                        .clip(RoundedCornerShape(2.dp)),
+                    verticalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    listOf(
+                        Color(0xFFFF1E1E),
+                        Color(0xFFFFFF00),
+                        Color(0xFF00FF3B),
+                        Color(0xFF00F0FF),
+                        Color(0xFF002BFF)
+                    ).forEach { barCol ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .background(barCol)
+                        )
                     }
-                    drawRect(
-                        color = cellColor,
-                        topLeft = Offset(col * colW, r * rowH),
-                        size = Size(colW + 0.5f, rowH + 0.5f)
-                    )
+                }
+            }
+
+            // Right plots: top cyan line + bottom blue rainbow waterfall
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(0.45f)
+                        .clip(RoundedCornerShape(CairnRadii.xs))
+                        .background(Color(0xFF070C10))
+                        .border(1.dp, c.border, RoundedCornerShape(CairnRadii.xs))
+                ) {
+                    val w = size.width
+                    val h = size.height
+                    fun dbmToY(dbm: Float): Float {
+                        val clamped = dbm.coerceIn(-134f, -80f)
+                        val norm = (clamped - (-134f)) / 54f
+                        return h - (norm * h * 0.88f) - 3f
+                    }
+                    listOf(-80f, -107f, -134f).forEach { lvl ->
+                        val y = dbmToY(lvl)
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.09f),
+                            start = Offset(0f, y),
+                            end = Offset(w, y),
+                            strokeWidth = 1f
+                        )
+                    }
+                    val stepW = w / bins
+                    val livePath = Path()
+                    packetSamples.forEachIndexed { idx, dbm ->
+                        val x = idx * stepW
+                        val y = dbmToY(dbm)
+                        if (idx == 0) livePath.moveTo(x, y) else livePath.lineTo(x, y)
+                    }
+                    drawPath(livePath, color = Color(0xFF22D3EE), style = Stroke(width = 2.0f))
+                }
+
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(0.55f)
+                        .clip(RoundedCornerShape(CairnRadii.xs))
+                        .background(Color(0xFF0012FF))
+                ) {
+                    val rows = 16
+                    val rowH = size.height / rows
+                    val colW = size.width / bins
+                    for (r in 0 until rows) {
+                        val pkt = recentPackets.getOrNull(r)
+                        val rowBase = noiseDbm.toFloat().coerceIn(-134f, -80f)
+                        for (col in 0 until bins) {
+                            val isCenter = kotlin.math.abs(col - bins / 2) <= 2
+                            val dbm = if (pkt != null && isCenter) pkt.rssiDbm.toFloat() else rowBase
+                            val norm = ((dbm - (-134f)) / 54f).coerceIn(0f, 1f)
+                            val cellColor = when {
+                                norm > 0.78f -> Color(0xFFFF1E1E)
+                                norm > 0.58f -> Color(0xFFFFFF00)
+                                norm > 0.40f -> Color(0xFF00FF3B)
+                                norm > 0.24f -> Color(0xFF00F0FF)
+                                else -> Color(0xFF0012FF)
+                            }
+                            drawRect(
+                                color = cellColor,
+                                topLeft = Offset(col * colW, r * rowH),
+                                size = Size(colW + 0.5f, rowH + 0.5f)
+                            )
+                        }
+                    }
                 }
             }
         }

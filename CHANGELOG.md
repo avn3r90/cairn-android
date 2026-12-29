@@ -2,6 +2,11 @@
 
 Wszystkie istotne zmiany w projekcie **CAIRN MeshCore Android** są dokumentowane w tym pliku.
 
+## [0.0.11] - 2026-12-29
+### Zmieniono
+- Usunięto duży zegar i datę z górnej części ekranu głównego (`HomeScreen`).
+- Przeprojektowano kafelek **Spectrum** na styl **WadaMesh** (`RBW`, `CH`, `peak`, oś `-80..-134 dBm`, cyjanowa linia wykresu oraz niebieski waterfall z tęczową skalą kolorów), pozostawiając go jako kafelek na ekranie głównym (bez otwierania na cały ekran).
+
 ## [0.0.10] - 2026-12-29
 ### Dodano
 - Pełnoekranowy widok **Spectrum** (`SpectrumScreen`, otwierany po kliknięciu kafelka `SPECTRUM · CH` na Home) z obsługą orientacji pionowej i poziomej, osią dBm, legendą `live · avg · peak`, przyciskiem `Pauza / Wznów` oraz pełnym wykresem waterfall.

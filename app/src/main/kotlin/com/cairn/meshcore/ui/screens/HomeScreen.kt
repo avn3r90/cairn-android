@@ -80,7 +80,8 @@ fun HomeScreen(
     onOpenQuickPanel: () -> Unit,
     onOpenSpectrum: () -> Unit = {},
     onOpenSelfOnMap: () -> Unit = { onNavigateTab(CairnTab.MAP) },
-    onOpenMentionMessage: (MessageEntity) -> Unit = { onNavigateTab(CairnTab.CHATS) }
+    onOpenMentionMessage: (MessageEntity) -> Unit = { onNavigateTab(CairnTab.CHATS) },
+    onOpenBatterySettings: () -> Unit = onOpenQuickPanel
 ) {
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
@@ -169,7 +170,7 @@ fun HomeScreen(
         item {
             CairnCard(
                 modifier = Modifier.fillMaxWidth().height(108.dp),
-                onClick = onOpenQuickPanel
+                onClick = onOpenBatterySettings
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(CairnIcons.Power, null, tint = c.ok, modifier = Modifier.size(16.dp))

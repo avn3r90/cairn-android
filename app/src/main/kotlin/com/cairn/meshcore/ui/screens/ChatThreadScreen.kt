@@ -147,7 +147,6 @@ fun ChatThreadScreen(
     val composerFocusRequester = remember { FocusRequester() }
     var replyTarget by remember(conversation.key) { mutableStateOf<MessageEntity?>(null) }
     var showLocationSheet by remember { mutableStateOf(false) }
-    var showEmojiPicker by remember { mutableStateOf(false) }
     var selectedMessage by remember { mutableStateOf<MessageEntity?>(null) }
     var readerMessage by remember { mutableStateOf<MessageEntity?>(null) }
     var showChatMenu by remember { mutableStateOf(false) }
@@ -629,8 +628,12 @@ fun ChatThreadScreen(
 
                         val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault())
                             .format(Date(msg.timestampSeconds * 1000L))
-                        val region = msg.scopeRegion?.takeIf { it.isNotBlank() }
-                            ?: defaultScopeRegion?.takeIf { it.isNotBlank() }
+                        val region = if (msg.isOutgoing) {
+                            msg.scopeRegion?.takeIf { it.isNotBlank() }
+                                ?: defaultScopeRegion?.takeIf { it.isNotBlank() }
+                        } else {
+                            msg.scopeRegion?.takeIf { it.isNotBlank() }
+                        }
                         val hashSize = if (msg.pathHashBytes in 1..3) msg.pathHashBytes else pathHashBytes.coerceIn(1, 3)
                         val hopsVal = msg.hopCount ?: 0
                         val metaColor = if (msg.deliveryStatus == 3) c.danger else c.textSecondary
@@ -645,7 +648,7 @@ fun ChatThreadScreen(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = "$timeStr / ${hopsVal}h /",
+                                text = if (msg.isOutgoing) "$timeStr /" else "$timeStr / ${hopsVal}h /",
                                 style = t.monoData.copy(fontSize = 10.sp),
                                 color = metaColor
                             )
@@ -683,7 +686,7 @@ fun ChatThreadScreen(
                                 )
                             }
                             val totalPaths = (if (msg.pathHex.isNotBlank()) 1 else 0) + msg.altPathsCount
-                            if (totalPaths > 1) {
+                            if (!msg.isOutgoing && totalPaths > 1) {
                                 Text(
                                     text = "/",
                                     style = t.monoData.copy(fontSize = 10.sp),
@@ -826,32 +829,6 @@ fun ChatThreadScreen(
             }
         }
 
-        // Optional Emoji drawer above composer
-        if (showEmojiPicker) {
-            val allEmojis = (recentEmojis + ChatHelpers.cairnEmojiPalette).distinct()
-            FlowRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(c.surface)
-                    .padding(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                allEmojis.forEach { emoji ->
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(RoundedCornerShape(CairnRadii.sm))
-                            .background(c.surfaceAlt)
-                            .clickable { setDraftAtEnd(draft.text + emoji) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(text = emoji, fontSize = 20.sp)
-                    }
-                }
-            }
-        }
-
         // Composer bar
         val softWarnColor = if (c.isLight) Color(0xFF9A5B00) else Color(0xFFD9A64A)
         val softDangerColor = if (c.isLight) Color(0xFFB71C1C) else Color(0xFFE57373)
@@ -894,25 +871,10 @@ fun ChatThreadScreen(
                         .border(1.dp, c.border, RoundedCornerShape(CairnRadii.md))
                         .clickable {
                             showLocationSheet = true
-                            showEmojiPicker = false
                         },
                     contentAlignment = Alignment.Center
                 ) {
                     Text("📍", fontSize = 18.sp)
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .clip(RoundedCornerShape(CairnRadii.md))
-                        .background(if (showEmojiPicker) c.accentSoft else c.surface)
-                        .border(1.dp, c.border, RoundedCornerShape(CairnRadii.md))
-                        .clickable {
-                            showEmojiPicker = !showEmojiPicker
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("☺", fontSize = 18.sp, color = c.textPrimary)
                 }
 
                 Box(
@@ -958,7 +920,6 @@ fun ChatThreadScreen(
                             onSendText(draft.text.trim(), null)
                             setDraftAtEnd("")
                             replyTarget = null
-                            showEmojiPicker = false
                         }
                     },
                     enabled = draft.text.isNotBlank() && remainingBytes >= 0,
@@ -1016,6 +977,34 @@ fun ChatThreadScreen(
                         }
                     }
                 }
+                var customEmoji by remember(msg.id) { mutableStateOf("") }
+                OutlinedTextField(
+                    value = customEmoji,
+                    onValueChange = { txt ->
+                        val trimmed = txt.trim()
+                        if (trimmed.isNotEmpty()) {
+                            onReact(msg, trimmed)
+                            selectedMessage = null
+                        } else {
+                            customEmoji = txt
+                        }
+                    },
+                    placeholder = {
+                        Text(
+                            text = if (isPolish) "Własne emoji z klawiatury..." else "Custom system emoji...",
+                            style = t.bodySmall,
+                            color = c.textSecondary
+                        )
+                    },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = c.accent,
+                        unfocusedBorderColor = c.border,
+                        focusedTextColor = c.textPrimary,
+                        unfocusedTextColor = c.textPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
                 CairnCard(modifier = Modifier.fillMaxWidth(), onClick = {
                     triggerReply(msg)
                     selectedMessage = null

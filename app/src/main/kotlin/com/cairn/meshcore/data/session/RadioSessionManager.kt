@@ -1331,6 +1331,12 @@ class RadioSessionManager(
                 val hopCnt = if (m.pathLen == 0xFF) 0 else m.pathLen and 63
                 val prefs = settings.preferences.first()
                 val hashWidth = rxPkt?.pathHashWidth ?: (prefs.pathHashMode + 1).coerceIn(1, 3)
+                val knownRegions = (
+                    prefs.savedRegionsRaw.lines() +
+                        listOf(prefs.defaultFloodScope) +
+                        db.channelDao().observeAll(pid).first().mapNotNull { it.scopeRegion }
+                    ).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                val senderScope = resolveIncomingScopeRegion(rxPkt, knownRegions)
                 val senderName = contact?.name ?: prefixHex.take(8)
                 val existingDup = db.messageDao().findIncomingDuplicate(pid, prefixHex, m.timestampSeconds, body)
                 val inSameChat = isAppInForeground && activeConversationKey == prefixHex
@@ -1349,7 +1355,7 @@ class RadioSessionManager(
                         expectedAckHash = null,
                         packetHashHex = rxPkt?.packetHashHex ?: existingDup?.packetHashHex,
                         pathHex = rxPkt?.pathBytes?.toHex() ?: existingDup?.pathHex ?: "",
-                        scopeRegion = prefs.defaultFloodScope.ifBlank { null },
+                        scopeRegion = senderScope ?: existingDup?.scopeRegion,
                         pathHashBytes = hashWidth,
                         heardCount = rxPkt?.hopCount ?: hopCnt,
                         altPathsCount = existingDup?.altPathsCount ?: 0,
@@ -1385,8 +1391,14 @@ class RadioSessionManager(
                 val hopCnt = if (m.pathLen == 0xFF) 0 else m.pathLen and 63
                 val prefs = settings.preferences.first()
                 val pid = activeProfileId()
-                val channel = db.channelDao().observeAll(pid).first().firstOrNull { it.index == m.channelIndex }
-                val scopeRegion = channel?.scopeRegion?.takeIf { it.isNotBlank() } ?: prefs.defaultFloodScope.ifBlank { null }
+                val channelsForPid = db.channelDao().observeAll(pid).first()
+                val channel = channelsForPid.firstOrNull { it.index == m.channelIndex }
+                val knownRegions = (
+                    prefs.savedRegionsRaw.lines() +
+                        listOf(prefs.defaultFloodScope) +
+                        channelsForPid.mapNotNull { it.scopeRegion }
+                    ).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                val senderScope = resolveIncomingScopeRegion(rxPkt, knownRegions)
                 val hashWidth = rxPkt?.pathHashWidth ?: (prefs.pathHashMode + 1).coerceIn(1, 3)
                 val existingDup = db.messageDao().findIncomingDuplicate(pid, convKey, m.timestampSeconds, body)
                 val inSameChat = isAppInForeground && activeConversationKey == convKey
@@ -1405,7 +1417,7 @@ class RadioSessionManager(
                         expectedAckHash = null,
                         packetHashHex = rxPkt?.packetHashHex ?: existingDup?.packetHashHex,
                         pathHex = rxPkt?.pathBytes?.toHex() ?: existingDup?.pathHex ?: "",
-                        scopeRegion = scopeRegion,
+                        scopeRegion = senderScope ?: existingDup?.scopeRegion,
                         pathHashBytes = hashWidth,
                         heardCount = rxPkt?.hopCount ?: hopCnt,
                         altPathsCount = existingDup?.altPathsCount ?: 0,
@@ -1715,6 +1727,23 @@ class RadioSessionManager(
             lastModified = mod,
             profileId = activeProfileId()
         )
+    }
+
+    private fun resolveIncomingScopeRegion(rxPkt: RawPacket?, knownRegions: List<String>): String? {
+        val codes = rxPkt?.transportCodes ?: return null
+        if (codes.size < 2) return null
+        val c0 = codes[0]
+        val c1 = codes[1]
+        for (region in knownRegions) {
+            val clean = region.trim()
+            if (clean.isEmpty()) continue
+            val key = com.cairn.meshcore.protocol.MeshCoreProtocolHelper.hashtagChannelKey(clean)
+            val expected = com.cairn.meshcore.protocol.MeshCoreProtocolHelper.floodTransportCode(key, rxPkt.payloadType, rxPkt.payload)
+            if (expected[0] == c0 && expected[1] == c1) {
+                return clean
+            }
+        }
+        return null
     }
 
     private fun payloadTypeCode(type: Int): String = when (type) {

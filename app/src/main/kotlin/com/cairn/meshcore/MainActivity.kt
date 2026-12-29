@@ -207,6 +207,7 @@ private fun CairnRootContent(
     var selectedTab by remember { mutableStateOf(CairnTab.HOME) }
     var subRoute by remember { mutableStateOf(SubRoute.NONE) }
     var showQuickPanel by remember { mutableStateOf(false) }
+    var showBatterySettingsDialog by remember { mutableStateOf(false) }
     var showZeroHopSheet by remember { mutableStateOf(false) }
     var activeConversationKey by remember { mutableStateOf<String?>(null) }
     var pendingConversation by remember { mutableStateOf<ConversationSummary?>(null) }
@@ -603,7 +604,8 @@ private fun CairnRootContent(
                                 targetScrollMessageId = msg.id
                                 activeConversationKey = msg.conversationKey
                                 selectedTab = CairnTab.CHATS
-                            }
+                            },
+                            onOpenBatterySettings = { showBatterySettingsDialog = true }
                         )
                         CairnTab.CHATS -> {
                             val currentConv = activeConversation
@@ -1018,6 +1020,20 @@ private fun CairnRootContent(
             onAdvertFlood = { scope.launch { app.sessionManager.sendSelfAdvert(flood = true) } },
             onRefreshTelemetry = { scope.launch { app.sessionManager.refreshTelemetrySnapshot() } },
             onOpenThemes = { subRoute = SubRoute.THEMES }
+        )
+    }
+
+    if (showBatterySettingsDialog) {
+        com.cairn.meshcore.ui.screens.BatterySettingsDialog(
+            prefs = prefs,
+            isPolish = isPolish,
+            onDismiss = { showBatterySettingsDialog = false },
+            onSave = { bType, capMah, notifyLow, threshPct ->
+                scope.launch {
+                    app.settingsDataStore.setBatteryConfig(bType, capMah, notifyLow, threshPct)
+                }
+                showBatterySettingsDialog = false
+            }
         )
     }
 

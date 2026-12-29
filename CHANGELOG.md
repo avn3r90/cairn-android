@@ -2,6 +2,13 @@
 
 Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
 
+## [0.0.36] - 2026-12-29
+### Zmieniono
+- Rozpoznawanie regionu pod przychodzącymi wiadomościami na podstawie `transportCodes` odebranego pakietu (`floodTransportCode`) zamiast podstawiania własnego regionu kanału lub companiona.
+- Usunięto liczbę hopów i wskaźnik alternatywnych ścieżek ze stopki wiadomości nadawanych przez użytkownika.
+- Kliknięcie kafelka **BATERIA** na ekranie głównym otwiera teraz ustawienia akumulatora (`BatterySettingsDialog`: typ ogniwa, pojemność, próg i alert) zamiast szybkiego panelu.
+- Usunięto wbudowaną szufladę emoji z paska pisania na rzecz systemowej klawiatury emoji oraz dodano pole własnego emoji systemowego w reakcjach na wiadomość.
+
 ## [0.0.35] - 2026-12-29
 ### Dodano
 - Usprawnione rozwiązywanie ścieżek `1B`/`2B`/`3B` w `GeoHelpers` (priorytet dla repeaterów/pokoi oraz wybór najbliższego węzła przy kolizji prefiksu).

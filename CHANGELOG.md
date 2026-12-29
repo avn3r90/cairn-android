@@ -2,6 +2,10 @@
 
 Wszystkie istotne zmiany w projekcie **CAIRN MeshCore Android** są dokumentowane w tym pliku.
 
+## [0.0.18] - 2026-12-29
+### Zmieniono
+- Zamieniono oznaczenie typu `CHA` na `COMP` (Companion) we wszystkich miejscach aplikacji (`HomeScreen`, `NodesScreen`, powiadomienia advertów) przez `ContactType.shortLabel()`.
+
 ## [0.0.17] - 2026-12-29
 ### Zmieniono
 - Zmniejszono wysokość głównych kafelków na ekranie `Home` (`108.dp`) i dopasowano rozmiar kafelka `Ostatnie adverty (ADV)` do wolnego miejsca na dole ekranu.

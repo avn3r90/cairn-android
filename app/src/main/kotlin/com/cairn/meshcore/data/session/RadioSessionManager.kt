@@ -1233,7 +1233,7 @@ class RadioSessionManager(
                 )
                 val prefs = settings.preferences.first()
                 if (prefs.notifyAdverts) {
-                    notifyIncomingMessage("Advert · ${c.type.name}", c.name)
+                    notifyIncomingMessage("Advert · ${c.type.shortLabel()}", c.name)
                 }
             }
             is MeshCoreFrame.PushLogRxData -> {

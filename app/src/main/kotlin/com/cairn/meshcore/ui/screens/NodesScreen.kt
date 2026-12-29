@@ -494,7 +494,7 @@ private fun NodeRowCard(
                     border = BorderStroke(1.dp, typeColor)
                 ) {
                     Text(
-                        text = type.name.take(3),
+                        text = type.shortLabel(),
                         style = t.monoData,
                         color = typeColor,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -581,7 +581,7 @@ fun NodeDetailSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(text = node.name, style = t.titlePage, color = c.tabNodes)
                     Text(
-                        text = "${ContactType.fromCode(node.typeCode).name} · ${node.publicKeyHex.take(16).uppercase()}…",
+                        text = "${ContactType.fromCode(node.typeCode).shortLabel()} · ${node.publicKeyHex.take(16).uppercase()}…",
                         style = t.monoData,
                         color = c.textSecondary
                     )

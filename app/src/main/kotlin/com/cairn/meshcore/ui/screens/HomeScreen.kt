@@ -469,7 +469,7 @@ private fun RecentAdvertsTile(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = type.name.take(3),
+                                text = type.shortLabel(),
                                 style = t.monoData.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
                                 color = typeColor
                             )

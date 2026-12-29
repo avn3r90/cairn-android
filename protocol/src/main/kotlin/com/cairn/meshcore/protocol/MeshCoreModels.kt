@@ -17,6 +17,14 @@ enum class ContactType(val code: Int) {
     ROOM(MeshCoreConstants.ADV_TYPE_ROOM),
     SENSOR(MeshCoreConstants.ADV_TYPE_SENSOR);
 
+    fun shortLabel(): String = when (this) {
+        CHAT -> "COMP"
+        REPEATER -> "REP"
+        ROOM -> "ROOM"
+        SENSOR -> "SNS"
+        NONE -> "---"
+    }
+
     companion object {
         fun fromCode(code: Int): ContactType = entries.firstOrNull { it.code == code } ?: NONE
     }

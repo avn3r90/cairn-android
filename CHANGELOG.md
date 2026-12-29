@@ -2,6 +2,10 @@
 
 Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
 
+## [0.0.43] - 2026-12-29
+### Zmieniono
+- Dla wiadomości przychodzących (kanały i PW), które dotarły z `0` skoków (`0h`), zamiast `0h` wyświetlane jest na zielono słowo `bezpośrednio` (`direct`).
+
 ## [0.0.42] - 2026-12-29
 ### Dodano
 - Pasek postępu synchronizacji u góry aplikacji po połączeniu z companionem (wyświetlający bieżący etap: urządzenie, konfiguracja, kontakty, kanały, wiadomości, telemetria oraz procent postępu).

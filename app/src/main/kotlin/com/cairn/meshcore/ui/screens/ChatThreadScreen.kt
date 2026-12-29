@@ -648,10 +648,30 @@ fun ChatThreadScreen(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = if (msg.isOutgoing) "$timeStr /" else "$timeStr / ${hopsVal}h /",
+                                text = "$timeStr /",
                                 style = t.monoData.copy(fontSize = 10.sp),
                                 color = metaColor
                             )
+                            if (!msg.isOutgoing) {
+                                if (hopsVal == 0) {
+                                    Text(
+                                        text = if (isPolish) "bezpośrednio" else "direct",
+                                        style = t.monoData.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                        color = c.ok
+                                    )
+                                    Text(
+                                        text = "/",
+                                        style = t.monoData.copy(fontSize = 10.sp),
+                                        color = metaColor
+                                    )
+                                } else {
+                                    Text(
+                                        text = "${hopsVal}h /",
+                                        style = t.monoData.copy(fontSize = 10.sp),
+                                        color = metaColor
+                                    )
+                                }
+                            }
                             Text(
                                 text = "${hashSize}B",
                                 style = t.monoData.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),

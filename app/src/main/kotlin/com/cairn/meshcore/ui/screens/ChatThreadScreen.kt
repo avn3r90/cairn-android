@@ -1,6 +1,15 @@
 package com.cairn.meshcore.ui.screens
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.LocationManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -56,6 +65,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +77,7 @@ import com.cairn.meshcore.data.geo.GeoHelpers
 import com.cairn.meshcore.data.local.ContactEntity
 import com.cairn.meshcore.data.local.MessageEntity
 import com.cairn.meshcore.protocol.MeshCoreProtocolHelper
+import com.cairn.meshcore.protocol.SelfInfo
 import com.cairn.meshcore.ui.components.CairnCard
 import com.cairn.meshcore.ui.theme.CairnRadii
 import com.cairn.meshcore.ui.theme.LocalCairnColors
@@ -84,7 +95,7 @@ fun ChatThreadScreen(
     conversation: ConversationSummary,
     messages: List<MessageEntity>,
     selfName: String?,
-    quickReplies: List<String>,
+    selfInfo: SelfInfo? = null,
     recentEmojis: List<String>,
     contacts: List<ContactEntity> = emptyList(),
     pathHashBytes: Int = 1,
@@ -109,7 +120,7 @@ fun ChatThreadScreen(
 
     var draft by remember(conversation.key) { mutableStateOf("") }
     var replyTarget by remember(conversation.key) { mutableStateOf<MessageEntity?>(null) }
-    var showQuickReplies by remember { mutableStateOf(false) }
+    var showLocationSheet by remember { mutableStateOf(false) }
     var showEmojiPicker by remember { mutableStateOf(false) }
     var selectedMessage by remember { mutableStateOf<MessageEntity?>(null) }
     var readerMessage by remember { mutableStateOf<MessageEntity?>(null) }
@@ -430,7 +441,7 @@ fun ChatThreadScreen(
             }
         }
 
-        // Optional Emoji or Quick Reply drawer above composer
+        // Optional Emoji drawer above composer
         if (showEmojiPicker) {
             val allEmojis = (recentEmojis + ChatHelpers.cairnEmojiPalette).distinct()
             FlowRow(
@@ -451,33 +462,6 @@ fun ChatThreadScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(text = emoji, fontSize = 20.sp)
-                    }
-                }
-            }
-        }
-
-        if (showQuickReplies) {
-            FlowRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(c.surface)
-                    .padding(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                quickReplies.forEach { preset ->
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(CairnRadii.sm))
-                            .background(c.surfaceAlt)
-                            .border(1.dp, c.border, RoundedCornerShape(CairnRadii.sm))
-                            .clickable {
-                                draft = if (draft.isBlank()) preset else "$draft $preset"
-                                showQuickReplies = false
-                            }
-                            .padding(horizontal = 10.dp, vertical = 8.dp)
-                    ) {
-                        Text(text = preset, style = t.bodySmall, color = c.textPrimary)
                     }
                 }
             }
@@ -508,15 +492,15 @@ fun ChatThreadScreen(
                     modifier = Modifier
                         .size(42.dp)
                         .clip(RoundedCornerShape(CairnRadii.md))
-                        .background(if (showQuickReplies) c.accentSoft else c.surface)
+                        .background(if (showLocationSheet) c.accentSoft else c.surface)
                         .border(1.dp, c.border, RoundedCornerShape(CairnRadii.md))
                         .clickable {
-                            showQuickReplies = !showQuickReplies
+                            showLocationSheet = true
                             showEmojiPicker = false
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("Aa", style = t.titleCard, color = c.textPrimary)
+                    Text("📍", fontSize = 18.sp)
                 }
 
                 Box(
@@ -527,7 +511,6 @@ fun ChatThreadScreen(
                         .border(1.dp, c.border, RoundedCornerShape(CairnRadii.md))
                         .clickable {
                             showEmojiPicker = !showEmojiPicker
-                            showQuickReplies = false
                         },
                     contentAlignment = Alignment.Center
                 ) {
@@ -572,7 +555,6 @@ fun ChatThreadScreen(
                             draft = ""
                             replyTarget = null
                             showEmojiPicker = false
-                            showQuickReplies = false
                         }
                     },
                     enabled = draft.isNotBlank() && remainingBytes >= 0,
@@ -584,6 +566,22 @@ fun ChatThreadScreen(
                 }
             }
         }
+    }
+
+    if (showLocationSheet) {
+        LocationShareSheet(
+            selfInfo = selfInfo,
+            isPolish = isPolish,
+            onDismiss = { showLocationSheet = false },
+            onInsert = { text ->
+                draft = if (draft.isBlank()) text else "$draft $text"
+                showLocationSheet = false
+            },
+            onSendNow = { text ->
+                onSendText(text, null)
+                showLocationSheet = false
+            }
+        )
     }
 
     // Message Actions Sheet
@@ -819,4 +817,177 @@ private fun dayLabel(epochSeconds: Long, isPolish: Boolean): String {
     } else {
         SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date(epochSeconds * 1000L))
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LocationShareSheet(
+    selfInfo: SelfInfo?,
+    isPolish: Boolean,
+    onDismiss: () -> Unit,
+    onInsert: (String) -> Unit,
+    onSendNow: (String) -> Unit
+) {
+    val c = LocalCairnColors.current
+    val t = LocalCairnTypography.current
+    val context = LocalContext.current
+
+    val hasCompanionLoc = selfInfo != null && (selfInfo.latitude != 0.0 || selfInfo.longitude != 0.0)
+    val companionCoords = if (hasCompanionLoc) {
+        "📍 ${"%.5f".format(Locale.US, selfInfo!!.latitude)}, ${"%.5f".format(Locale.US, selfInfo.longitude)}"
+    } else null
+
+    var phoneCoords by remember { mutableStateOf<String?>(null) }
+    var gpsStatus by remember { mutableStateOf<String?>(null) }
+
+    fun queryPhoneGps() {
+        val loc = getBestLastKnownLocation(context)
+        if (loc != null) {
+            phoneCoords = "📍 ${"%.5f".format(Locale.US, loc.latitude)}, ${"%.5f".format(Locale.US, loc.longitude)}"
+            gpsStatus = null
+        } else {
+            gpsStatus = if (isPolish) "Brak aktualnego fixa GPS w telefonie — włącz GPS i spróbuj ponownie." else "No GPS fix available."
+        }
+    }
+
+    val permLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            queryPhoneGps()
+        } else {
+            gpsStatus = if (isPolish) "Brak zgody na lokalizację GPS." else "Location permission denied."
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = c.surface,
+        contentColor = c.textPrimary
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = if (isPolish) "Udostępnij lokalizację" else "Share location",
+                style = t.titlePage,
+                color = c.accent
+            )
+
+            // 1. Companion location
+            CairnCard(modifier = Modifier.fillMaxWidth(), accentOverride = c.tabMap) {
+                Text(
+                    text = if (isPolish) "LOKALIZACJA RADIA COMPANION" else "COMPANION RADIO LOCATION",
+                    style = t.labelCaps,
+                    color = c.tabMap
+                )
+                Spacer(Modifier.height(4.dp))
+                if (companionCoords != null) {
+                    Text(text = companionCoords, style = t.monoData, color = c.textPrimary)
+                    Spacer(Modifier.height(8.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { onInsert(companionCoords) },
+                            colors = ButtonDefaults.buttonColors(containerColor = c.surfaceAlt, contentColor = c.accent),
+                            shape = RoundedCornerShape(CairnRadii.sm),
+                            modifier = Modifier.weight(1f).height(42.dp)
+                        ) {
+                            Text(if (isPolish) "Wstaw" else "Insert", style = t.titleCard)
+                        }
+                        Button(
+                            onClick = { onSendNow(companionCoords) },
+                            colors = ButtonDefaults.buttonColors(containerColor = c.tabMap, contentColor = c.onAccent),
+                            shape = RoundedCornerShape(CairnRadii.sm),
+                            modifier = Modifier.weight(1f).height(42.dp)
+                        ) {
+                            Text(if (isPolish) "Wyślij" else "Send", style = t.titleCard)
+                        }
+                    }
+                } else {
+                    Text(
+                        text = if (isPolish) "Brak ustawionej pozycji na radiu Companion." else "No position set on Companion radio.",
+                        style = t.bodySmall,
+                        color = c.textSecondary
+                    )
+                }
+            }
+
+            // 2. Phone GPS location
+            CairnCard(modifier = Modifier.fillMaxWidth(), accentOverride = c.accent) {
+                Text(
+                    text = if (isPolish) "GPS TELEFONU" else "PHONE GPS",
+                    style = t.labelCaps,
+                    color = c.accent
+                )
+                Spacer(Modifier.height(4.dp))
+                if (phoneCoords != null) {
+                    Text(text = phoneCoords!!, style = t.monoData, color = c.ok)
+                    Spacer(Modifier.height(8.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { onInsert(phoneCoords!!) },
+                            colors = ButtonDefaults.buttonColors(containerColor = c.surfaceAlt, contentColor = c.accent),
+                            shape = RoundedCornerShape(CairnRadii.sm),
+                            modifier = Modifier.weight(1f).height(42.dp)
+                        ) {
+                            Text(if (isPolish) "Wstaw" else "Insert", style = t.titleCard)
+                        }
+                        Button(
+                            onClick = { onSendNow(phoneCoords!!) },
+                            colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                            shape = RoundedCornerShape(CairnRadii.sm),
+                            modifier = Modifier.weight(1f).height(42.dp)
+                        ) {
+                            Text(if (isPolish) "Wyślij" else "Send", style = t.titleCard)
+                        }
+                    }
+                } else {
+                    if (gpsStatus != null) {
+                        Text(text = gpsStatus!!, style = t.bodySmall, color = c.warn)
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    Button(
+                        onClick = {
+                            val fineOk = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                            val coarseOk = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                            if (fineOk || coarseOk) {
+                                queryPhoneGps()
+                            } else {
+                                permLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.ACCESS_FINE_LOCATION,
+                                        Manifest.permission.ACCESS_COARSE_LOCATION
+                                    )
+                                )
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                        shape = RoundedCornerShape(CairnRadii.sm),
+                        modifier = Modifier.fillMaxWidth().height(44.dp)
+                    ) {
+                        Text(if (isPolish) "Pobierz z GPS telefonu" else "Get from phone GPS", style = t.titleCard)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@SuppressLint("MissingPermission")
+private fun getBestLastKnownLocation(context: Context): android.location.Location? {
+    val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+    val providers = listOf(
+        LocationManager.GPS_PROVIDER,
+        LocationManager.NETWORK_PROVIDER,
+        LocationManager.PASSIVE_PROVIDER
+    )
+    return providers
+        .mapNotNull { p -> runCatching { lm.getLastKnownLocation(p) }.getOrNull() }
+        .maxByOrNull { it.time }
 }

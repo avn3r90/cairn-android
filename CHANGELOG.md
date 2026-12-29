@@ -2,6 +2,11 @@
 
 Wszystkie istotne zmiany w projekcie **CAIRN MeshCore Android** są dokumentowane w tym pliku.
 
+## [0.0.13] - 2026-12-29
+### Zmieniono
+- Usunięto przycisk i szufladę „Szybkie odpowiedzi” (`Aa`) z ekranu rozmowy (`ChatThreadScreen`).
+- Dodano przycisk lokalizacji (`📍`) w pasku wpisywania wiadomości umożliwiający udostępnienie lokalizacji ustawionej na radiu Companion lub pobranie bieżącej lokalizacji z GPS telefonu (wstawienie do pola lub natychmiastowe wysłanie).
+
 ## [0.0.12] - 2026-12-29
 ### Zmieniono
 - Na ekranie **Mapa** (`MapScreen`) węzły są teraz domyślnie wyświetlane jako kolorowe kropki (z możliwością włączenia etykiet nazw przyciskiem `Nazwy`).

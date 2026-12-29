@@ -434,7 +434,7 @@ private fun CairnRootContent(
                                     conversation = currentConv,
                                     messages = threadMessages,
                                     selfName = session.selfInfo?.nodeName,
-                                    quickReplies = quickReplies,
+                                    selfInfo = session.selfInfo,
                                     recentEmojis = recentEmojis,
                                     contacts = contacts,
                                     pathHashBytes = (prefs.pathHashMode + 1).coerceIn(1, 3),

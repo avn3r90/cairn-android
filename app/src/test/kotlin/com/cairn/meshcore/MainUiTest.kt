@@ -171,7 +171,6 @@ class MainUiTest {
                     conversation = conv,
                     messages = listOf(msg),
                     selfName = "Me",
-                    quickReplies = ChatHelpers.defaultQuickRepliesPl,
                     recentEmojis = ChatHelpers.defaultQuickEmojis,
                     isPolish = true,
                     onMarkRead = {},
@@ -187,7 +186,7 @@ class MainUiTest {
             }
         }
         composeRule.onNodeWithText("Test sygnału ąęółżźćń").assertIsDisplayed()
-        composeRule.onNodeWithText("Aa").assertIsDisplayed()
+        composeRule.onNodeWithText("📍").assertIsDisplayed()
     }
 
     @Test

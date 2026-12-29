@@ -26,7 +26,7 @@ Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym p
 
 ## [0.0.31] - 2026-12-29
 ### Dodano
-- Rozbudowany 3-zakładkowy panel administracji repeaterem (RPT) na wzór `meshcore-open` i oficjalnego klienta MeshCore: **Przegląd** (szybkie akcje, status, telemetria CayenneLPP, ostatnie odpowiedzi), **Ustawienia RPT** (pogrupowane formularze `get`/`set` dla parametrów podstawowych, radia LoRa, lokalizacji/advertów i haseł) oraz **CLI + Polecenia** (konsola + przeszukiwalny katalog gotowych poleceń w kategoriach).
+- Rozbudowany 3-zakładkowy panel administracji repeaterem (RPT): **Przegląd** (szybkie akcje, status, telemetria CayenneLPP, ostatnie odpowiedzi), **Ustawienia RPT** (pogrupowane formularze `get`/`set` dla parametrów podstawowych, radia LoRa, lokalizacji/advertów i haseł) oraz **CLI + Polecenia** (konsola + przeszukiwalny katalog gotowych poleceń w kategoriach).
 - Cache odpowiedzi `get <klucz>` oraz wskaźnik uprawnień sesji (`ADMIN` / `GOŚĆ`) w `RadioSessionManager`.
 - Uporządkowany `README.md` z podsumowaniem projektu, nawiązaniem stylistycznym do CAIRN, pełną listą funkcji oraz zrzutami ekranu w `docs/screenshots/`.
 
@@ -40,7 +40,7 @@ Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym p
 
 ## [0.0.29] - 2026-12-29
 ### Dodano
-- Kopia zapasowa i przywracanie w **Ustawieniach** (`BackupCodec` + `BackupDialog`): pełna zgodność z oficjalnym formatem MeshCore JSON oraz formatem `meshcore-open` (w tym szyfrowaniem `AES-256-GCM` + `PBKDF2-HMAC-SHA256`, 310 000 iteracji). Obsługuje eksport i przywracanie tożsamości i klucza prywatnego (`CMD_EXPORT_PRIVATE_KEY` / `CMD_IMPORT_PRIVATE_KEY`), ustawień radia, pozycji GPS, kanałów i kontaktów.
+- Kopia zapasowa i przywracanie w **Ustawieniach** (`BackupCodec` + `BackupDialog`): pełna zgodność z oficjalnym formatem MeshCore JSON (w tym szyfrowanie `AES-256-GCM` + `PBKDF2-HMAC-SHA256`, 310 000 iteracji). Obsługuje eksport i przywracanie tożsamości i klucza prywatnego (`CMD_EXPORT_PRIVATE_KEY` / `CMD_IMPORT_PRIVATE_KEY`), ustawień radia, pozycji GPS, kanałów i kontaktów.
 
 ## [0.0.28] - 2026-12-29
 ### Zmieniono
@@ -86,7 +86,7 @@ Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym p
 
 ## [0.0.22] - 2026-12-29
 ### Naprawiono
-- Przebudowano obsługę danych węzłów na wzór `meshcore-open`:
+- Przebudowano obsługę danych węzłów:
   - Dodano `CMD_GET_CONTACT_BY_KEY` oraz odświeżanie kontaktu po `PushAdvert` (`0x80`) i `PushPathUpdated` (`0x81`).
   - Poprawiono dekodowanie `outPathHex` dla ścieżek `1B`/`2B`/`3B` (również w `PushNewAdvert`) oraz maskowanie `outPathLen and 63` w filtrach skoków i wyświetlaniu trasy (`X hop · 1B/2B/3B`).
   - Zastosowano `resolveContactLastSeen` (`max(lastAdvertTimestamp, lastModified)`) oraz `formatContactLastSeen` (`teraz` dla `< 5 min` zamiast `0s temu`).

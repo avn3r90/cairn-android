@@ -45,7 +45,7 @@
 
 ### 5. Konfiguracja radia, regiony i kopia zapasowa
 - **Radio LoRa**: presety regionalne, ręczna konfiguracja (`MHz`, `BW`, `SF`, `CR`, `TX dBm`), wybór rozmiaru hasha ścieżki (`1B`/`2B`/`3B`), tożsamość i GPS, `Auto-Add`, domyślny region flood i masowe przypisywanie regionów do kanałów.
-- **Kopia zapasowa**: eksport i import w formacie JSON w pełni zgodnym z oficjalnym klientem MeshCore oraz `meshcore-open` (w tym szyfrowanie `AES-256-GCM` + `PBKDF2-HMAC-SHA256`, eksport/import klucza prywatnego, ustawień radia, GPS, kanałów i kontaktów).
+- **Kopia zapasowa**: eksport i import w formacie JSON w pełni zgodnym z oficjalnym klientem MeshCore (w tym szyfrowanie `AES-256-GCM` + `PBKDF2-HMAC-SHA256`, eksport/import klucza prywatnego, ustawień radia, GPS, kanałów i kontaktów).
 - **Wygląd CAIRN**: 9 motywów kolorystycznych (m.in. `Dark`, wysokokontrastowy `Sunlight`, nocny `Night`, `Neon`, `Cartoon`) oraz interfejs w języku polskim i angielskim.
 
 ---
@@ -61,6 +61,6 @@
 ```
 
 ## Licencje
-- MeshCore, CAIRN, `meshcore-open`, `usb-serial-for-android`: MIT
+- MeshCore, CAIRN, `usb-serial-for-android`: MIT
 - `osmdroid`: Apache 2.0
 - `Montserrat`, `JetBrains Mono`: SIL Open Font License 1.1 (szczegóły w [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md))

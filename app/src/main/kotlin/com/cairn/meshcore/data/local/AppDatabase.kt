@@ -12,9 +12,9 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import kotlinx.coroutines.flow.Flow
 
-@Entity(tableName = "contacts")
+@Entity(tableName = "contacts", primaryKeys = ["profileId", "publicKeyHex"])
 data class ContactEntity(
-    @PrimaryKey val publicKeyHex: String,
+    val publicKeyHex: String,
     val prefixHex: String,
     val name: String,
     val typeCode: Int,
@@ -25,21 +25,23 @@ data class ContactEntity(
     val latitude: Double?,
     val longitude: Double?,
     val lastModified: Long,
-    val isBlocked: Boolean = false
+    val isBlocked: Boolean = false,
+    val profileId: String = ""
 )
 
-@Entity(tableName = "channels")
+@Entity(tableName = "channels", primaryKeys = ["profileId", "index"])
 data class ChannelEntity(
-    @PrimaryKey val index: Int,
+    val index: Int,
     val name: String,
     val secretHex: String,
     val isMuted: Boolean = false,
-    val scopeRegion: String? = null
+    val scopeRegion: String? = null,
+    val profileId: String = ""
 )
 
-@Entity(tableName = "messages")
+@Entity(tableName = "messages", primaryKeys = ["profileId", "id"])
 data class MessageEntity(
-    @PrimaryKey val id: String,
+    val id: String,
     val conversationKey: String, // contact pubKeyHex (or 12-char prefix) or "ch:<idx>"
     val isChannel: Boolean,
     val senderName: String?,
@@ -60,7 +62,8 @@ data class MessageEntity(
     val altPathsJson: String = "",
     val snrDb: Double? = null,
     val hopCount: Int? = null,
-    val isRead: Boolean = false
+    val isRead: Boolean = false,
+    val profileId: String = ""
 )
 
 @Entity(tableName = "packet_logs")
@@ -74,7 +77,8 @@ data class PacketLogEntity(
     val rssiDbm: Int,
     val snrDb: Double,
     val packetHashHex: String,
-    val summary: String
+    val summary: String,
+    val profileId: String = ""
 )
 
 @Entity(tableName = "battery_samples")
@@ -82,16 +86,17 @@ data class BatterySampleEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val timestampMs: Long,
     val millivolts: Int,
-    val percent: Int
+    val percent: Int,
+    val profileId: String = ""
 )
 
 @Dao
 interface ContactDao {
-    @Query("SELECT * FROM contacts ORDER BY isBlocked ASC, lastAdvertTimestamp DESC")
-    fun observeAll(): Flow<List<ContactEntity>>
+    @Query("SELECT * FROM contacts WHERE profileId = :profileId ORDER BY isBlocked ASC, lastAdvertTimestamp DESC")
+    fun observeAll(profileId: String): Flow<List<ContactEntity>>
 
-    @Query("SELECT * FROM contacts WHERE publicKeyHex = :key OR prefixHex = :key LIMIT 1")
-    suspend fun findByKeyOrPrefix(key: String): ContactEntity?
+    @Query("SELECT * FROM contacts WHERE profileId = :profileId AND (publicKeyHex = :key OR prefixHex = :key) LIMIT 1")
+    suspend fun findByKeyOrPrefix(profileId: String, key: String): ContactEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(contacts: List<ContactEntity>)
@@ -99,63 +104,64 @@ interface ContactDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(contact: ContactEntity)
 
-    @Query("UPDATE contacts SET flags = :flags WHERE publicKeyHex = :pubKeyHex")
-    suspend fun setFlags(pubKeyHex: String, flags: Int)
+    @Query("UPDATE contacts SET flags = :flags WHERE profileId = :profileId AND publicKeyHex = :pubKeyHex")
+    suspend fun setFlags(profileId: String, pubKeyHex: String, flags: Int)
 
-    @Query("UPDATE contacts SET outPathLen = :outPathLen, outPathHex = :outPathHex WHERE publicKeyHex = :pubKeyHex")
-    suspend fun setPath(pubKeyHex: String, outPathLen: Int, outPathHex: String)
+    @Query("UPDATE contacts SET outPathLen = :outPathLen, outPathHex = :outPathHex WHERE profileId = :profileId AND publicKeyHex = :pubKeyHex")
+    suspend fun setPath(profileId: String, pubKeyHex: String, outPathLen: Int, outPathHex: String)
 
-    @Query("DELETE FROM contacts WHERE publicKeyHex = :pubKeyHex")
-    suspend fun deleteByPubKey(pubKeyHex: String)
+    @Query("DELETE FROM contacts WHERE profileId = :profileId AND publicKeyHex = :pubKeyHex")
+    suspend fun deleteByPubKey(profileId: String, pubKeyHex: String)
 
-    @Query("DELETE FROM contacts")
-    suspend fun clearAll()
+    @Query("DELETE FROM contacts WHERE profileId = :profileId")
+    suspend fun clearAll(profileId: String)
 }
 
 @Dao
 interface ChannelDao {
-    @Query("SELECT * FROM channels ORDER BY `index` ASC")
-    fun observeAll(): Flow<List<ChannelEntity>>
+    @Query("SELECT * FROM channels WHERE profileId = :profileId ORDER BY `index` ASC")
+    fun observeAll(profileId: String): Flow<List<ChannelEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(channel: ChannelEntity)
 
-    @Query("UPDATE channels SET isMuted = :muted WHERE `index` = :index")
-    suspend fun setMuted(index: Int, muted: Boolean)
+    @Query("UPDATE channels SET isMuted = :muted WHERE profileId = :profileId AND `index` = :index")
+    suspend fun setMuted(profileId: String, index: Int, muted: Boolean)
 
-    @Query("UPDATE channels SET scopeRegion = :region WHERE `index` = :index")
-    suspend fun setScope(index: Int, region: String?)
+    @Query("UPDATE channels SET scopeRegion = :region WHERE profileId = :profileId AND `index` = :index")
+    suspend fun setScope(profileId: String, index: Int, region: String?)
 
-    @Query("DELETE FROM channels WHERE `index` = :index")
-    suspend fun deleteByIndex(index: Int)
+    @Query("DELETE FROM channels WHERE profileId = :profileId AND `index` = :index")
+    suspend fun deleteByIndex(profileId: String, index: Int)
 }
 
 @Dao
 interface MessageDao {
-    @Query("SELECT * FROM messages ORDER BY timestampSeconds DESC LIMIT 2000")
-    fun observeRecent(): Flow<List<MessageEntity>>
+    @Query("SELECT * FROM messages WHERE profileId = :profileId ORDER BY timestampSeconds DESC LIMIT 2000")
+    fun observeRecent(profileId: String): Flow<List<MessageEntity>>
 
-    @Query("SELECT * FROM messages WHERE conversationKey = :conversationKey ORDER BY timestampSeconds ASC")
-    fun observeConversation(conversationKey: String): Flow<List<MessageEntity>>
+    @Query("SELECT * FROM messages WHERE profileId = :profileId AND conversationKey = :conversationKey ORDER BY timestampSeconds ASC")
+    fun observeConversation(profileId: String, conversationKey: String): Flow<List<MessageEntity>>
 
-    @Query("SELECT COUNT(*) FROM messages WHERE isRead = 0 AND isOutgoing = 0")
-    fun observeUnreadCount(): Flow<Int>
+    @Query("SELECT COUNT(*) FROM messages WHERE profileId = :profileId AND isRead = 0 AND isOutgoing = 0")
+    fun observeUnreadCount(profileId: String): Flow<Int>
 
-    @Query("SELECT * FROM messages WHERE id = :id LIMIT 1")
-    suspend fun getById(id: String): MessageEntity?
+    @Query("SELECT * FROM messages WHERE profileId = :profileId AND id = :id LIMIT 1")
+    suspend fun getById(profileId: String, id: String): MessageEntity?
 
-    @Query("SELECT * FROM messages WHERE expectedAckHash = :ackHash AND isOutgoing = 1 LIMIT 1")
-    suspend fun findByAckHash(ackHash: Long): MessageEntity?
+    @Query("SELECT * FROM messages WHERE profileId = :profileId AND expectedAckHash = :ackHash AND isOutgoing = 1 LIMIT 1")
+    suspend fun findByAckHash(profileId: String, ackHash: Long): MessageEntity?
 
-    @Query("SELECT * FROM messages WHERE packetHashHex = :packetHashHex LIMIT 1")
-    suspend fun findByPacketHash(packetHashHex: String): MessageEntity?
+    @Query("SELECT * FROM messages WHERE profileId = :profileId AND packetHashHex = :packetHashHex LIMIT 1")
+    suspend fun findByPacketHash(profileId: String, packetHashHex: String): MessageEntity?
 
     @Query(
-        "SELECT * FROM messages WHERE conversationKey = :conversationKey " +
+        "SELECT * FROM messages WHERE profileId = :profileId AND conversationKey = :conversationKey " +
             "AND isOutgoing = 0 AND timestampSeconds = :timestampSeconds " +
             "AND text = :text LIMIT 1"
     )
     suspend fun findIncomingDuplicate(
+        profileId: String,
         conversationKey: String,
         timestampSeconds: Long,
         text: String
@@ -164,38 +170,38 @@ interface MessageDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(message: MessageEntity)
 
-    @Query("UPDATE messages SET isRead = 1 WHERE conversationKey = :conversationKey")
-    suspend fun markConversationRead(conversationKey: String)
+    @Query("UPDATE messages SET isRead = 1 WHERE profileId = :profileId AND conversationKey = :conversationKey")
+    suspend fun markConversationRead(profileId: String, conversationKey: String)
 
-    @Query("UPDATE messages SET isRead = 1")
-    suspend fun markAllRead()
+    @Query("UPDATE messages SET isRead = 1 WHERE profileId = :profileId")
+    suspend fun markAllRead(profileId: String)
 
-    @Query("UPDATE messages SET heardCount = heardCount + 1 WHERE id = :id")
-    suspend fun incrementHeard(id: String)
+    @Query("UPDATE messages SET heardCount = heardCount + 1 WHERE profileId = :profileId AND id = :id")
+    suspend fun incrementHeard(profileId: String, id: String)
 
-    @Query("DELETE FROM messages WHERE id = :id")
-    suspend fun deleteById(id: String)
+    @Query("DELETE FROM messages WHERE profileId = :profileId AND id = :id")
+    suspend fun deleteById(profileId: String, id: String)
 
-    @Query("DELETE FROM messages WHERE conversationKey = :conversationKey")
-    suspend fun deleteConversation(conversationKey: String)
+    @Query("DELETE FROM messages WHERE profileId = :profileId AND conversationKey = :conversationKey")
+    suspend fun deleteConversation(profileId: String, conversationKey: String)
 }
 
 @Dao
 interface PacketLogDao {
-    @Query("SELECT * FROM packet_logs ORDER BY timestampMs DESC LIMIT 2000")
-    fun observeRecent(): Flow<List<PacketLogEntity>>
+    @Query("SELECT * FROM packet_logs WHERE profileId = :profileId ORDER BY timestampMs DESC LIMIT 2000")
+    fun observeRecent(profileId: String): Flow<List<PacketLogEntity>>
 
     @Insert
     suspend fun insert(log: PacketLogEntity)
 
-    @Query("DELETE FROM packet_logs WHERE id NOT IN (SELECT id FROM packet_logs ORDER BY timestampMs DESC LIMIT 2048)")
-    suspend fun trimToLimit()
+    @Query("DELETE FROM packet_logs WHERE profileId = :profileId AND id NOT IN (SELECT id FROM packet_logs WHERE profileId = :profileId ORDER BY timestampMs DESC LIMIT 2048)")
+    suspend fun trimToLimit(profileId: String)
 }
 
 @Dao
 interface BatteryDao {
-    @Query("SELECT * FROM battery_samples ORDER BY timestampMs DESC LIMIT 500")
-    fun observeRecent(): Flow<List<BatterySampleEntity>>
+    @Query("SELECT * FROM battery_samples WHERE profileId = :profileId ORDER BY timestampMs DESC LIMIT 500")
+    fun observeRecent(profileId: String): Flow<List<BatterySampleEntity>>
 
     @Insert
     suspend fun insert(sample: BatterySampleEntity)
@@ -209,7 +215,7 @@ interface BatteryDao {
         PacketLogEntity::class,
         BatterySampleEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -238,6 +244,34 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : androidx.room.migration.Migration(4, 5) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `contacts_new` (`publicKeyHex` TEXT NOT NULL, `prefixHex` TEXT NOT NULL, `name` TEXT NOT NULL, `typeCode` INTEGER NOT NULL, `flags` INTEGER NOT NULL, `outPathLen` INTEGER NOT NULL, `outPathHex` TEXT NOT NULL, `lastAdvertTimestamp` INTEGER NOT NULL, `latitude` REAL, `longitude` REAL, `lastModified` INTEGER NOT NULL, `isBlocked` INTEGER NOT NULL, `profileId` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`profileId`, `publicKeyHex`))"
+                )
+                db.execSQL("INSERT INTO `contacts_new` (`publicKeyHex`, `prefixHex`, `name`, `typeCode`, `flags`, `outPathLen`, `outPathHex`, `lastAdvertTimestamp`, `latitude`, `longitude`, `lastModified`, `isBlocked`, `profileId`) SELECT `publicKeyHex`, `prefixHex`, `name`, `typeCode`, `flags`, `outPathLen`, `outPathHex`, `lastAdvertTimestamp`, `latitude`, `longitude`, `lastModified`, `isBlocked`, '' FROM `contacts`")
+                db.execSQL("DROP TABLE `contacts`")
+                db.execSQL("ALTER TABLE `contacts_new` RENAME TO `contacts`")
+
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `channels_new` (`index` INTEGER NOT NULL, `name` TEXT NOT NULL, `secretHex` TEXT NOT NULL, `isMuted` INTEGER NOT NULL, `scopeRegion` TEXT, `profileId` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`profileId`, `index`))"
+                )
+                db.execSQL("INSERT INTO `channels_new` (`index`, `name`, `secretHex`, `isMuted`, `scopeRegion`, `profileId`) SELECT `index`, `name`, `secretHex`, `isMuted`, `scopeRegion`, '' FROM `channels`")
+                db.execSQL("DROP TABLE `channels`")
+                db.execSQL("ALTER TABLE `channels_new` RENAME TO `channels`")
+
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `messages_new` (`id` TEXT NOT NULL, `conversationKey` TEXT NOT NULL, `isChannel` INTEGER NOT NULL, `senderName` TEXT, `text` TEXT NOT NULL, `replyToText` TEXT, `reactionsJson` TEXT NOT NULL, `timestampSeconds` INTEGER NOT NULL, `isOutgoing` INTEGER NOT NULL, `deliveryStatus` INTEGER NOT NULL, `retryLabel` TEXT, `expectedAckHash` INTEGER, `packetHashHex` TEXT, `pathHex` TEXT NOT NULL, `scopeRegion` TEXT, `pathHashBytes` INTEGER NOT NULL, `heardCount` INTEGER NOT NULL, `altPathsCount` INTEGER NOT NULL, `altPathsJson` TEXT NOT NULL, `snrDb` REAL, `hopCount` INTEGER, `isRead` INTEGER NOT NULL, `profileId` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`profileId`, `id`))"
+                )
+                db.execSQL("INSERT INTO `messages_new` (`id`, `conversationKey`, `isChannel`, `senderName`, `text`, `replyToText`, `reactionsJson`, `timestampSeconds`, `isOutgoing`, `deliveryStatus`, `retryLabel`, `expectedAckHash`, `packetHashHex`, `pathHex`, `scopeRegion`, `pathHashBytes`, `heardCount`, `altPathsCount`, `altPathsJson`, `snrDb`, `hopCount`, `isRead`, `profileId`) SELECT `id`, `conversationKey`, `isChannel`, `senderName`, `text`, `replyToText`, `reactionsJson`, `timestampSeconds`, `isOutgoing`, `deliveryStatus`, `retryLabel`, `expectedAckHash`, `packetHashHex`, `pathHex`, `scopeRegion`, `pathHashBytes`, `heardCount`, `altPathsCount`, `altPathsJson`, `snrDb`, `hopCount`, `isRead`, '' FROM `messages`")
+                db.execSQL("DROP TABLE `messages`")
+                db.execSQL("ALTER TABLE `messages_new` RENAME TO `messages`")
+
+                db.execSQL("ALTER TABLE packet_logs ADD COLUMN profileId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE battery_samples ADD COLUMN profileId TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -245,7 +279,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "cairn_meshcore.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigrationFrom(1)
                     .build()
                     .also { instance = it }

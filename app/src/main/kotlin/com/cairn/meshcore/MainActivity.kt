@@ -108,13 +108,26 @@ class MainActivity : ComponentActivity() {
             val isWide = windowSize.widthSizeClass != WindowWidthSizeClass.Compact
 
             val prefs by app.settingsDataStore.preferences.collectAsStateWithLifecycle(AppPreferences())
+            val activeProfileId = prefs.activeProfileId
             val session by app.sessionManager.state.collectAsStateWithLifecycle()
-            val contacts by app.database.contactDao().observeAll().collectAsStateWithLifecycle(emptyList())
-            val channels by app.database.channelDao().observeAll().collectAsStateWithLifecycle(emptyList())
-            val messages by app.database.messageDao().observeRecent().collectAsStateWithLifecycle(emptyList())
-            val unreadCount by app.database.messageDao().observeUnreadCount().collectAsStateWithLifecycle(0)
-            val packets by app.database.packetLogDao().observeRecent().collectAsStateWithLifecycle(emptyList())
-            val batteryHistory by app.database.batteryDao().observeRecent().collectAsStateWithLifecycle(emptyList())
+            val contacts by remember(activeProfileId) {
+                app.database.contactDao().observeAll(activeProfileId)
+            }.collectAsStateWithLifecycle(emptyList())
+            val channels by remember(activeProfileId) {
+                app.database.channelDao().observeAll(activeProfileId)
+            }.collectAsStateWithLifecycle(emptyList())
+            val messages by remember(activeProfileId) {
+                app.database.messageDao().observeRecent(activeProfileId)
+            }.collectAsStateWithLifecycle(emptyList())
+            val unreadCount by remember(activeProfileId) {
+                app.database.messageDao().observeUnreadCount(activeProfileId)
+            }.collectAsStateWithLifecycle(0)
+            val packets by remember(activeProfileId) {
+                app.database.packetLogDao().observeRecent(activeProfileId)
+            }.collectAsStateWithLifecycle(emptyList())
+            val batteryHistory by remember(activeProfileId) {
+                app.database.batteryDao().observeRecent(activeProfileId)
+            }.collectAsStateWithLifecycle(emptyList())
 
             val themeId = CairnThemeId.fromId(prefs.themeId)
             val strings = stringsForTag(prefs.languageTag)
@@ -189,6 +202,7 @@ private fun CairnRootContent(
     val c = LocalCairnColors.current
     val s = LocalCairnStrings.current
     val isPolish = prefs.languageTag.startsWith("pl")
+    val activeProfileId = prefs.activeProfileId
 
     var selectedTab by remember { mutableStateOf(CairnTab.HOME) }
     var subRoute by remember { mutableStateOf(SubRoute.NONE) }
@@ -200,6 +214,15 @@ private fun CairnRootContent(
     var highlightedMapRoute by remember { mutableStateOf<MessageRoutePreview?>(null) }
     var adminTargetContact by remember { mutableStateOf<com.cairn.meshcore.data.local.ContactEntity?>(null) }
     var inspectedMentionContact by remember { mutableStateOf<com.cairn.meshcore.data.local.ContactEntity?>(null) }
+    var targetScrollMessageId by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(prefs.activeProfileId) {
+        activeConversationKey = null
+        pendingConversation = null
+        adminTargetContact = null
+        inspectedMentionContact = null
+        targetScrollMessageId = null
+    }
     var inspectedMentionQr by remember { mutableStateOf<Pair<String, String>?>(null) }
     var joinChannelPromptName by remember { mutableStateOf<String?>(null) }
     var nodeFilterState by remember { mutableStateOf(NodeFilterState()) }
@@ -533,7 +556,7 @@ private fun CairnRootContent(
                                         app.sessionManager.setDefaultFloodScope("")
                                     }
                                     channels.filter { it.scopeRegion.equals(region, ignoreCase = true) }.forEach { ch ->
-                                        app.database.channelDao().setScope(ch.index, null)
+                                        app.database.channelDao().setScope(activeProfileId, ch.index, null)
                                     }
                                 }
                             },
@@ -547,8 +570,8 @@ private fun CairnRootContent(
                             },
                             onAssignChannelRegion = { chIdx, region ->
                                 scope.launch {
-                                    app.database.channelDao().setScope(chIdx, region)
-                                    app.settingsDataStore.saveChannelScope(prefs.activeProfileId, chIdx, region)
+                                    app.database.channelDao().setScope(activeProfileId, chIdx, region)
+                                    app.settingsDataStore.saveChannelScope(activeProfileId, chIdx, region)
                                 }
                             }
                         )
@@ -571,7 +594,16 @@ private fun CairnRootContent(
                             },
                             onOpenConnect = { subRoute = SubRoute.CONNECT },
                             onOpenQuickPanel = { showQuickPanel = true },
-                            onOpenSpectrum = { subRoute = SubRoute.SPECTRUM }
+                            onOpenSpectrum = { subRoute = SubRoute.SPECTRUM },
+                            onOpenSelfOnMap = {
+                                focusedMapContactKey = "SELF"
+                                selectedTab = CairnTab.MAP
+                            },
+                            onOpenMentionMessage = { msg ->
+                                targetScrollMessageId = msg.id
+                                activeConversationKey = msg.conversationKey
+                                selectedTab = CairnTab.CHATS
+                            }
                         )
                         CairnTab.CHATS -> {
                             val currentConv = activeConversation
@@ -613,25 +645,25 @@ private fun CairnRootContent(
                                         scope.launch { app.sessionManager.joinChannel(name, secret) }
                                     },
                                     onMarkAllRead = {
-                                        scope.launch { app.database.messageDao().markAllRead() }
+                                        scope.launch { app.database.messageDao().markAllRead(activeProfileId) }
                                     },
                                     onToggleMuteChannel = { idx, muted ->
                                         scope.launch {
-                                            app.database.channelDao().setMuted(idx, muted)
-                                            app.settingsDataStore.saveChannelMuted(prefs.activeProfileId, idx, muted)
+                                            app.database.channelDao().setMuted(activeProfileId, idx, muted)
+                                            app.settingsDataStore.saveChannelMuted(activeProfileId, idx, muted)
                                         }
                                     },
                                     onLeaveChannel = { idx ->
                                         scope.launch { app.sessionManager.leaveChannel(idx) }
                                     },
                                     onDeleteConversation = { key ->
-                                        scope.launch { app.database.messageDao().deleteConversation(key) }
+                                        scope.launch { app.database.messageDao().deleteConversation(activeProfileId, key) }
                                     }
                                 )
                             } else {
-                                val threadMessages by app.database.messageDao()
-                                    .observeConversation(currentConv.key)
-                                    .collectAsStateWithLifecycle(emptyList())
+                                val threadMessages by remember(activeProfileId, currentConv.key) {
+                                    app.database.messageDao().observeConversation(activeProfileId, currentConv.key)
+                                }.collectAsStateWithLifecycle(emptyList())
                                 ChatThreadScreen(
                                     conversation = currentConv,
                                     messages = threadMessages,
@@ -644,7 +676,7 @@ private fun CairnRootContent(
                                     isPolish = isPolish,
                                     onMarkRead = {
                                         scope.launch {
-                                            app.database.messageDao().markConversationRead(currentConv.key)
+                                            app.database.messageDao().markConversationRead(activeProfileId, currentConv.key)
                                         }
                                     },
                                     onSendText = { text, replyTo ->
@@ -676,7 +708,7 @@ private fun CairnRootContent(
                                         }
                                     },
                                     onDeleteMessage = { msg ->
-                                        scope.launch { app.database.messageDao().deleteById(msg.id) }
+                                        scope.launch { app.database.messageDao().deleteById(activeProfileId, msg.id) }
                                     },
                                     onMentionClick = { nick ->
                                         val match = contacts.firstOrNull { it.name.equals(nick, ignoreCase = true) }
@@ -762,10 +794,12 @@ private fun CairnRootContent(
                                     onSetChannelScope = { scopeName ->
                                         val chIdx = currentConv.channel?.index ?: return@ChatThreadScreen
                                         scope.launch {
-                                            app.database.channelDao().setScope(chIdx, scopeName)
-                                            app.settingsDataStore.saveChannelScope(prefs.activeProfileId, chIdx, scopeName)
+                                            app.database.channelDao().setScope(activeProfileId, chIdx, scopeName)
+                                            app.settingsDataStore.saveChannelScope(activeProfileId, chIdx, scopeName)
                                         }
-                                    }
+                                    },
+                                    targetMessageId = targetScrollMessageId,
+                                    onConsumedTargetMessage = { targetScrollMessageId = null }
                                 )
                             }
                         }
@@ -1083,7 +1117,7 @@ private fun CairnRootContent(
                         scope.launch {
                             val secret = com.cairn.meshcore.protocol.MeshCoreProtocolHelper.hashtagChannelKey(chName)
                             if (app.sessionManager.joinChannel(chName, secret)) {
-                                val joined = app.database.channelDao().observeAll().first().firstOrNull {
+                                val joined = app.database.channelDao().observeAll(activeProfileId).first().firstOrNull {
                                     val n = if (it.name.startsWith("#")) it.name else "#${it.name}"
                                     n.equals(chName, ignoreCase = true)
                                 }

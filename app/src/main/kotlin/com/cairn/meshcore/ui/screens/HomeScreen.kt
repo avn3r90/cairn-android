@@ -78,13 +78,33 @@ fun HomeScreen(
     onNavigateTab: (CairnTab) -> Unit,
     onOpenConnect: () -> Unit,
     onOpenQuickPanel: () -> Unit,
-    onOpenSpectrum: () -> Unit = {}
+    onOpenSpectrum: () -> Unit = {},
+    onOpenSelfOnMap: () -> Unit = { onNavigateTab(CairnTab.MAP) },
+    onOpenMentionMessage: (MessageEntity) -> Unit = { onNavigateTab(CairnTab.CHATS) }
 ) {
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
     val s = LocalCairnStrings.current
     val columns = if (isWideScreen) 3 else 2
+    val isPolish = s.cardChats == "CZATY"
     var showPin by remember { mutableStateOf(false) }
+    var showMentionsDialog by remember { mutableStateOf(false) }
+    val selfNick = session.selfInfo?.nodeName?.trim().orEmpty()
+    val mentionsToMe = remember(recentMessages, selfNick) {
+        recentMessages
+            .filter { msg ->
+                !msg.isOutgoing && (
+                    !msg.isChannel ||
+                        (selfNick.isNotEmpty() && (
+                            msg.text.contains("@[$selfNick]", ignoreCase = true) ||
+                                msg.text.contains("@$selfNick", ignoreCase = true)
+                            ))
+                    )
+            }
+            .sortedByDescending { it.timestampSeconds }
+            .take(5)
+    }
+    val mentionsUnreadCount = remember(mentionsToMe) { mentionsToMe.count { !it.isRead } }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -169,11 +189,17 @@ fun HomeScreen(
             }
         }
 
-        // 2. Chats
+        // 2. Mentions (up to 5 latest messages directed to me)
         item {
             CairnCard(
                 modifier = Modifier.fillMaxWidth().height(108.dp),
-                onClick = { onNavigateTab(CairnTab.CHATS) }
+                onClick = {
+                    if (mentionsToMe.isNotEmpty()) {
+                        showMentionsDialog = true
+                    } else {
+                        onNavigateTab(CairnTab.CHATS)
+                    }
+                }
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -182,9 +208,13 @@ fun HomeScreen(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(CairnIcons.Chat, null, tint = c.tabChats, modifier = Modifier.size(16.dp))
-                        Text(text = s.cardChats, style = t.labelCaps, color = c.textSecondary)
+                        Text(
+                            text = if (isPolish) "WZMIANKI" else "MENTIONS",
+                            style = t.labelCaps,
+                            color = c.textSecondary
+                        )
                     }
-                    if (unreadCount > 0) {
+                    if (mentionsUnreadCount > 0) {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(CairnRadii.pill))
@@ -192,7 +222,7 @@ fun HomeScreen(
                                 .padding(horizontal = 6.dp, vertical = 1.dp)
                         ) {
                             Text(
-                                text = unreadCount.toString(),
+                                text = mentionsUnreadCount.toString(),
                                 style = t.monoData.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
                                 color = c.onAccent
                             )
@@ -200,20 +230,20 @@ fun HomeScreen(
                     }
                 }
                 Spacer(Modifier.height(4.dp))
-                if (recentMessages.isEmpty()) {
-                    Text(text = s.noData, style = t.bodySmall, color = c.textDim)
+                if (mentionsToMe.isEmpty()) {
+                    Text(
+                        text = if (isPolish) "Brak wzmianek" else "No mentions",
+                        style = t.bodySmall,
+                        color = c.textDim
+                    )
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        recentMessages.take(3).forEach { msg ->
-                            val prefix = when {
-                                msg.isOutgoing -> if (s.cardChats == "CZATY") "Ja" else "Me"
-                                !msg.senderName.isNullOrBlank() -> msg.senderName
-                                else -> msg.conversationKey.take(6)
-                            }
+                        mentionsToMe.take(3).forEach { msg ->
+                            val prefix = msg.senderName?.takeIf { it.isNotBlank() } ?: msg.conversationKey.take(6)
                             Text(
                                 text = "$prefix: ${msg.text}",
                                 style = t.bodySmall,
-                                color = c.textPrimary,
+                                color = if (!msg.isRead) c.accent else c.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -281,7 +311,7 @@ fun HomeScreen(
         item {
             CairnCard(
                 modifier = Modifier.fillMaxWidth().height(108.dp),
-                onClick = { onNavigateTab(CairnTab.MAP) }
+                onClick = onOpenSelfOnMap
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(CairnIcons.MapGps, null, tint = c.tabMap, modifier = Modifier.size(16.dp))
@@ -407,6 +437,83 @@ fun HomeScreen(
             )
         }
     }
+    }
+
+    if (showMentionsDialog) {
+        val timeFmt = remember { java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showMentionsDialog = false },
+            containerColor = c.surface,
+            title = {
+                Text(
+                    text = if (isPolish) "Ostatnie wzmianki (${mentionsToMe.size})" else "Recent mentions (${mentionsToMe.size})",
+                    style = t.titleCard,
+                    color = c.tabChats
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    mentionsToMe.forEach { msg ->
+                        val sender = msg.senderName?.takeIf { it.isNotBlank() } ?: msg.conversationKey.take(8)
+                        val place = if (msg.isChannel) {
+                            "#${msg.conversationKey.removePrefix("ch:")}"
+                        } else {
+                            if (isPolish) "PW" else "DM"
+                        }
+                        val hhmm = timeFmt.format(java.util.Date(msg.timestampSeconds * 1000L))
+                        Surface(
+                            shape = RoundedCornerShape(CairnRadii.sm),
+                            color = if (!msg.isRead) c.accentSoft else c.surfaceAlt,
+                            border = BorderStroke(1.dp, if (!msg.isRead) c.accent else c.border),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    showMentionsDialog = false
+                                    onOpenMentionMessage(msg)
+                                }
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "$sender · $place",
+                                        style = t.monoData.copy(fontWeight = FontWeight.Bold),
+                                        color = if (!msg.isRead) c.accent else c.textPrimary
+                                    )
+                                    Text(text = hhmm, style = t.monoData, color = c.textSecondary)
+                                }
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = msg.text,
+                                    style = t.bodySmall,
+                                    color = c.textPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        showMentionsDialog = false
+                        onNavigateTab(CairnTab.CHATS)
+                    }
+                ) {
+                    Text(if (isPolish) "Wszystkie czaty" else "All chats", color = c.accent)
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { showMentionsDialog = false }) {
+                    Text(if (isPolish) "Zamknij" else "Close", color = c.textSecondary)
+                }
+            }
+        )
     }
 }
 

@@ -135,7 +135,12 @@ fun MapScreen(
             setMultiTouchControls(true)
             zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
             controller.setZoom(12.0)
-            controller.setCenter(GeoPoint(49.2850, 19.9610))
+            val initPoint = if (selfInfo != null && (selfInfo.latitude != 0.0 || selfInfo.longitude != 0.0)) {
+                GeoPoint(selfInfo.latitude, selfInfo.longitude)
+            } else {
+                GeoPoint(49.2850, 19.9610)
+            }
+            controller.setCenter(initPoint)
         }
     }
 
@@ -159,9 +164,16 @@ fun MapScreen(
         applyTileSource(context, mapView, prefs.mapTileSource, prefs.offlineTilesPath)
     }
 
-    // Center on focused contact if requested from NodesScreen
-    LaunchedEffect(focusedContactKey, contacts) {
-        if (focusedContactKey != null) {
+    // Center on focused contact (or own GPS fix) if requested
+    LaunchedEffect(focusedContactKey, contacts, selfInfo) {
+        if (focusedContactKey == "SELF") {
+            if (selfInfo != null && (selfInfo.latitude != 0.0 || selfInfo.longitude != 0.0)) {
+                mapView.controller.animateTo(GeoPoint(selfInfo.latitude, selfInfo.longitude))
+                mapView.controller.setZoom(14.5)
+                selectedNode = null
+            }
+            onConsumeFocus()
+        } else if (focusedContactKey != null) {
             val target = contacts.firstOrNull { it.publicKeyHex == focusedContactKey }
             if (target?.latitude != null && target.longitude != null) {
                 mapView.controller.animateTo(GeoPoint(target.latitude, target.longitude))

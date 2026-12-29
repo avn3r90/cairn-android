@@ -131,7 +131,9 @@ fun ChatThreadScreen(
     onResetPath: () -> Unit,
     onDiscoverPath: () -> Unit,
     onLoginRoom: (String) -> Unit,
-    onSetChannelScope: (String?) -> Unit
+    onSetChannelScope: (String?) -> Unit,
+    targetMessageId: String? = null,
+    onConsumedTargetMessage: () -> Unit = {}
 ) {
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
@@ -194,12 +196,21 @@ fun ChatThreadScreen(
 
     var jumpedToInitialUnread by remember(conversation.key) { mutableStateOf(false) }
 
-    LaunchedEffect(conversation.key) {
-        val unreadIdx = visibleMessages.indexOfFirst { !it.isRead && !it.isOutgoing }
-        if (visibleMessages.isNotEmpty()) {
-            val target = if (unreadIdx >= 0) unreadIdx else visibleMessages.lastIndex
-            jumpedToInitialUnread = unreadIdx >= 0
-            listState.scrollToItem(target)
+    LaunchedEffect(conversation.key, targetMessageId) {
+        if (targetMessageId != null) {
+            val idx = visibleMessages.indexOfFirst { it.id == targetMessageId }
+            if (idx >= 0) {
+                jumpedToInitialUnread = true
+                listState.scrollToItem(idx)
+            }
+            onConsumedTargetMessage()
+        } else {
+            val unreadIdx = visibleMessages.indexOfFirst { !it.isRead && !it.isOutgoing }
+            if (visibleMessages.isNotEmpty()) {
+                val target = if (unreadIdx >= 0) unreadIdx else visibleMessages.lastIndex
+                jumpedToInitialUnread = unreadIdx >= 0
+                listState.scrollToItem(target)
+            }
         }
         onMarkRead()
     }

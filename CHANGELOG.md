@@ -2,6 +2,15 @@
 
 Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
 
+## [0.0.32] - 2026-12-29
+### Dodano
+- Kafelek **WZMIANKI** na ekranie głównym (zamiast `CZATY`): wyświetla do 5 ostatnich wiadomości skierowanych do użytkownika (PW i wzmianki `@nick`), a po tapnięciu otwiera okienko wyboru z bezpośrednim przejściem i przewinięciem do wybranej wiadomości.
+- Automatyczny odczyt `pathHashMode` (`1B/2B/3B`) z `DeviceInfo` oraz domyślnego regionu (`CMD_GET_DEFAULT_FLOOD_SCOPE`) z companiona podczas handshake’u.
+
+### Naprawiono
+- Pełna separacja bazy danych Room (`contacts`, `channels`, `messages`, `packet_logs`, `battery_samples`) per `profileId` companiona (`AppDatabase` v5, `MIGRATION_4_5`), dzięki czemu historia rozmów i kanały różnych urządzeń nie mieszają się ze sobą.
+- Kliknięcie kafelka `GPS / MAPA` (`Fix`) na ekranie głównym centruje mapę na współrzędnych companiona zamiast otwierać ostatni zapamiętany widok.
+
 ## [0.0.31] - 2026-12-29
 ### Dodano
 - Rozbudowany 3-zakładkowy panel administracji repeaterem (RPT) na wzór `meshcore-open` i oficjalnego klienta MeshCore: **Przegląd** (szybkie akcje, status, telemetria CayenneLPP, ostatnie odpowiedzi), **Ustawienia RPT** (pogrupowane formularze `get`/`set` dla parametrów podstawowych, radia LoRa, lokalizacji/advertów i haseł) oraz **CLI + Polecenia** (konsola + przeszukiwalny katalog gotowych poleceń w kategoriach).

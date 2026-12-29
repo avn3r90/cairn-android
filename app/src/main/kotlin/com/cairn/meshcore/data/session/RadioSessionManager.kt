@@ -179,6 +179,9 @@ class RadioSessionManager(
     private var pendingReplySignal: CompletableDeferred<MeshCoreFrame>? = null
     private var pendingReplyPredicate: ((MeshCoreFrame) -> Boolean)? = null
 
+    private fun activeProfileId(): String =
+        _state.value.selfInfo?.publicKey?.toHex()?.take(16).orEmpty()
+
     suspend fun connectWith(factory: () -> RadioTransport) {
         manualDisconnect = false
         reconnectJob?.cancel()
@@ -291,9 +294,10 @@ class RadioSessionManager(
             sendCommandExpecting(MeshCoreCommandBuilder.appStart("CairnAndroid", 1)) {
                 it is MeshCoreFrame.SelfInfoFrame
             }
-            sendCommandExpecting(MeshCoreCommandBuilder.deviceQuery()) {
+            val devReply = sendCommandExpecting(MeshCoreCommandBuilder.deviceQuery()) {
                 it is MeshCoreFrame.DeviceInfoFrame
-            }
+            } as? MeshCoreFrame.DeviceInfoFrame
+            val devInfo = devReply?.deviceInfo
             val prefs = settings.preferences.first()
             if (prefs.autoSyncClock) {
                 sendCommandExpecting(MeshCoreCommandBuilder.setDeviceTime(System.currentTimeMillis() / 1000L)) {
@@ -304,10 +308,29 @@ class RadioSessionManager(
                 sendCommandExpecting(MeshCoreCommandBuilder.setPathHashMode(prefs.pathHashMode)) {
                     it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
                 }
+            } else if (devInfo != null && devInfo.firmwareVerCode >= 10 && devInfo.pathHashMode in 1..2) {
+                settings.setPathHashMode(devInfo.pathHashMode)
+                _state.update { it.copy(pathHashMode = devInfo.pathHashMode) }
             }
             if (prefs.defaultFloodScope.isNotBlank()) {
                 sendCommandExpecting(MeshCoreCommandBuilder.setDefaultFloodScope(prefs.defaultFloodScope)) {
                     it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+                }
+            } else if (devInfo != null && devInfo.firmwareVerCode >= 11) {
+                val scopeReply = sendCommandExpecting(MeshCoreCommandBuilder.getDefaultFloodScope(), timeoutMs = 2_000L) {
+                    it is MeshCoreFrame.DefaultFloodScope || it is MeshCoreFrame.Error
+                } as? MeshCoreFrame.DefaultFloodScope
+                val radioScope = scopeReply?.name?.trim().orEmpty()
+                if (radioScope.isNotBlank()) {
+                    settings.setDefaultFloodScope(radioScope)
+                    val curRegions = settings.preferences.first().savedRegionsRaw
+                        .lines()
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                    if (curRegions.none { it.equals(radioScope, ignoreCase = true) }) {
+                        settings.setSavedRegions(curRegions + radioScope)
+                    }
+                    _state.update { it.copy(defaultFloodScope = radioScope) }
                 }
             }
             pendingContacts.clear()
@@ -399,6 +422,7 @@ class RadioSessionManager(
         val ts = System.currentTimeMillis() / 1000L
         val msgId = UUID.randomUUID().toString()
         val prefs = settings.preferences.first()
+        val pid = activeProfileId()
         val msg = MessageEntity(
             id = msgId,
             conversationKey = contact.prefixHex,
@@ -413,7 +437,8 @@ class RadioSessionManager(
             pathHex = if (contact.outPathLen != 0xFF) contact.outPathHex else "",
             scopeRegion = prefs.defaultFloodScope.ifBlank { null },
             pathHashBytes = (prefs.pathHashMode + 1).coerceIn(1, 3),
-            isRead = true
+            isRead = true,
+            profileId = pid
         )
         db.messageDao().upsert(msg)
         dispatchDirectAttempt(msg, contact, wireText, attempt = 0)
@@ -425,7 +450,8 @@ class RadioSessionManager(
             sendChannelMessage(chIdx, message.text, message.replyToText, existingMessageId = message.id)
             return
         }
-        val contact = db.contactDao().findByKeyOrPrefix(message.conversationKey) ?: return
+        val pid = activeProfileId()
+        val contact = db.contactDao().findByKeyOrPrefix(pid, message.conversationKey) ?: return
         retryJobs[message.id]?.cancel()
         val updated = message.copy(deliveryStatus = 0, retryLabel = null)
         db.messageDao().upsert(updated)
@@ -476,7 +502,8 @@ class RadioSessionManager(
         retryJobs[msg.id] = scope.launch {
             val waitMs = estTimeoutMs.coerceIn(6_000L, 45_000L)
             delay(waitMs)
-            val current = db.messageDao().getById(msg.id) ?: return@launch
+            val pid = msg.profileId
+            val current = db.messageDao().getById(pid, msg.id) ?: return@launch
             if (current.deliveryStatus == 2) return@launch // ACK already received
 
             val prefs = settings.preferences.first()
@@ -497,7 +524,7 @@ class RadioSessionManager(
                 val label = if (nextAttempt < 3) "retry ${nextAttempt + 1}/3" else "flood ${nextAttempt - 2}/2"
                 db.messageDao().upsert(current.copy(deliveryStatus = 0, retryLabel = label))
                 delay(backoff)
-                val checkAgain = db.messageDao().getById(msg.id) ?: return@launch
+                val checkAgain = db.messageDao().getById(pid, msg.id) ?: return@launch
                 if (checkAgain.deliveryStatus == 2) return@launch
 
                 if (nextAttempt == 3) {
@@ -524,7 +551,8 @@ class RadioSessionManager(
         val msgId = existingMessageId ?: UUID.randomUUID().toString()
         val selfName = _state.value.selfInfo?.nodeName ?: "Ja"
         val prefs = settings.preferences.first()
-        val channel = db.channelDao().observeAll().first().firstOrNull { it.index == channelIndex }
+        val pid = activeProfileId()
+        val channel = db.channelDao().observeAll(pid).first().firstOrNull { it.index == channelIndex }
         val scopeRegion = channel?.scopeRegion?.takeIf { it.isNotBlank() } ?: prefs.defaultFloodScope.ifBlank { null }
 
         retryJobs.remove(msgId)?.cancel()
@@ -551,7 +579,8 @@ class RadioSessionManager(
             expectedAckHash = null,
             scopeRegion = scopeRegion,
             pathHashBytes = (prefs.pathHashMode + 1).coerceIn(1, 3),
-            isRead = true
+            isRead = true,
+            profileId = pid
         )
         db.messageDao().upsert(msg)
         lastOutgoingMessageId = msgId
@@ -594,7 +623,7 @@ class RadioSessionManager(
             retryJobs[msgId] = scope.launch {
                 delay(600L)
                 pendingChannelAcks.remove(msgId)
-                val current = db.messageDao().getById(msgId) ?: return@launch
+                val current = db.messageDao().getById(pid, msgId) ?: return@launch
                 if (current.deliveryStatus != 2) {
                     db.messageDao().upsert(current.copy(deliveryStatus = 2, retryLabel = null))
                 }
@@ -604,7 +633,7 @@ class RadioSessionManager(
                 delay(10_000L)
                 val removed = pendingChannelAcks.remove(msgId)
                 if (removed != null) {
-                    val current = db.messageDao().getById(msgId) ?: return@launch
+                    val current = db.messageDao().getById(pid, msgId) ?: return@launch
                     if (current.deliveryStatus == 0) {
                         db.messageDao().upsert(current.copy(deliveryStatus = 3, retryLabel = null))
                     }
@@ -630,7 +659,8 @@ class RadioSessionManager(
                 it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
             }
         } else {
-            val contact = db.contactDao().findByKeyOrPrefix(conversationKey) ?: return
+            val pid = activeProfileId()
+            val contact = db.contactDao().findByKeyOrPrefix(pid, conversationKey) ?: return
             sendCommandExpecting(MeshCoreCommandBuilder.sendTextMsg(contact.publicKeyHex.hexToBytes(), wireText)) {
                 it is MeshCoreFrame.Sent || it is MeshCoreFrame.Error
             }
@@ -638,7 +668,8 @@ class RadioSessionManager(
     }
 
     suspend fun joinChannel(name: String, secret16: ByteArray): Boolean {
-        val existing = db.channelDao().observeAll().first()
+        val pid = activeProfileId()
+        val existing = db.channelDao().observeAll(pid).first()
         val maxCh = _state.value.deviceInfo?.maxChannels ?: 40
         val usedIndices = existing.map { it.index }.toSet()
         val freeIdx = (0 until maxCh).firstOrNull { it !in usedIndices } ?: return false
@@ -647,7 +678,7 @@ class RadioSessionManager(
             it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
         }
         return if (res is MeshCoreFrame.Ok) {
-            db.channelDao().upsert(ChannelEntity(index = freeIdx, name = name, secretHex = secret16.toHex()))
+            db.channelDao().upsert(ChannelEntity(index = freeIdx, name = name, secretHex = secret16.toHex(), profileId = pid))
             showNotice("Dołączono do $name")
             true
         } else {
@@ -657,12 +688,13 @@ class RadioSessionManager(
     }
 
     suspend fun leaveChannel(index: Int) {
+        val pid = activeProfileId()
         val res = sendCommandExpecting(MeshCoreCommandBuilder.setChannel(index, "", ByteArray(16))) {
             it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
         }
         if (res is MeshCoreFrame.Ok) {
-            db.channelDao().deleteByIndex(index)
-            db.messageDao().deleteConversation("ch:$index")
+            db.channelDao().deleteByIndex(pid, index)
+            db.messageDao().deleteConversation(pid, "ch:$index")
             showNotice("Opuszczono kanał")
         }
     }
@@ -690,7 +722,7 @@ class RadioSessionManager(
             it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
         }
         if (res is MeshCoreFrame.Ok) {
-            db.contactDao().setPath(contact.publicKeyHex, 0xFF, "")
+            db.contactDao().setPath(activeProfileId(), contact.publicKeyHex, 0xFF, "")
             showNotice("Ścieżka zresetowana · kolejna wiadomość pójdzie flood")
         }
     }
@@ -704,7 +736,7 @@ class RadioSessionManager(
         }
         if (res is MeshCoreFrame.PushPathDiscoveryResponse) {
             val hops = res.result.outPathLen and 63
-            db.contactDao().setPath(contact.publicKeyHex, res.result.outPathLen, res.result.outPath.toHex())
+            db.contactDao().setPath(activeProfileId(), contact.publicKeyHex, res.result.outPathLen, res.result.outPath.toHex())
             showNotice("Znaleziono ścieżkę · $hops skoków")
         } else {
             showNotice("Nie udało się wykryć ścieżki", isError = true)
@@ -731,7 +763,7 @@ class RadioSessionManager(
             it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
         }
         if (res is MeshCoreFrame.Ok) {
-            db.contactDao().setFlags(contact.publicKeyHex, newFlags)
+            db.contactDao().setFlags(activeProfileId(), contact.publicKeyHex, newFlags)
             showNotice(if (isFav) "Dodano ${contact.name} do ulubionych ★" else "Usunięto ${contact.name} z ulubionych")
         }
     }
@@ -751,7 +783,7 @@ class RadioSessionManager(
             it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
         }
         if (res is MeshCoreFrame.Ok) {
-            db.contactDao().deleteByPubKey(contact.publicKeyHex)
+            db.contactDao().deleteByPubKey(activeProfileId(), contact.publicKeyHex)
             showNotice("Usunięto węzeł ${contact.name}")
         } else {
             showNotice("Nie udało się usunąć węzła", isError = true)
@@ -807,7 +839,8 @@ class RadioSessionManager(
                         lastAdvertTimestamp = now,
                         latitude = null,
                         longitude = null,
-                        lastModified = now
+                        lastModified = now,
+                        profileId = activeProfileId()
                     )
                 )
                 showNotice("Dodano kontakt $name")
@@ -1185,8 +1218,25 @@ class RadioSessionManager(
     private suspend fun handleIncomingFrame(frame: MeshCoreFrame) {
         when (frame) {
             is MeshCoreFrame.SelfInfoFrame -> {
-                _state.update { it.copy(selfInfo = frame.selfInfo) }
+                val prevProfileId = activeProfileId()
                 val profileId = frame.selfInfo.publicKey.toHex().take(16)
+                if (prevProfileId.isNotEmpty() && prevProfileId != profileId) {
+                    retryJobs.values.forEach { it.cancel() }
+                    retryJobs.clear()
+                    pendingChannelAcks.clear()
+                    pendingDmAcks.clear()
+                    clearRepeaterAdminState()
+                    _state.update {
+                        it.copy(
+                            selfInfo = frame.selfInfo,
+                            zeroHopDiscovered = emptyList(),
+                            lastTraceSummary = null,
+                            newAdvertCount = 0
+                        )
+                    }
+                } else {
+                    _state.update { it.copy(selfInfo = frame.selfInfo) }
+                }
                 settings.switchProfile(profileId, frame.selfInfo.nodeName)
                 settings.recordConnectedCompanion(
                     id = profileId,
@@ -1211,15 +1261,16 @@ class RadioSessionManager(
             }
             is MeshCoreFrame.EndOfContacts -> {
                 isBulkSyncingContacts = false
+                val pid = activeProfileId()
                 val nowSec = System.currentTimeMillis() / 1000L
                 val entities = pendingContacts.map { c -> contactToEntity(c, nowSec) }
-                db.contactDao().clearAll()
+                db.contactDao().clearAll(pid)
                 db.contactDao().upsertAll(entities)
             }
             is MeshCoreFrame.ChannelInfoFrame -> {
                 if (!frame.channel.isEmpty) {
-                    val pid = _state.value.selfInfo?.publicKey?.toHex()?.take(16).orEmpty()
-                    val existing = db.channelDao().observeAll().first().firstOrNull { it.index == frame.channel.index }
+                    val pid = activeProfileId()
+                    val existing = db.channelDao().observeAll(pid).first().firstOrNull { it.index == frame.channel.index }
                     val profScope = settings.getChannelScope(pid, frame.channel.index)
                     val profMuted = settings.getChannelMuted(pid, frame.channel.index)
                     db.channelDao().upsert(
@@ -1228,24 +1279,27 @@ class RadioSessionManager(
                             name = frame.channel.name,
                             secretHex = frame.channel.secret.toHex(),
                             isMuted = profMuted ?: existing?.isMuted ?: false,
-                            scopeRegion = profScope ?: existing?.scopeRegion
+                            scopeRegion = profScope ?: existing?.scopeRegion,
+                            profileId = pid
                         )
                     )
                 }
             }
             is MeshCoreFrame.PushSendConfirmed -> {
+                val pid = activeProfileId()
                 val mappedId = pendingDmAcks.remove(frame.ackHash)
-                val existing = (mappedId?.let { db.messageDao().getById(it) })
-                    ?: db.messageDao().findByAckHash(frame.ackHash)
+                val existing = (mappedId?.let { db.messageDao().getById(pid, it) })
+                    ?: db.messageDao().findByAckHash(pid, frame.ackHash)
                 if (existing != null) {
                     retryJobs[existing.id]?.cancel()
                     db.messageDao().upsert(existing.copy(deliveryStatus = 2, retryLabel = null))
                 }
             }
             is MeshCoreFrame.ContactMsgRecv -> {
+                val pid = activeProfileId()
                 val m = frame.message
                 val prefixHex = m.senderPrefix.toHex()
-                val contact = db.contactDao().findByKeyOrPrefix(prefixHex)
+                val contact = db.contactDao().findByKeyOrPrefix(pid, prefixHex)
                 if (contact?.isBlocked == true) return
 
                 if (m.txtType == MeshCoreConstants.TXT_TYPE_CLI_DATA) {
@@ -1278,7 +1332,7 @@ class RadioSessionManager(
                 val prefs = settings.preferences.first()
                 val hashWidth = rxPkt?.pathHashWidth ?: (prefs.pathHashMode + 1).coerceIn(1, 3)
                 val senderName = contact?.name ?: prefixHex.take(8)
-                val existingDup = db.messageDao().findIncomingDuplicate(prefixHex, m.timestampSeconds, body)
+                val existingDup = db.messageDao().findIncomingDuplicate(pid, prefixHex, m.timestampSeconds, body)
                 val inSameChat = isAppInForeground && activeConversationKey == prefixHex
                 db.messageDao().upsert(
                     MessageEntity(
@@ -1302,7 +1356,8 @@ class RadioSessionManager(
                         altPathsJson = existingDup?.altPathsJson ?: "",
                         snrDb = m.snrDb,
                         hopCount = hopCnt,
-                        isRead = (existingDup?.isRead == true) || inSameChat
+                        isRead = (existingDup?.isRead == true) || inSameChat,
+                        profileId = pid
                     )
                 )
                 if (existingDup != null) return
@@ -1329,10 +1384,11 @@ class RadioSessionManager(
                 val rxPkt = if (System.currentTimeMillis() - lastRxTextTimeMs < 6_000L) lastRxTextPacket else null
                 val hopCnt = if (m.pathLen == 0xFF) 0 else m.pathLen and 63
                 val prefs = settings.preferences.first()
-                val channel = db.channelDao().observeAll().first().firstOrNull { it.index == m.channelIndex }
+                val pid = activeProfileId()
+                val channel = db.channelDao().observeAll(pid).first().firstOrNull { it.index == m.channelIndex }
                 val scopeRegion = channel?.scopeRegion?.takeIf { it.isNotBlank() } ?: prefs.defaultFloodScope.ifBlank { null }
                 val hashWidth = rxPkt?.pathHashWidth ?: (prefs.pathHashMode + 1).coerceIn(1, 3)
-                val existingDup = db.messageDao().findIncomingDuplicate(convKey, m.timestampSeconds, body)
+                val existingDup = db.messageDao().findIncomingDuplicate(pid, convKey, m.timestampSeconds, body)
                 val inSameChat = isAppInForeground && activeConversationKey == convKey
                 db.messageDao().upsert(
                     MessageEntity(
@@ -1356,11 +1412,12 @@ class RadioSessionManager(
                         altPathsJson = existingDup?.altPathsJson ?: "",
                         snrDb = m.snrDb,
                         hopCount = hopCnt,
-                        isRead = (existingDup?.isRead == true) || inSameChat
+                        isRead = (existingDup?.isRead == true) || inSameChat,
+                        profileId = pid
                     )
                 )
                 if (existingDup != null) return
-                val ch = db.channelDao().observeAll().first().firstOrNull { it.index == m.channelIndex }
+                val ch = db.channelDao().observeAll(pid).first().firstOrNull { it.index == m.channelIndex }
                 val selfNick = _state.value.selfInfo?.nodeName?.trim().orEmpty()
                 val isMention = selfNick.isNotEmpty() && (
                     body.contains("@[$selfNick]", ignoreCase = true) ||
@@ -1386,7 +1443,8 @@ class RadioSessionManager(
                         BatterySampleEntity(
                             timestampMs = System.currentTimeMillis(),
                             millivolts = mv,
-                            percent = pct
+                            percent = pct,
+                            profileId = activeProfileId()
                         )
                     )
                     if (prefs.notifyLowBattery && pct <= prefs.lowBatteryThresholdPct && !lowBatteryNotified) {
@@ -1410,10 +1468,11 @@ class RadioSessionManager(
                 scope.launch { drainOfflineMessages() }
             }
             is MeshCoreFrame.PushAdvert -> {
+                val pid = activeProfileId()
                 val pubHex = frame.publicKey.toHex()
                 val nowSec = System.currentTimeMillis() / 1000L
-                val existing = db.contactDao().findByKeyOrPrefix(pubHex)
-                    ?: db.contactDao().findByKeyOrPrefix(pubHex.take(12))
+                val existing = db.contactDao().findByKeyOrPrefix(pid, pubHex)
+                    ?: db.contactDao().findByKeyOrPrefix(pid, pubHex.take(12))
                 if (existing != null) {
                     db.contactDao().upsert(existing.copy(lastAdvertTimestamp = nowSec, lastModified = nowSec))
                     _state.update { it.copy(newAdvertCount = it.newAdvertCount + 1) }
@@ -1458,6 +1517,7 @@ class RadioSessionManager(
                 }
             }
             is MeshCoreFrame.PushLogRxData -> {
+                val pid = activeProfileId()
                 val pkt = RawPacket.tryParse(frame.rawPacketBytes)
                 db.packetLogDao().insert(
                     PacketLogEntity(
@@ -1469,10 +1529,11 @@ class RadioSessionManager(
                         rssiDbm = frame.rssiDbm,
                         snrDb = frame.snrDb,
                         packetHashHex = pkt?.packetHashHex ?: "",
-                        summary = payloadTypeCode(pkt?.payloadType ?: -1)
+                        summary = payloadTypeCode(pkt?.payloadType ?: -1),
+                        profileId = pid
                     )
                 )
-                db.packetLogDao().trimToLimit()
+                db.packetLogDao().trimToLimit(pid)
 
                 if (pkt?.payloadType == MeshCoreConstants.PAYLOAD_TYPE_TXT_MSG ||
                     pkt?.payloadType == MeshCoreConstants.PAYLOAD_TYPE_GRP_TXT
@@ -1485,7 +1546,7 @@ class RadioSessionManager(
                         if (matched != null) {
                             pendingChannelAcks.remove(matched.messageId)
                             retryJobs.remove(matched.messageId)?.cancel()
-                            val existing = db.messageDao().getById(matched.messageId)
+                            val existing = db.messageDao().getById(pid, matched.messageId)
                             if (existing != null) {
                                 db.messageDao().upsert(
                                     existing.copy(
@@ -1505,7 +1566,7 @@ class RadioSessionManager(
                     val hash = pkt.packetHashHex
                     val newPath = pkt.pathBytes.toHex()
                     if (hash.isNotEmpty() && newPath.isNotEmpty()) {
-                        val existing = db.messageDao().findByPacketHash(hash)
+                        val existing = db.messageDao().findByPacketHash(pid, hash)
                         if (existing != null && !newPath.equals(existing.pathHex, ignoreCase = true)) {
                             val knownAlts = existing.altPathsJson.split("|").filter { it.isNotEmpty() }
                             if (knownAlts.none { it.equals(newPath, ignoreCase = true) }) {
@@ -1522,7 +1583,7 @@ class RadioSessionManager(
                 }
             }
             is MeshCoreFrame.PushContactDeleted -> {
-                db.contactDao().deleteByPubKey(frame.publicKey.toHex())
+                db.contactDao().deleteByPubKey(activeProfileId(), frame.publicKey.toHex())
             }
             is MeshCoreFrame.PushTraceData -> {
                 val hopsStr = if (frame.result.pathHashes.isEmpty()) {
@@ -1535,9 +1596,10 @@ class RadioSessionManager(
             is MeshCoreFrame.PushControlData -> {
                 val resp = MeshCoreFrameParser.parseNodeDiscoverResponse(frame)
                 if (resp != null && (activeDiscoverTag == null || resp.tag == activeDiscoverTag)) {
+                    val pid = activeProfileId()
                     val pubHex = resp.publicKey.toHex()
-                    val known = db.contactDao().findByKeyOrPrefix(pubHex)
-                        ?: db.contactDao().findByKeyOrPrefix(pubHex.take(12))
+                    val known = db.contactDao().findByKeyOrPrefix(pid, pubHex)
+                        ?: db.contactDao().findByKeyOrPrefix(pid, pubHex.take(12))
                     val entry = ZeroHopDiscoveryEntry(
                         publicKeyHex = known?.publicKeyHex ?: pubHex,
                         name = known?.name ?: pubHex.take(12),
@@ -1566,7 +1628,7 @@ class RadioSessionManager(
     }
 
     private suspend fun applyIncomingReaction(conversationKey: String, emoji: String, snippet: String) {
-        val msgs = db.messageDao().observeConversation(conversationKey).first()
+        val msgs = db.messageDao().observeConversation(activeProfileId(), conversationKey).first()
         val target = msgs.lastOrNull { it.text.contains(snippet, ignoreCase = true) } ?: msgs.lastOrNull() ?: return
         db.messageDao().upsert(target.copy(reactionsJson = ChatHelpers.addReaction(target.reactionsJson, emoji)))
     }
@@ -1646,7 +1708,8 @@ class RadioSessionManager(
             lastAdvertTimestamp = ts,
             latitude = c.latitude,
             longitude = c.longitude,
-            lastModified = mod
+            lastModified = mod,
+            profileId = activeProfileId()
         )
     }
 
@@ -1699,8 +1762,9 @@ class RadioSessionManager(
     ): String? {
         val selfInfo = _state.value.selfInfo ?: return null
         val prefs = settings.preferences.first()
-        val channels = db.channelDao().observeAll().first()
-        val contacts = db.contactDao().observeAll().first()
+        val pid = activeProfileId()
+        val channels = db.channelDao().observeAll(pid).first()
+        val contacts = db.contactDao().observeAll(pid).first()
         val privateKey64 = if (BackupItemKind.IDENTITY_AND_KEY in included && _state.value.isConnected) {
             val res = sendCommandExpecting(MeshCoreCommandBuilder.exportPrivateKey(), timeoutMs = 4_000L) {
                 it is MeshCoreFrame.PrivateKeyFrame || it is MeshCoreFrame.Error || it is MeshCoreFrame.Disabled
@@ -1780,6 +1844,7 @@ class RadioSessionManager(
             }
             anyApplied = true
         }
+        val pid = activeProfileId()
         if (BackupItemKind.CHANNELS in selected && backup.channels.isNotEmpty()) {
             for (ch in backup.channels) {
                 val res = sendCommandExpecting(MeshCoreCommandBuilder.setChannel(ch.index, ch.name, ch.secret16)) {
@@ -1792,7 +1857,8 @@ class RadioSessionManager(
                             name = ch.name,
                             secretHex = ch.secret16.toHex(),
                             isMuted = false,
-                            scopeRegion = null
+                            scopeRegion = null,
+                            profileId = pid
                         )
                     )
                     anyApplied = true
@@ -1829,7 +1895,8 @@ class RadioSessionManager(
                         lastAdvertTimestamp = if (c.lastAdvertSec > 0L) minOf(c.lastAdvertSec, nowSec) else 0L,
                         latitude = c.latitude,
                         longitude = c.longitude,
-                        lastModified = if (c.lastModifiedSec > 0L) minOf(c.lastModifiedSec, nowSec) else nowSec
+                        lastModified = if (c.lastModifiedSec > 0L) minOf(c.lastModifiedSec, nowSec) else nowSec,
+                        profileId = pid
                     )
                 }
             )

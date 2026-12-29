@@ -2,6 +2,13 @@
 
 Wszystkie istotne zmiany w projekcie **CAIRN MeshCore Android** są dokumentowane w tym pliku.
 
+## [0.0.25] - 2026-12-29
+### Dodano
+- Opcja **Oznacz wszystko jako przeczytane** w menu `⋮` w zakładce **Czaty** (pod *Nowy kanał* / *Nowa wiadomość PW*).
+
+### Zmieniono
+- Usunięto dopisek `-debug` z nazwy pliku APK w release (`cairn-meshcore-0.0.25.apk`).
+
 ## [0.0.24] - 2026-12-29
 ### Naprawiono
 - Zegarek na górnym pasku statusu (`CairnStatusBar`) odświeża się teraz na żywo co 5 sekund zamiast zamrażać godzinę z momentu uruchomienia aplikacji.

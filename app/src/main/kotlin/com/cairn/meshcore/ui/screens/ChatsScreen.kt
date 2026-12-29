@@ -236,6 +236,19 @@ fun ChatsScreen(
                     DropdownMenuItem(
                         text = {
                             Text(
+                                text = if (isPolish) "Oznacz wszystko jako przeczytane" else "Mark all as read",
+                                style = t.body,
+                                color = c.textPrimary
+                            )
+                        },
+                        onClick = {
+                            showTopMenu = false
+                            onMarkAllRead()
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
                                 text = "Advert 0-hop",
                                 style = t.body,
                                 color = c.accent

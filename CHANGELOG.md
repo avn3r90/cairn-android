@@ -2,6 +2,10 @@
 
 Wszystkie istotne zmiany w projekcie **CAIRN MeshCore Android** są dokumentowane w tym pliku.
 
+## [0.0.24] - 2026-12-29
+### Naprawiono
+- Zegarek na górnym pasku statusu (`CairnStatusBar`) odświeża się teraz na żywo co 5 sekund zamiast zamrażać godzinę z momentu uruchomienia aplikacji.
+
 ## [0.0.23] - 2026-12-29
 ### Dodano
 - Menu `⋮` w zakładce **Czaty** zamiast dużych przycisków `+ Nowa` / `+ Kanał` (opcje: *Nowy kanał*, *Nowa wiadomość PW*, *Advert 0-hop*, *Advert Flood*, *Ustawienia*).

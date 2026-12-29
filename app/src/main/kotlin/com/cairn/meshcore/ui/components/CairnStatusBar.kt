@@ -98,8 +98,13 @@ fun CairnStatusBar(
         label = "rfAntenna"
     )
 
-    val clockText = remember {
-        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+    val timeFormatter = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    var clockText by remember { mutableStateOf(timeFormatter.format(Date())) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            clockText = timeFormatter.format(Date())
+            delay(5_000L)
+        }
     }
 
     val transportBadge = when (session.transportState) {

@@ -10,10 +10,13 @@ import java.net.URL
 
 data class ObserverEntry(
     val observerName: String,
+    val observerId: String? = null,
     val observerIata: String? = null,
     val rssi: Double? = null,
     val snr: Double? = null,
     val pathSummary: String? = null,
+    val pathHashes: List<String> = emptyList(),
+    val resolvedPubKeys: List<String?> = emptyList(),
     val direction: String? = null,
     val timestamp: String? = null
 )
@@ -24,6 +27,8 @@ data class ObserverLookupData(
     val usedFallback: Boolean,
     val packetHash: String,
     val observationCount: Int,
+    val uniqueObserverCount: Int = 0,
+    val uniqueRepeaterCount: Int = 0,
     val scopeName: String? = null,
     val firstSeen: String? = null,
     val latestSeen: String? = null,
@@ -177,22 +182,30 @@ object ObserverLookupClient {
                     ?: obj.optStringOrNull("observer")
                     ?: obj.optStringOrNull("name")
                     ?: "Observer #${i + 1}"
+                val observerId = obj.optStringOrNull("observer_id")
+                    ?: obj.optStringOrNull("observerId")
                 val iata = obj.optStringOrNull("observer_iata")
                     ?: obj.optStringOrNull("observerIata")
                 val rssi = obj.optDoubleOrNull("rssi")
                 val snr = obj.optDoubleOrNull("snr")
                 val pathRaw = obj.optStringOrNull("path_json")
                     ?: obj.optStringOrNull("pathJson")
-                val pathSummary = formatPath(obj.optJSONArray("resolved_path"), pathRaw)
+                val pathHashes = parsePathHashes(pathRaw)
+                val resolvedArr = obj.optJSONArray("resolved_path")
+                val resolvedPubKeys = parseResolvedPubKeys(resolvedArr)
+                val pathSummary = formatPath(resolvedArr, pathHashes, pathRaw)
                 val direction = obj.optStringOrNull("direction")
                 val timestamp = obj.optStringOrNull("timestamp")
                 add(
                     ObserverEntry(
                         observerName = name,
+                        observerId = observerId,
                         observerIata = iata,
                         rssi = rssi,
                         snr = snr,
                         pathSummary = pathSummary,
+                        pathHashes = pathHashes,
+                        resolvedPubKeys = resolvedPubKeys,
                         direction = direction,
                         timestamp = timestamp
                     )
@@ -206,6 +219,27 @@ object ObserverLookupClient {
             packetObj.has("obsCount") && !packetObj.isNull("obsCount") ->
                 packetObj.optInt("obsCount", observations.size)
             else -> observations.size
+        }
+
+        val uniqueObserverCount = observations
+            .map { (it.observerId?.takeIf { id -> id.isNotBlank() } ?: it.observerName).lowercase() }
+            .distinct()
+            .size
+
+        val uniqueRepeaterHashes = mutableSetOf<String>()
+        observations.forEach { obs ->
+            obs.pathHashes.forEach { h -> uniqueRepeaterHashes.add(h.uppercase()) }
+        }
+        if (uniqueRepeaterHashes.isEmpty()) {
+            val topPath = root.optJSONArray("path")
+            if (topPath != null) {
+                for (i in 0 until topPath.length()) {
+                    val h = topPath.optString(i).trim()
+                    if (h.isNotEmpty() && !h.equals("null", ignoreCase = true)) {
+                        uniqueRepeaterHashes.add(h.uppercase())
+                    }
+                }
+            }
         }
 
         val scopeName = packetObj.optStringOrNull("scope_name")
@@ -222,6 +256,8 @@ object ObserverLookupClient {
             usedFallback = usedFallback,
             packetHash = packetObj.optStringOrNull("hash") ?: requestedHash,
             observationCount = count.coerceAtLeast(0),
+            uniqueObserverCount = uniqueObserverCount,
+            uniqueRepeaterCount = uniqueRepeaterHashes.size,
             scopeName = scopeName,
             firstSeen = packetObj.optStringOrNull("first_seen") ?: packetObj.optStringOrNull("firstSeen"),
             latestSeen = packetObj.optStringOrNull("latest_seen")
@@ -231,34 +267,76 @@ object ObserverLookupClient {
         )
     }
 
-    private fun formatPath(resolvedPath: JSONArray?, pathJson: String?): String? {
-        if (resolvedPath != null && resolvedPath.length() > 0) {
-            val parts = buildList {
-                for (i in 0 until resolvedPath.length()) {
-                    val item = resolvedPath.opt(i) ?: continue
-                    val label = when (item) {
-                        is JSONObject -> item.optStringOrNull("name")
-                            ?: item.optStringOrNull("hash")
-                            ?: item.optStringOrNull("prefix")
-                        else -> item.toString().takeIf { it.isNotBlank() && it != "null" }
-                    }
-                    if (!label.isNullOrBlank()) add(label)
+    private fun parsePathHashes(pathJson: String?): List<String> {
+        if (pathJson.isNullOrBlank()) return emptyList()
+        val trimmed = pathJson.trim()
+        if (!trimmed.startsWith("[")) return emptyList()
+        val arr = runCatching { JSONArray(trimmed) }.getOrNull() ?: return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val h = arr.optString(i).trim()
+                if (h.isNotEmpty() && !h.equals("null", ignoreCase = true)) {
+                    add(h)
                 }
             }
-            if (parts.isNotEmpty()) return parts.joinToString(" > ")
         }
-        if (!pathJson.isNullOrBlank()) {
-            val trimmed = pathJson.trim()
-            if (trimmed.startsWith("[")) {
-                val arr = runCatching { JSONArray(trimmed) }.getOrNull()
-                if (arr != null && arr.length() > 0) {
-                    val parts = (0 until arr.length())
-                        .mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() && s != "null" } }
-                    if (parts.isNotEmpty()) return parts.joinToString(" > ")
+    }
+
+    private fun parseResolvedPubKeys(resolvedPath: JSONArray?): List<String?> {
+        if (resolvedPath == null || resolvedPath.length() == 0) return emptyList()
+        return buildList {
+            for (i in 0 until resolvedPath.length()) {
+                if (resolvedPath.isNull(i)) {
+                    add(null)
+                    continue
                 }
-            } else {
-                return trimmed
+                val item = resolvedPath.opt(i)
+                when (item) {
+                    is String -> {
+                        val clean = item.trim().lowercase()
+                        if (clean.length == 64 && clean.all { it in '0'..'9' || it in 'a'..'f' }) {
+                            add(clean)
+                        } else {
+                            add(null)
+                        }
+                    }
+                    else -> add(null)
+                }
             }
+        }
+    }
+
+    private fun formatPath(
+        resolvedPath: JSONArray?,
+        pathHashes: List<String>,
+        pathJson: String?
+    ): String? {
+        if (resolvedPath != null && resolvedPath.length() > 0) {
+            val hasNamedObjects = (0 until resolvedPath.length()).any { i ->
+                val item = resolvedPath.opt(i)
+                item is JSONObject && item.optStringOrNull("name") != null
+            }
+            if (hasNamedObjects) {
+                val parts = buildList {
+                    for (i in 0 until resolvedPath.length()) {
+                        val item = resolvedPath.opt(i) ?: continue
+                        val label = when (item) {
+                            is JSONObject -> item.optStringOrNull("name")
+                                ?: item.optStringOrNull("hash")
+                                ?: item.optStringOrNull("prefix")
+                            else -> item.toString().takeIf { it.isNotBlank() && it != "null" }
+                        }
+                        if (!label.isNullOrBlank()) add(label)
+                    }
+                }
+                if (parts.isNotEmpty()) return parts.joinToString(" > ")
+            }
+        }
+        if (pathHashes.isNotEmpty()) {
+            return pathHashes.joinToString(" > ")
+        }
+        if (!pathJson.isNullOrBlank() && !pathJson.trim().startsWith("[")) {
+            return pathJson.trim()
         }
         return null
     }

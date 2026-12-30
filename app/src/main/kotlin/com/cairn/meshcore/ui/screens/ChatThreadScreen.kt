@@ -1211,6 +1211,7 @@ fun ChatThreadScreen(
             packetHash = hash,
             isLoading = observerLoading,
             result = observerResult,
+            contacts = contacts,
             isPolish = isPolish,
             onRetry = {
                 observerLoading = true
@@ -1724,12 +1725,17 @@ private fun ObserverLookupDialog(
     packetHash: String,
     isLoading: Boolean,
     result: ObserverLookupResult?,
+    contacts: List<ContactEntity> = emptyList(),
     isPolish: Boolean,
     onRetry: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
+    var deduplicateObservers by remember(result) { mutableStateOf(true) }
+    val contactsByKey = remember(contacts) {
+        contacts.associateBy { it.publicKeyHex.lowercase() }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1781,6 +1787,23 @@ private fun ObserverLookupDialog(
 
                     result is ObserverLookupResult.Success -> {
                         val data = result.data
+                        val displayRows = remember(data.observations, deduplicateObservers) {
+                            if (!deduplicateObservers) {
+                                data.observations.map { it to 1 }
+                            } else {
+                                data.observations
+                                    .groupBy { (it.observerId?.takeIf { id -> id.isNotBlank() } ?: it.observerName).lowercase() }
+                                    .values
+                                    .map { group ->
+                                        val best = group.maxWithOrNull(
+                                            compareBy<com.cairn.meshcore.data.network.ObserverEntry> { it.snr ?: Double.NEGATIVE_INFINITY }
+                                                .thenBy { it.rssi ?: Double.NEGATIVE_INFINITY }
+                                        ) ?: group.first()
+                                        best to group.size
+                                    }
+                                    .sortedByDescending { (entry, _) -> entry.snr ?: Double.NEGATIVE_INFINITY }
+                            }
+                        }
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(CairnRadii.sm),
@@ -1798,12 +1821,12 @@ private fun ObserverLookupDialog(
                                 ) {
                                     Text(
                                         text = if (isPolish) {
-                                            "Observerów: ${data.observationCount}"
+                                            "Unikalni observerzy: ${data.uniqueObserverCount}"
                                         } else {
-                                            "Observers: ${data.observationCount}"
+                                            "Unique observers: ${data.uniqueObserverCount}"
                                         },
                                         style = t.titleCard,
-                                        color = if (data.observationCount > 0) c.ok else c.textSecondary
+                                        color = if (data.uniqueObserverCount > 0) c.ok else c.textSecondary
                                     )
                                     data.scopeName?.let { sc ->
                                         Text(
@@ -1813,6 +1836,15 @@ private fun ObserverLookupDialog(
                                         )
                                     }
                                 }
+                                Text(
+                                    text = if (isPolish) {
+                                        "Raporty: ${data.observationCount} · RPT w trasach: ${data.uniqueRepeaterCount}"
+                                    } else {
+                                        "Reports: ${data.observationCount} · Path RPTs: ${data.uniqueRepeaterCount}"
+                                    },
+                                    style = t.monoData,
+                                    color = c.textPrimary
+                                )
                                 Text(
                                     text = buildString {
                                         append(if (isPolish) "Źródło: " else "Source: ")
@@ -1832,6 +1864,52 @@ private fun ObserverLookupDialog(
                             }
                         }
 
+                        if (data.observations.size > data.uniqueObserverCount && data.uniqueObserverCount > 0) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(CairnRadii.xs),
+                                    color = if (deduplicateObservers) c.accentSoft else c.surfaceAlt,
+                                    border = BorderStroke(1.dp, if (deduplicateObservers) c.accent else c.border),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(CairnRadii.xs))
+                                        .clickable { deduplicateObservers = true }
+                                ) {
+                                    Text(
+                                        text = if (isPolish) {
+                                            "Unikalni (${data.uniqueObserverCount})"
+                                        } else {
+                                            "Unique (${data.uniqueObserverCount})"
+                                        },
+                                        style = t.monoData,
+                                        color = if (deduplicateObservers) c.accent else c.textSecondary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(CairnRadii.xs),
+                                    color = if (!deduplicateObservers) c.accentSoft else c.surfaceAlt,
+                                    border = BorderStroke(1.dp, if (!deduplicateObservers) c.accent else c.border),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(CairnRadii.xs))
+                                        .clickable { deduplicateObservers = false }
+                                ) {
+                                    Text(
+                                        text = if (isPolish) {
+                                            "Wszystkie (${data.observations.size})"
+                                        } else {
+                                            "All (${data.observations.size})"
+                                        },
+                                        style = t.monoData,
+                                        color = if (!deduplicateObservers) c.accent else c.textSecondary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+
                         if (data.observations.isEmpty()) {
                             Text(
                                 text = if (isPolish) {
@@ -1843,7 +1921,22 @@ private fun ObserverLookupDialog(
                                 color = c.textSecondary
                             )
                         } else {
-                            data.observations.forEach { obs ->
+                            displayRows.forEach { (obs, repeatCount) ->
+                                val resolvedPathDisplay = remember(obs, contactsByKey) {
+                                    when {
+                                        obs.pathHashes.isNotEmpty() -> {
+                                            obs.pathHashes.mapIndexed { idx, h ->
+                                                val key = obs.resolvedPubKeys.getOrNull(idx)
+                                                val matchedName = key?.let { contactsByKey[it]?.name }
+                                                    ?: contacts.firstOrNull {
+                                                        it.publicKeyHex.startsWith(h, ignoreCase = true)
+                                                    }?.name
+                                                matchedName ?: h
+                                            }.joinToString(" > ")
+                                        }
+                                        else -> obs.pathSummary
+                                    }
+                                }
                                 Surface(
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(CairnRadii.sm),
@@ -1867,13 +1960,24 @@ private fun ObserverLookupDialog(
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier.weight(1f)
                                             )
-                                            obs.observerIata?.let { iata ->
-                                                Spacer(Modifier.width(6.dp))
-                                                Text(
-                                                    text = iata,
-                                                    style = t.monoData,
-                                                    color = c.accent
-                                                )
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                if (repeatCount > 1) {
+                                                    Text(
+                                                        text = "×$repeatCount",
+                                                        style = t.monoData,
+                                                        color = c.warn
+                                                    )
+                                                }
+                                                obs.observerIata?.let { iata ->
+                                                    Text(
+                                                        text = iata,
+                                                        style = t.monoData,
+                                                        color = c.accent
+                                                    )
+                                                }
                                             }
                                         }
                                         val metrics = buildList {
@@ -1888,7 +1992,7 @@ private fun ObserverLookupDialog(
                                                 color = c.textSecondary
                                             )
                                         }
-                                        obs.pathSummary?.let { path ->
+                                        resolvedPathDisplay?.let { path ->
                                             Text(
                                                 text = path,
                                                 style = t.monoData,

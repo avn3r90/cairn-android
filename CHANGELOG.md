@@ -2,6 +2,15 @@
 
 Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
 
+## [0.0.54] - 2026-12-30
+### Dodano
+- Okno **Observerzy pakietu** pokazuje teraz rozbicie na **unikalnych observerów** (po `observer_id`), łączną liczbę **raportów odbioru** oraz liczbę unikalnych **RPT w trasach** (`path_json` / `path`).
+- Przełącznik **Unikalni / Wszystkie** w oknie observerów (domyślnie deduplikuje po observerze, wybiera najlepszy wpis po `SNR`/`RSSI` i oznacza `×N` przy wielokrotnym odbiorze).
+- Rozwiązywanie nazw RPT w trasach observerów z lokalnej bazy kontaktów (`resolved_path` / `path_json`).
+
+### Naprawiono
+- `ObserverLookupClient` nie wypisuje już surowych 64-znakowych kluczy hex z pola `resolved_path` CoreScope — wyświetla czytelne hashe z `path_json` (z zachowaniem oryginalnej wielkości liter) lub nazwy węzłów z bazy.
+
 ## [0.0.53] - 2026-12-30
 ### Dodano
 - Sekcja **DIAGNOSTYKA KONTAKTÓW** w *Ustawienia radia*: liczba kontaktów z radia (`ContactsStart`), odebranych ramek, rekordów w Room, limit `maxContacts`, status ostatniego syncu, `manualAdd`, `autoAddFlags`, `maxHops`, liczniki `PushAdv / NewAdv / Full`, błędy `getContactByKey`, wynegocjowane `BLE MTU` (z ostrzeżeniem poniżej `151 B`) oraz przycisk **Synchronizuj kontakty teraz**.

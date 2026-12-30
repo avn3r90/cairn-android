@@ -2,6 +2,21 @@
 
 Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
 
+## [0.0.55] - 2026-12-30
+### Dodano
+- **Auto advert przy połączeniu** w *Ustawienia radia*: automatyczne wysłanie `Flood Advert` po zakończeniu synchronizacji (nie częściej niż co **30 min**, z wyłącznikiem i podglądem godziny ostatniego auto advertu).
+- Testy jednostkowe polityki cooldownu (`AutoAdvertPolicyTest`).
+
+### Zmieniono
+- Kafelek **OSTATNIE ADVERTY** na ekranie głównym dynamicznie rozciąga się do górnej krawędzi dolnego paska ikon (usunięto stały limit `180.dp` i `5` wierszy) i automatycznie dobiera liczbę pełnych wierszy do wysokości ekranu.
+- Zaktualizowano dokumentację projektu (`README.md`, `FEATURES.md`, `DESIGN.md`, `THIRD_PARTY_NOTICES.md`) pod aktualny zestaw funkcji i licencji.
+
+### Naprawiono
+- Naprawiono gubienie regionów (`scopeRegion`) i hashy pakietów dla wiadomości przychodzących:
+  - zastąpiono pojedynczy slot `lastRxTextPacket` (`6 s`) buforem **`64` pakietów RX (`120 s`)** z kryptograficznym dopasowaniem dla kanałów (`channelHashByte` + odszyfrowany `timestampSeconds`) i po prefiksie nadawcy dla PW,
+  - zablokowano nadpisywanie już rozpoznanego regionu wartością `null` przy duplikacie wiadomości,
+  - rozszerzono `knownRegions` o nazwy kanałów `#hashtag` oraz dodano uzupełnianie brakującego `scopeRegion` z CoreScope po sprawdzeniu **Observerzy pakietu**.
+
 ## [0.0.54] - 2026-12-30
 ### Dodano
 - Okno **Observerzy pakietu** pokazuje teraz rozbicie na **unikalnych observerów** (po `observer_id`), łączną liczbę **raportów odbioru** oraz liczbę unikalnych **RPT w trasach** (`path_json` / `path`).

@@ -149,4 +149,20 @@ Dokument powstał w ramach **Etapu 0** na podstawie:
   - Administracja repeaterem/roomem (Status, Sąsiedzi, Telemetria/Sensory, Akcje),
   - Panel Radio (statystyki, wykres na żywo, Advert) + Log ruchu z detalami pakietów i wykresem baterii,
   - Wszystkie **9 motywów CAIRN**, język PL/EN, adaptacja pod telefon (dolna nawigacja 5 zakładek) i tablet/landscape (boczny pasek jak w CAIRN).
-- **Opcjonalne dodatki do rozważenia po Etapie 0:** MCOimg (obrazy przez ONNX), SMAZ/MCOtxt, Szachy, LLM tłumaczenia, filtr antyspamowy ML, Path Trace, Live Updates subskrypcja, Repeater CLI/ACL/Regiony, LoS profil terenu, GPX/MGRS, Backup/Restore, grupy kontaktów, odpowiedzi z Android Auto/zegarka.
+- **Opcjonalne dodatki do rozważenia po Etapie 0:** MCOimg (obrazy przez ONNX), SMAZ/MCOtxt, Szachy, LLM tłumaczenia, filtr antyspamowy ML, Live Updates subskrypcja, LoS profil terenu, GPX/MGRS, grupy kontaktów, odpowiedzi z Android Auto/zegarka.
+
+---
+
+## Status wdrożonych rozszerzeń (`v0.0.54+`)
+
+Powyższa tabela dokumentuje bazowy zakres z Etapu 0. W aktualnej wersji aplikacji wdrożono dodatkowo m.in.:
+- **Observerzy pakietu (na żądanie):** zapytanie do `mapa.routemeshcore.com` (CoreScope, domyślnie) z opcjonalnym fallbackiem `litescope.riko.dev` (domyślnie wyłączonym), rozbicie na unikalnych observerów (`observer_id`), raporty odbioru i unikalne RPT w trasach, przełącznik **Unikalni / Wszystkie** oraz rozwiązywanie nazw RPT z bazy Room.
+- **Usłyszane repeatery i ponawianie:** podgląd ech RPT dla wysłanych wiadomości kanałowych (`pathHex` + `altPathsJson`) oraz ręczne ponawianie każdej wysłanej wiadomości (także po ACK).
+- **QR dla kanałów szyfrowanych:** generowanie, podgląd/kopiowanie klucza hex oraz offline'owy skaner QR (aparat, `ZXing`).
+- **Auto-updater GitHub:** okresowe sprawdzanie nowych wydań (`WorkManager`, co `4/5/6/12/24 h`), pobieranie APK i instalacja z poziomu aplikacji.
+- **Kreator konfiguracji nowego companiona:** wykrywanie nieznanego urządzenia przy pierwszym połączeniu (lub ręcznie z *Ustawienia radia*), szybka konfiguracja radia/regionu/GPS lub przywrócenie kopii zapasowej JSON.
+- **Diagnostyka kontaktów i pełny edytor Auto-Add:** liczniki `Radio / Odebrano / Room / maxContacts`, `Status syncu`, `manualAdd`, `autoAddFlags`, `maxHops` (`0..64`), `PushAdv / NewAdv / Full`, błędy `getContactByKey`, wynegocjowane `BLE MTU`, obsługa `PUSH_CODE_CONTACTS_FULL`, bezpieczne buforowanie syncu (`contactsLock` + timeout `30 s`) i ręczny resync.
+- **Auto advert przy połączeniu:** automatyczny `Flood Advert` po handshake'u z cooldownem `30 min` (wyłączalny w *Ustawienia radia*).
+- **Powiadomienia i reconnect:** centralna sekcja *Ustawienia → Powiadomienia* (7 przełączników, w tym podsumowanie wiadomości odebranych po ponownym połączeniu BLE) oraz deterministyczne usuwanie powiadomień po kliknięciu.
+- **Typografia wiadomości i UI:** 8 wybieralnych czcionek wiadomości (`11–22 sp`), `bezpośrednio` zamiast `0h`, pasek postępu synchronizacji po połączeniu, przeprojektowane okno „Co nowego”, rozbicie `COMP/RPT/ROOM/SENS` + `/maxContacts` na kafelku **WĘZŁY** oraz ulepszona animacja trasy na mapie (`Start`/`Stop`, kierunkowa strzałka, numerowane RPT i lista w lewym dolnym rogu).
+- **Kopia zapasowa i administracja RPT:** wdrożone (eksport/import JSON z szyfrowaniem `AES-256-GCM`, `Path Trace`, konsola CLI repeatera i formularze `get`/`set`).

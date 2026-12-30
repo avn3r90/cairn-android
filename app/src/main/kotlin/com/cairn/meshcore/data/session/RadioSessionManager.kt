@@ -183,8 +183,118 @@ class RadioSessionManager(
     private val pendingDmAcks = ConcurrentHashMap<Long, String>()
     private var lastOutgoingMessageId: String? = null
     private var lastOutgoingTimeMs: Long = 0L
-    private var lastRxTextPacket: RawPacket? = null
-    private var lastRxTextTimeMs: Long = 0L
+    private data class CachedRxPacket(
+        val packet: RawPacket,
+        val receivedAtMs: Long
+    )
+
+    private val rxPacketsLock = Any()
+    private val recentRxTextPackets = ArrayDeque<CachedRxPacket>()
+
+    private fun clearRxPacketCache() {
+        synchronized(rxPacketsLock) {
+            recentRxTextPackets.clear()
+        }
+    }
+
+    private fun recordRxTextPacket(pkt: RawPacket) {
+        val nowMs = System.currentTimeMillis()
+        synchronized(rxPacketsLock) {
+            recentRxTextPackets.addLast(CachedRxPacket(pkt, nowMs))
+            while (recentRxTextPackets.size > 64) {
+                recentRxTextPackets.removeFirst()
+            }
+            while (recentRxTextPackets.isNotEmpty() && nowMs - recentRxTextPackets.first().receivedAtMs > 120_000L) {
+                recentRxTextPackets.removeFirst()
+            }
+        }
+    }
+
+    private fun decryptChannelPacketTimestamp(secretBytes: ByteArray, pkt: RawPacket): Long? {
+        val payload = pkt.payload
+        if (secretBytes.size != 16 || payload.size < 3 + 16) return null
+        val encLen = ((payload.size - 3) / 16) * 16
+        if (encLen < 16) return null
+        return runCatching {
+            val cipher = Cipher.getInstance("AES/ECB/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(secretBytes, "AES"))
+            val plain = cipher.doFinal(payload, 3, 16)
+            ((plain[0].toLong() and 0xFFL)) or
+                ((plain[1].toLong() and 0xFFL) shl 8) or
+                ((plain[2].toLong() and 0xFFL) shl 16) or
+                ((plain[3].toLong() and 0xFFL) shl 24)
+        }.getOrNull()
+    }
+
+    private fun findMatchingRxChannelPacket(
+        channelSecretHex: String?,
+        timestampSeconds: Long
+    ): RawPacket? {
+        val nowMs = System.currentTimeMillis()
+        val candidates = synchronized(rxPacketsLock) {
+            recentRxTextPackets
+                .filter { it.packet.payloadType == MeshCoreConstants.PAYLOAD_TYPE_GRP_TXT && nowMs - it.receivedAtMs <= 120_000L }
+                .map { it.packet }
+        }
+        if (candidates.isEmpty()) return null
+
+        val secretBytes = channelSecretHex
+            ?.takeIf { it.length == 32 }
+            ?.let { runCatching { it.hexToBytes() }.getOrNull() }
+            ?.takeIf { it.size == 16 }
+        if (secretBytes != null) {
+            val hashByte = MessageDigest.getInstance("SHA-256").digest(secretBytes)[0]
+            val cryptoMatches = candidates.filter { pkt ->
+                pkt.payload.isNotEmpty() &&
+                    pkt.payload[0] == hashByte &&
+                    decryptChannelPacketTimestamp(secretBytes, pkt) == timestampSeconds
+            }
+            if (cryptoMatches.isNotEmpty()) {
+                // Prefer packets carrying transportCodes (so scopeRegion is never lost), then fewest hops
+                return cryptoMatches.sortedWith(
+                    compareByDescending<RawPacket> { it.transportCodes != null }
+                        .thenBy { it.hopCount }
+                ).first()
+            }
+        }
+
+        // Fallback when channel secret is unavailable: only trust a very recent packet (< 6s)
+        val recentOnly = synchronized(rxPacketsLock) {
+            recentRxTextPackets
+                .filter { it.packet.payloadType == MeshCoreConstants.PAYLOAD_TYPE_GRP_TXT && nowMs - it.receivedAtMs <= 6_000L }
+                .map { it.packet }
+        }
+        return recentOnly.lastOrNull()
+    }
+
+    private fun findMatchingRxDirectPacket(senderPrefixByte: Byte?): RawPacket? {
+        val nowMs = System.currentTimeMillis()
+        val candidates = synchronized(rxPacketsLock) {
+            recentRxTextPackets
+                .filter { it.packet.payloadType == MeshCoreConstants.PAYLOAD_TYPE_TXT_MSG && nowMs - it.receivedAtMs <= 30_000L }
+                .map { it.packet }
+        }
+        if (candidates.isEmpty()) return null
+        if (senderPrefixByte != null) {
+            val matched = candidates.filter { pkt -> pkt.payload.size >= 2 && pkt.payload[1] == senderPrefixByte }
+            if (matched.isNotEmpty()) {
+                return matched.sortedWith(
+                    compareByDescending<RawPacket> { it.transportCodes != null }
+                        .thenBy { it.hopCount }
+                ).first()
+            }
+        }
+        return candidates.lastOrNull()
+    }
+
+    suspend fun backfillScopeFromObserver(packetHashHex: String, scopeName: String?) {
+        val cleanScope = scopeName?.trim()?.removePrefix("#")?.takeIf { it.isNotEmpty() } ?: return
+        val pid = activeProfileId()
+        val existing = db.messageDao().findByPacketHash(pid, packetHashHex.trim().lowercase()) ?: return
+        if (existing.scopeRegion.isNullOrBlank()) {
+            db.messageDao().upsert(existing.copy(scopeRegion = cleanScope))
+        }
+    }
     private var lowBatteryNotified = false
     private var lastContactsFullNoticeMs: Long = 0L
     private var pendingNewCompanionProfile: Pair<String, String>? = null
@@ -289,6 +399,7 @@ class RadioSessionManager(
         retryJobs.clear()
         pendingChannelAcks.clear()
         pendingDmAcks.clear()
+        clearRxPacketCache()
         resetBulkContactSyncState()
         runCatching { activeTransport?.disconnect() }
         activeTransport = null
@@ -306,6 +417,7 @@ class RadioSessionManager(
         pollJob?.cancel()
         frameCollectJob?.cancel()
         stateCollectJob?.cancel()
+        clearRxPacketCache()
         resetBulkContactSyncState()
         runCatching { activeTransport?.disconnect() }
 
@@ -468,6 +580,27 @@ class RadioSessionManager(
             syncedMessagesCount = drainOfflineMessages(updateSyncProgress = true)
             _state.update { it.copy(syncProgress = 0.94f, syncStageLabel = "Telemetria…") }
             refreshTelemetrySnapshot()
+            val latestPrefs = settings.preferences.first()
+            val nowMs = System.currentTimeMillis()
+            if (_state.value.transportType != TransportType.DEMO &&
+                shouldSendAutoAdvert(
+                    enabled = latestPrefs.autoAdvertOnConnect,
+                    lastAdvertMs = latestPrefs.lastAutoAdvertMs,
+                    nowMs = nowMs
+                )
+            ) {
+                _state.update { it.copy(syncProgress = 0.97f, syncStageLabel = "Rozgłoszenie…") }
+                val advReply = sendCommandExpecting(
+                    MeshCoreCommandBuilder.sendSelfAdvert(flood = true),
+                    timeoutMs = 3_000L
+                ) {
+                    it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+                }
+                if (advReply is MeshCoreFrame.Ok) {
+                    settings.setLastAutoAdvertMs(nowMs)
+                    showNotice("Wysłano automatyczny advert (Flood)")
+                }
+            }
             _state.update { it.copy(syncProgress = 1.0f, syncStageLabel = "Zsynchronizowano") }
             delay(400L)
         } finally {
@@ -1541,21 +1674,21 @@ class RadioSessionManager(
                 }
 
                 val (replyQuote, body) = ChatHelpers.splitReplyAndBody(m.text)
-                val rxPkt = if (System.currentTimeMillis() - lastRxTextTimeMs < 6_000L &&
-                    lastRxTextPacket?.payloadType == MeshCoreConstants.PAYLOAD_TYPE_TXT_MSG
-                ) lastRxTextPacket else null
+                val rxPkt = findMatchingRxDirectPacket(m.senderPrefix.firstOrNull())
                 val hopCnt = if (m.pathLen == 0xFF) 0 else m.pathLen and 63
                 val prefs = settings.preferences.first()
                 val hashWidth = rxPkt?.pathHashWidth ?: (prefs.pathHashMode + 1).coerceIn(1, 3)
+                val channelsForPid = db.channelDao().observeAll(pid).first()
                 val knownRegions = (
                     prefs.savedRegionsRaw.lines() +
                         listOf(prefs.defaultFloodScope) +
-                        db.channelDao().observeAll(pid).first().mapNotNull { it.scopeRegion }
+                        channelsForPid.mapNotNull { it.scopeRegion } +
+                        channelsForPid.map { it.name }.filter { it.startsWith("#") }.map { it.removePrefix("#") }
                     ).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
                 val senderScope = resolveIncomingScopeRegion(rxPkt, knownRegions)
                 val senderName = contact?.name ?: prefixHex.take(8)
                 val existingDup = db.messageDao().findIncomingDuplicate(pid, prefixHex, m.timestampSeconds, body)
-                val resolvedScope = if (rxPkt != null) senderScope else existingDup?.scopeRegion
+                val resolvedScope = senderScope ?: existingDup?.scopeRegion
                 val inSameChat = isAppInForeground && activeConversationKey == prefixHex
                 db.messageDao().upsert(
                     MessageEntity(
@@ -1604,23 +1737,22 @@ class RadioSessionManager(
                 }
 
                 val (replyQuote, body) = ChatHelpers.splitReplyAndBody(rawAfterSender)
-                val rxPkt = if (System.currentTimeMillis() - lastRxTextTimeMs < 6_000L &&
-                    lastRxTextPacket?.payloadType == MeshCoreConstants.PAYLOAD_TYPE_GRP_TXT
-                ) lastRxTextPacket else null
                 val hopCnt = if (m.pathLen == 0xFF) 0 else m.pathLen and 63
                 val prefs = settings.preferences.first()
                 val pid = activeProfileId()
                 val channelsForPid = db.channelDao().observeAll(pid).first()
                 val channel = channelsForPid.firstOrNull { it.index == m.channelIndex }
+                val rxPkt = findMatchingRxChannelPacket(channel?.secretHex, m.timestampSeconds)
                 val knownRegions = (
                     prefs.savedRegionsRaw.lines() +
                         listOf(prefs.defaultFloodScope) +
-                        channelsForPid.mapNotNull { it.scopeRegion }
+                        channelsForPid.mapNotNull { it.scopeRegion } +
+                        channelsForPid.map { it.name }.filter { it.startsWith("#") }.map { it.removePrefix("#") }
                     ).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
                 val senderScope = resolveIncomingScopeRegion(rxPkt, knownRegions)
                 val hashWidth = rxPkt?.pathHashWidth ?: (prefs.pathHashMode + 1).coerceIn(1, 3)
                 val existingDup = db.messageDao().findIncomingDuplicate(pid, convKey, m.timestampSeconds, body)
-                val resolvedScope = if (rxPkt != null) senderScope else existingDup?.scopeRegion
+                val resolvedScope = senderScope ?: existingDup?.scopeRegion
                 val inSameChat = isAppInForeground && activeConversationKey == convKey
                 db.messageDao().upsert(
                     MessageEntity(
@@ -1814,8 +1946,7 @@ class RadioSessionManager(
                 if (pkt?.payloadType == MeshCoreConstants.PAYLOAD_TYPE_TXT_MSG ||
                     pkt?.payloadType == MeshCoreConstants.PAYLOAD_TYPE_GRP_TXT
                 ) {
-                    lastRxTextPacket = pkt
-                    lastRxTextTimeMs = System.currentTimeMillis()
+                    recordRxTextPacket(pkt)
 
                     if (pkt.payloadType == MeshCoreConstants.PAYLOAD_TYPE_GRP_TXT && pkt.hopCount >= 1 && pendingChannelAcks.isNotEmpty()) {
                         val matched = pendingChannelAcks.values.firstOrNull { matchesPendingChannelAck(it, pkt) }
@@ -2015,11 +2146,24 @@ class RadioSessionManager(
         nm.notify(RECONNECT_NOTIFICATION_TAG, RECONNECT_NOTIFICATION_ID, notif)
     }
 
-    private companion object {
+    internal companion object {
         const val MSG_NOTIFICATION_TAG_PREFIX = "cairn_msg_"
         const val MSG_NOTIFICATION_ID_BASE = 20_000
         const val RECONNECT_NOTIFICATION_TAG = "cairn_reconnect_sync"
         const val RECONNECT_NOTIFICATION_ID = 29_999
+        const val AUTO_ADVERT_COOLDOWN_MS = 30L * 60L * 1000L
+
+        fun shouldSendAutoAdvert(
+            enabled: Boolean,
+            lastAdvertMs: Long,
+            nowMs: Long,
+            cooldownMs: Long = AUTO_ADVERT_COOLDOWN_MS
+        ): Boolean {
+            if (!enabled) return false
+            if (lastAdvertMs <= 0L) return true
+            if (nowMs < lastAdvertMs) return true
+            return (nowMs - lastAdvertMs) >= cooldownMs
+        }
     }
 
     private fun estimateBatteryPercent(mv: Int, batteryType: String): Int {
@@ -2108,20 +2252,9 @@ class RadioSessionManager(
         }
         val secret = pending.secretBytes
         if (secret != null && secret.size == 16 && payload.size >= 3 + 16) {
-            val encLen = ((payload.size - 3) / 16) * 16
-            if (encLen >= 16) {
-                val decryptedTs = runCatching {
-                    val cipher = Cipher.getInstance("AES/ECB/NoPadding")
-                    cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(secret, "AES"))
-                    val plain = cipher.doFinal(payload, 3, 16)
-                    ((plain[0].toLong() and 0xFFL)) or
-                        ((plain[1].toLong() and 0xFFL) shl 8) or
-                        ((plain[2].toLong() and 0xFFL) shl 16) or
-                        ((plain[3].toLong() and 0xFFL) shl 24)
-                }.getOrNull()
-                if (decryptedTs != null) {
-                    return decryptedTs == pending.timestampSeconds
-                }
+            val decryptedTs = decryptChannelPacketTimestamp(secret, pkt)
+            if (decryptedTs != null) {
+                return decryptedTs == pending.timestampSeconds
             }
         }
         return pending.channelHashByte != null

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -29,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,10 +44,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 import com.cairn.meshcore.data.geo.GeoHelpers
 import com.cairn.meshcore.data.local.BatterySampleEntity
 import com.cairn.meshcore.data.local.ContactEntity
@@ -107,15 +113,32 @@ fun HomeScreen(
     }
     val mentionsUnreadCount = remember(mentionsToMe) { mentionsToMe.count { !it.isRead } }
 
+    val density = LocalDensity.current
+    val gridState = rememberLazyGridState()
+    var containerBottomPx by remember { mutableFloatStateOf(0f) }
+    var trafficBottomPx by remember { mutableFloatStateOf(0f) }
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(c.background)
+            .onGloballyPositioned { coords ->
+                val b = coords.positionInRoot().y + coords.size.height
+                if (abs(b - containerBottomPx) > 1f) containerBottomPx = b
+            }
     ) {
-        val advertsHeight = (maxHeight - 448.dp).coerceIn(106.dp, 180.dp)
+        val fallbackHeight = (maxHeight - if (isWideScreen) 370.dp else 486.dp).coerceAtLeast(136.dp)
+        val advertsHeight = if (containerBottomPx > 0f && trafficBottomPx > 0f) {
+            val spacingPx = with(density) { (8.dp + 10.dp).toPx() }
+            val remDp = with(density) { (containerBottomPx - trafficBottomPx - spacingPx).toDp() }
+            remDp.coerceAtLeast(136.dp)
+        } else {
+            fallbackHeight
+        }
 
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
+            state = gridState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -453,7 +476,14 @@ fun HomeScreen(
         item(span = { GridItemSpan(columns) }) {
             val latest = recentPackets.firstOrNull()
             CairnCard(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { coords ->
+                        if (gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0) {
+                            val b = coords.positionInRoot().y + coords.size.height
+                            if (abs(b - trafficBottomPx) > 1f) trafficBottomPx = b
+                        }
+                    },
                 onClick = { onNavigateTab(CairnTab.NODES) }
             ) {
                 Row(
@@ -483,9 +513,8 @@ fun HomeScreen(
             }
         }
 
-        // 8. Recent Adverts (ADV) adaptive bottom tile
+        // 8. Recent Adverts (ADV) adaptive bottom tile filling down to bottom nav bar
         item(span = { GridItemSpan(columns) }) {
-            val maxVisibleRows = ((advertsHeight.value - 44f) / 22f).toInt().coerceIn(3, 5)
             RecentAdvertsTile(
                 contacts = contacts,
                 filterState = nodeFilterState,
@@ -495,7 +524,6 @@ fun HomeScreen(
                     onUpdateNodeFilter(nodeFilterState.copy(sort = next))
                 },
                 isPolish = s.cardChats == "CZATY",
-                maxRows = maxVisibleRows,
                 modifier = Modifier.fillMaxWidth().height(advertsHeight),
                 onClick = { onNavigateTab(CairnTab.NODES) }
             )
@@ -587,7 +615,6 @@ private fun RecentAdvertsTile(
     filterState: NodeFilterState,
     onCycleSort: () -> Unit,
     isPolish: Boolean,
-    maxRows: Int,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -608,7 +635,6 @@ private fun RecentAdvertsTile(
             nowSec = nowSec
         )
     }
-    val recent = remember(filteredAll, maxRows) { filteredAll.take(maxRows) }
 
     val sortLabel = when (filterState.sort) {
         NodeSort.NEWEST -> if (isPolish) "Czas ↓" else "Time ↓"
@@ -706,56 +732,83 @@ private fun RecentAdvertsTile(
             }
         }
         Spacer(Modifier.height(6.dp))
-        if (recent.isEmpty()) {
+        if (filteredAll.isEmpty()) {
             Text(
                 text = if (isPolish) "Brak odebranych advertów" else "No adverts received yet",
                 style = t.bodySmall,
                 color = c.textDim
             )
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                recent.forEach { node ->
-                    val type = ContactType.fromCode(node.typeCode)
-                    val typeColor = when (type) {
-                        ContactType.REPEATER -> c.warn
-                        ContactType.ROOM -> c.tabChats
-                        ContactType.SENSOR -> c.ok
-                        else -> c.tabNodes
-                    }
-                    val hops = node.outPathLen and 63
-                    val pathStr = when {
-                        node.outPathLen == 0xFF -> "Flood"
-                        hops == 0 -> "0h"
-                        else -> "${hops}h"
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+            val density = LocalDensity.current
+            var measuredRowPx by remember { mutableFloatStateOf(0f) }
+            val defaultRowPx = with(density) { 17.dp.toPx() }
+            val rowSpacingPx = with(density) { 4.dp.toPx() }
+
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                val availPx = with(density) { maxHeight.toPx() }
+                val effectiveRowPx = if (measuredRowPx > 0f) measuredRowPx else defaultRowPx
+                val fitCount = ((availPx + rowSpacingPx) / (effectiveRowPx + rowSpacingPx))
+                    .toInt()
+                    .coerceAtLeast(1)
+                val recent = remember(filteredAll, fitCount) { filteredAll.take(fitCount) }
+
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    recent.forEachIndexed { idx, node ->
+                        val type = ContactType.fromCode(node.typeCode)
+                        val typeColor = when (type) {
+                            ContactType.REPEATER -> c.warn
+                            ContactType.ROOM -> c.tabChats
+                            ContactType.SENSOR -> c.ok
+                            else -> c.tabNodes
+                        }
+                        val hops = node.outPathLen and 63
+                        val pathStr = when {
+                            node.outPathLen == 0xFF -> "Flood"
+                            hops == 0 -> "0h"
+                            else -> "${hops}h"
+                        }
                         Row(
-                            modifier = Modifier.weight(1f),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(
+                                    if (idx == 0) {
+                                        Modifier.onGloballyPositioned { coords ->
+                                            val h = coords.size.height.toFloat()
+                                            if (h > 0f && abs(h - measuredRowPx) > 1f) {
+                                                measuredRowPx = h
+                                            }
+                                        }
+                                    } else {
+                                        Modifier
+                                    }
+                                ),
+                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = type.shortLabel(),
+                                    style = t.monoData.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                    color = typeColor
+                                )
+                                Text(
+                                    text = node.name,
+                                    style = t.bodySmall,
+                                    color = c.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                             Text(
-                                text = type.shortLabel(),
-                                style = t.monoData.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                                color = typeColor
-                            )
-                            Text(
-                                text = node.name,
-                                style = t.bodySmall,
-                                color = c.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                text = "$pathStr · ${GeoHelpers.formatContactLastSeen(GeoHelpers.resolveContactLastSeen(node, nowSec), isPolish, nowSec)}",
+                                style = t.monoData.copy(fontSize = 10.sp),
+                                color = c.textSecondary
                             )
                         }
-                        Text(
-                            text = "$pathStr · ${GeoHelpers.formatContactLastSeen(GeoHelpers.resolveContactLastSeen(node, nowSec), isPolish, nowSec)}",
-                            style = t.monoData.copy(fontSize = 10.sp),
-                            color = c.textSecondary
-                        )
                     }
                 }
             }

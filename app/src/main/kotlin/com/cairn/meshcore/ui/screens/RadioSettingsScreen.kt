@@ -73,7 +73,10 @@ fun RadioSettingsScreen(
     onFactoryReset: () -> Unit,
     onOpenSetupWizard: () -> Unit = {},
     contactsCount: Int = 0,
-    onResyncContacts: () -> Unit = {}
+    onResyncContacts: () -> Unit = {},
+    autoAdvertOnConnect: Boolean = true,
+    lastAutoAdvertMs: Long = 0L,
+    onSetAutoAdvertOnConnect: (Boolean) -> Unit = {}
 ) {
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
@@ -287,6 +290,33 @@ fun RadioSettingsScreen(
                     Switch(
                         checked = shareLoc,
                         onCheckedChange = { shareLoc = it },
+                        colors = SwitchDefaults.colors(checkedThumbColor = c.onAccent, checkedTrackColor = c.accent)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = if (isPolish) "Auto advert przy połączeniu" else "Auto-advert on connect",
+                            style = t.body,
+                            color = c.textPrimary
+                        )
+                        val hint = buildString {
+                            append(if (isPolish) "Maks. raz na 30 min między połączeniami" else "At most once every 30 min")
+                            if (lastAutoAdvertMs > 0L) {
+                                val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+                                append(if (isPolish) " · ost. " else " · last ")
+                                append(fmt.format(java.util.Date(lastAutoAdvertMs)))
+                            }
+                        }
+                        Text(text = hint, style = t.bodySmall, color = c.textDim)
+                    }
+                    Switch(
+                        checked = autoAdvertOnConnect,
+                        onCheckedChange = onSetAutoAdvertOnConnect,
                         colors = SwitchDefaults.colors(checkedThumbColor = c.onAccent, checkedTrackColor = c.accent)
                     )
                 }

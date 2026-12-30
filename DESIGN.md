@@ -97,6 +97,8 @@ Wszystkie wielkości liczbowe używają `fontFeatureSettings = "tnum"` (cyfry ta
 | `monoData` | `12.sp`–`13.sp` | Medium (500) | JetBrains Mono (`tnum`) | RSSI, SNR, MHz, hex klucze, ścieżki (`1 hop via 4e`), czas pakietu |
 
 > **Obsługa polskich znaków:** Bundlowane pliki TTF/OTF `Montserrat` i `JetBrains Mono` muszą zawierać pełny zestaw Latin Extended (`ą ć ę ł ń ó ś ź ż Ą Ć Ę Ł Ń Ó Ś Ź Ż`).
+>
+> **Wybór czcionki wiadomości (`Ustawienia › Wygląd`):** Niezależnie od głównego fontu UI (`Montserrat`), użytkownik może wybrać krój i rozmiar (`11–22 sp`) wyłącznie dla treści wiadomości spośród 8 opcji: `Montserrat`, `Inter`, `Atkinson Hyperlegible`, `Fira Sans`, `IBM Plex Sans`, `IBM Plex Mono`, `JetBrains Mono` (wszystkie na licencji **SIL OFL 1.1**) oraz domyślnej czcionki systemowej (`System`).
 
 ---
 

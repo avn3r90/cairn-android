@@ -43,6 +43,8 @@ data class AppPreferences(
     val mapShowOnlyFavorites: Boolean = false,
     val pathHashMode: Int = 0,
     val autoSyncClock: Boolean = true,
+    val autoAdvertOnConnect: Boolean = true,
+    val lastAutoAdvertMs: Long = 0L,
     val savedRegionsRaw: String = "",
     val activeProfileId: String = "",
     val activeProfileName: String = "",
@@ -114,6 +116,8 @@ class SettingsDataStore(private val context: Context) {
         val MAP_SHOW_ONLY_FAVS = booleanPreferencesKey("map_show_only_favs")
         val PATH_HASH_MODE = intPreferencesKey("path_hash_mode")
         val AUTO_SYNC_CLOCK = booleanPreferencesKey("auto_sync_clock")
+        val AUTO_ADVERT_ON_CONNECT = booleanPreferencesKey("auto_advert_on_connect")
+        val LAST_AUTO_ADVERT_MS = longPreferencesKey("last_auto_advert_ms")
         val SAVED_REGIONS = stringPreferencesKey("saved_regions")
         val ACTIVE_PROFILE_ID = stringPreferencesKey("active_profile_id")
         val ACTIVE_PROFILE_NAME = stringPreferencesKey("active_profile_name")
@@ -163,6 +167,8 @@ class SettingsDataStore(private val context: Context) {
             mapShowOnlyFavorites = p[Keys.MAP_SHOW_ONLY_FAVS] ?: false,
             pathHashMode = (p[Keys.PATH_HASH_MODE] ?: 0).coerceIn(0, 2),
             autoSyncClock = p[Keys.AUTO_SYNC_CLOCK] ?: true,
+            autoAdvertOnConnect = p[Keys.AUTO_ADVERT_ON_CONNECT] ?: true,
+            lastAutoAdvertMs = p[Keys.LAST_AUTO_ADVERT_MS] ?: 0L,
             savedRegionsRaw = p[Keys.SAVED_REGIONS] ?: "",
             activeProfileId = p[Keys.ACTIVE_PROFILE_ID] ?: "",
             activeProfileName = p[Keys.ACTIVE_PROFILE_NAME] ?: "",
@@ -271,6 +277,22 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
+    suspend fun setAutoAdvertOnConnect(enabled: Boolean) {
+        context.dataStore.edit {
+            it[Keys.AUTO_ADVERT_ON_CONNECT] = enabled
+            val pid = it[Keys.ACTIVE_PROFILE_ID] ?: ""
+            if (pid.isNotEmpty()) it[booleanPreferencesKey("prof_${pid}_auto_advert_on_connect")] = enabled
+        }
+    }
+
+    suspend fun setLastAutoAdvertMs(timestampMs: Long) {
+        context.dataStore.edit {
+            it[Keys.LAST_AUTO_ADVERT_MS] = timestampMs
+            val pid = it[Keys.ACTIVE_PROFILE_ID] ?: ""
+            if (pid.isNotEmpty()) it[longPreferencesKey("prof_${pid}_last_auto_advert_ms")] = timestampMs
+        }
+    }
+
     suspend fun setNotifyDm(enabled: Boolean) {
         context.dataStore.edit { it[Keys.NOTIFY_DM] = enabled }
     }
@@ -328,6 +350,8 @@ class SettingsDataStore(private val context: Context) {
                 p[Keys.DEFAULT_SCOPE] = p[stringPreferencesKey("prof_${profileId}_default_scope")] ?: ""
                 p[Keys.SAVED_REGIONS] = p[stringPreferencesKey("prof_${profileId}_regions")] ?: ""
                 p[Keys.AUTO_SYNC_CLOCK] = p[booleanPreferencesKey("prof_${profileId}_auto_sync")] ?: true
+                p[Keys.AUTO_ADVERT_ON_CONNECT] = p[booleanPreferencesKey("prof_${profileId}_auto_advert_on_connect")] ?: true
+                p[Keys.LAST_AUTO_ADVERT_MS] = p[longPreferencesKey("prof_${profileId}_last_auto_advert_ms")] ?: 0L
                 p[Keys.AUTO_RETRY] = p[booleanPreferencesKey("prof_${profileId}_auto_retry")] ?: false
                 p[Keys.BATTERY_TYPE] = p[stringPreferencesKey("prof_${profileId}_batt_type")] ?: "LION"
                 p[Keys.BATTERY_CAPACITY] = p[intPreferencesKey("prof_${profileId}_batt_cap")] ?: 2000
@@ -337,11 +361,15 @@ class SettingsDataStore(private val context: Context) {
                 p[stringPreferencesKey("prof_${profileId}_default_scope")] = ""
                 p[stringPreferencesKey("prof_${profileId}_regions")] = ""
                 p[booleanPreferencesKey("prof_${profileId}_auto_sync")] = true
+                p[booleanPreferencesKey("prof_${profileId}_auto_advert_on_connect")] = true
+                p[longPreferencesKey("prof_${profileId}_last_auto_advert_ms")] = 0L
                 p[booleanPreferencesKey("prof_${profileId}_auto_retry")] = false
                 p[Keys.PATH_HASH_MODE] = 0
                 p[Keys.DEFAULT_SCOPE] = ""
                 p[Keys.SAVED_REGIONS] = ""
                 p[Keys.AUTO_SYNC_CLOCK] = true
+                p[Keys.AUTO_ADVERT_ON_CONNECT] = true
+                p[Keys.LAST_AUTO_ADVERT_MS] = 0L
                 p[Keys.AUTO_RETRY] = false
             }
         }

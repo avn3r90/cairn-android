@@ -23,8 +23,26 @@ This project includes or adapts components and assets from the following third-p
    - Copyright The Inter Project Authors
    - License: SIL Open Font License 1.1 ([licenses/Inter-OFL.txt](licenses/Inter-OFL.txt))
 
-6. **usb-serial-for-android** (https://github.com/mik3y/usb-serial-for-android)
+6. **Atkinson Hyperlegible** (https://brailleinstitute.org/freefont)
+   - Copyright Braille Institute
+   - License: SIL Open Font License 1.1
+
+7. **Fira Sans** (https://github.com/bBoxType/FiraSans)
+   - Copyright Mozilla / bBoxType
+   - License: SIL Open Font License 1.1
+
+8. **IBM Plex Sans & IBM Plex Mono** (https://github.com/IBM/plex)
+   - Copyright IBM Corp.
+   - License: SIL Open Font License 1.1
+
+9. **usb-serial-for-android** (https://github.com/mik3y/usb-serial-for-android)
    - License: MIT
 
-7. **osmdroid** (https://github.com/osmdroid/osmdroid)
-   - License: Apache License 2.0
+10. **osmdroid** (https://github.com/osmdroid/osmdroid)
+    - License: Apache License 2.0
+
+11. **ZXing & zxing-android-embedded** (https://github.com/journeyapps/zxing-android-embedded)
+    - License: Apache License 2.0
+
+12. **AndroidX WorkManager** (https://developer.android.com/topic/libraries/architecture/workmanager)
+    - License: Apache License 2.0

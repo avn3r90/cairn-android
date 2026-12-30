@@ -716,6 +716,11 @@ private fun CairnRootContent(
                         contactsCount = contacts.size,
                         onResyncContacts = {
                             scope.launch { app.sessionManager.resyncContactsNow() }
+                        },
+                        autoAdvertOnConnect = prefs.autoAdvertOnConnect,
+                        lastAutoAdvertMs = prefs.lastAutoAdvertMs,
+                        onSetAutoAdvertOnConnect = { enabled ->
+                            scope.launch { app.settingsDataStore.setAutoAdvertOnConnect(enabled) }
                         }
                     )
 
@@ -927,12 +932,19 @@ private fun CairnRootContent(
                                         scope.launch { app.database.messageDao().deleteById(activeProfileId, msg.id) }
                                     },
                                     onCheckObservers = { packetHashHex ->
-                                        com.cairn.meshcore.data.network.ObserverLookupClient.lookupPacket(
+                                        val res = com.cairn.meshcore.data.network.ObserverLookupClient.lookupPacket(
                                             packetHashHex = packetHashHex,
                                             primaryUrl = prefs.observerApiUrl,
                                             fallbackEnabled = prefs.litescopeFallbackEnabled,
                                             fallbackUrl = prefs.litescopeFallbackUrl
                                         )
+                                        if (res is com.cairn.meshcore.data.network.ObserverLookupResult.Success &&
+                                            !res.data.usedFallback &&
+                                            !res.data.scopeName.isNullOrBlank()
+                                        ) {
+                                            app.sessionManager.backfillScopeFromObserver(packetHashHex, res.data.scopeName)
+                                        }
+                                        res
                                     },
                                     onMentionClick = { nick ->
                                         val match = contacts.firstOrNull { it.name.equals(nick, ignoreCase = true) }

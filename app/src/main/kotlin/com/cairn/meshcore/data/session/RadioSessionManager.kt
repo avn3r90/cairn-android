@@ -184,6 +184,7 @@ class RadioSessionManager(
     }
 
     private var pendingContacts = mutableListOf<RadioContact>()
+    private var expectedContactsCount: Long = -1L
     private var isBulkSyncingContacts = false
     private var pendingReplySignal: CompletableDeferred<MeshCoreFrame>? = null
     private var pendingReplyPredicate: ((MeshCoreFrame) -> Boolean)? = null
@@ -358,7 +359,8 @@ class RadioSessionManager(
             }
             _state.update { it.copy(syncProgress = 0.36f, syncStageLabel = "Kontakty…") }
             pendingContacts.clear()
-            sendCommandExpecting(MeshCoreCommandBuilder.getContacts(), timeoutMs = 8_000L) {
+            expectedContactsCount = -1L
+            sendCommandExpecting(MeshCoreCommandBuilder.getContacts(), timeoutMs = 25_000L) {
                 it is MeshCoreFrame.EndOfContacts || it is MeshCoreFrame.Error
             }
             val maxCh = (_state.value.deviceInfo?.maxChannels ?: 8).coerceAtMost(40)
@@ -1314,6 +1316,7 @@ class RadioSessionManager(
             }
             is MeshCoreFrame.ContactsStart -> {
                 isBulkSyncingContacts = true
+                expectedContactsCount = frame.totalCount
                 pendingContacts.clear()
             }
             is MeshCoreFrame.Contact -> {
@@ -1329,8 +1332,14 @@ class RadioSessionManager(
                 val pid = activeProfileId()
                 val nowSec = System.currentTimeMillis() / 1000L
                 val entities = pendingContacts.map { c -> contactToEntity(c, nowSec) }
-                db.contactDao().clearAll(pid)
-                db.contactDao().upsertAll(entities)
+                // Avoid wiping existing contacts if a burst sync lost any frame in transit
+                if (expectedContactsCount <= 0L || entities.size >= expectedContactsCount) {
+                    db.contactDao().clearAll(pid)
+                }
+                if (entities.isNotEmpty()) {
+                    db.contactDao().upsertAll(entities)
+                }
+                expectedContactsCount = -1L
             }
             is MeshCoreFrame.ChannelInfoFrame -> {
                 if (!frame.channel.isEmpty) {

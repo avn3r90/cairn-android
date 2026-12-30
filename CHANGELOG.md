@@ -2,6 +2,13 @@
 
 Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
 
+## [0.0.52] - 2026-12-30
+### Dodano
+- Kafelek **WĘZŁY** na ekranie głównym wyświetla teraz limit kontaktów zgłaszany przez firmware (np. `251 /350`).
+
+### Naprawiono
+- Wzmocniono synchronizację dużej listy kontaktów po BLE: zwiększono bufor `incomingFrames` w `BleRadioTransport` ze `128` do `1024`, wydłużono timeout `getContacts()` z `8 s` do `25 s` oraz zabezpieczono `EndOfContacts` przed wyczyszczeniem istniejących kontaktów w przypadku niepełnego transferu.
+
 ## [0.0.51] - 2026-12-30
 ### Zmieniono
 - Kafelek **WĘZŁY** na ekranie głównym pokazuje teraz kompaktowe rozbicie na typy węzłów (`COMP`, `RPT`, `ROOM`, `SENS`) z dopasowaną czcionką i kolorami bez zwiększania wysokości kafelka (`108.dp`).

@@ -289,7 +289,21 @@ fun HomeScreen(
                     }
                 }
                 Spacer(Modifier.height(4.dp))
-                Text(text = contacts.size.toString(), style = t.metricLarge, color = c.textPrimary)
+                val maxContacts = session.deviceInfo?.maxContacts?.takeIf { it > 0 }
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(text = contacts.size.toString(), style = t.metricLarge, color = c.textPrimary)
+                    if (maxContacts != null) {
+                        Text(
+                            text = "/$maxContacts",
+                            style = t.monoData.copy(fontSize = 11.sp),
+                            color = c.textDim,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        )
+                    }
+                }
                 Spacer(Modifier.height(2.dp))
                 val statStyle = t.monoData.copy(fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium)
                 Row(

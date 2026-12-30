@@ -85,6 +85,7 @@ fun SettingsScreen(
     onToggleNotifyChannel: (Boolean) -> Unit = {},
     onToggleNotifyMentions: (Boolean) -> Unit = {},
     onToggleNotifyAdverts: (Boolean) -> Unit = {},
+    onOpenNotifications: () -> Unit = {},
     onSaveBatteryConfig: (type: String, capacityMah: Int, notifyLow: Boolean, thresholdPct: Int) -> Unit = { _, _, _, _ -> },
     onSaveObserverConfig: (primaryUrl: String, fallbackEnabled: Boolean, fallbackUrl: String) -> Unit = { _, _, _ -> },
     onSaveMessageTypography: (fontId: String, fontSizeSp: Int) -> Unit = { _, _ -> },
@@ -246,44 +247,26 @@ fun SettingsScreen(
         }
 
         item {
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = if (isPolish) "POWIADOMIENIA" else "NOTIFICATIONS",
-                style = t.labelCaps,
-                color = c.textSecondary,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-            )
-        }
-
-        item {
-            SettingsToggleRow(
-                title = if (isPolish) "Wiadomości prywatne (DM)" else "Direct messages (DM)",
-                checked = prefs.notifyDm,
-                onCheckedChange = onToggleNotifyDm
-            )
-        }
-
-        item {
-            SettingsToggleRow(
-                title = if (isPolish) "Wiadomości na kanałach" else "Channel messages",
-                checked = prefs.notifyChannel,
-                onCheckedChange = onToggleNotifyChannel
-            )
-        }
-
-        item {
-            SettingsToggleRow(
-                title = if (isPolish) "Wzmianki (@nick)" else "Mentions (@nick)",
-                checked = prefs.notifyMentions,
-                onCheckedChange = onToggleNotifyMentions
-            )
-        }
-
-        item {
-            SettingsToggleRow(
-                title = if (isPolish) "Nowe adverty węzłów" else "New node adverts",
-                checked = prefs.notifyAdverts,
-                onCheckedChange = onToggleNotifyAdverts
+            val enabledCount = listOf(
+                prefs.notifyDm,
+                prefs.notifyChannel,
+                prefs.notifyMentions,
+                prefs.notifyReconnectMessages,
+                prefs.notifyAdverts,
+                prefs.notifyLowBattery,
+                prefs.autoUpdateEnabled
+            ).count { it }
+            SettingsMenuRow(
+                icon = CairnIcons.Info,
+                iconTint = c.accent,
+                title = if (isPolish) "Powiadomienia" else "Notifications",
+                subtitle = if (isPolish) {
+                    "Włączone: $enabledCount/7 · wiadomości, reconnect, bateria, aktualizacje"
+                } else {
+                    "Enabled: $enabledCount/7 · messages, reconnect, battery, updates"
+                },
+                subtitleColor = c.accent,
+                onClick = onOpenNotifications
             )
         }
 
@@ -970,6 +953,7 @@ fun BatterySettingsDialog(
     )
 }
 
+
 @Composable
 fun MessageFontSettingsDialog(
     prefs: AppPreferences,
@@ -1175,6 +1159,7 @@ fun MessageFontSettingsDialog(
     )
 }
 
+
 @Composable
 fun ObserverSettingsDialog(
     prefs: AppPreferences,
@@ -1318,5 +1303,164 @@ fun ObserverSettingsDialog(
             }
         }
     )
+}
+
+@Composable
+fun NotificationsSettingsScreen(
+    prefs: AppPreferences,
+    isPolish: Boolean,
+    onToggleNotifyDm: (Boolean) -> Unit,
+    onToggleNotifyChannel: (Boolean) -> Unit,
+    onToggleNotifyMentions: (Boolean) -> Unit,
+    onToggleNotifyReconnectMessages: (Boolean) -> Unit,
+    onToggleNotifyAdverts: (Boolean) -> Unit,
+    onToggleNotifyLowBattery: (Boolean) -> Unit,
+    onToggleNotifyUpdates: (Boolean) -> Unit
+) {
+    val c = LocalCairnColors.current
+    val t = LocalCairnTypography.current
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(c.background),
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item {
+            Text(
+                text = if (isPolish) "WIADOMOŚCI I POŁĄCZENIE" else "MESSAGES & CONNECTION",
+                style = t.labelCaps,
+                color = c.textSecondary,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+            )
+        }
+        item {
+            NotificationToggleCard(
+                title = if (isPolish) "Wiadomości prywatne (DM)" else "Direct messages (DM)",
+                subtitle = if (isPolish) "Powiadomienie przy nowej wiadomości PW" else "Alert on new direct message",
+                checked = prefs.notifyDm,
+                onCheckedChange = onToggleNotifyDm
+            )
+        }
+        item {
+            NotificationToggleCard(
+                title = if (isPolish) "Wiadomości na kanałach" else "Channel messages",
+                subtitle = if (isPolish) "Powiadomienie dla niewyciszonych kanałów" else "Alert for unmuted channels",
+                checked = prefs.notifyChannel,
+                onCheckedChange = onToggleNotifyChannel
+            )
+        }
+        item {
+            NotificationToggleCard(
+                title = if (isPolish) "Wzmianki (@nick)" else "Mentions (@nick)",
+                subtitle = if (isPolish) "Wiadomości zawierające Twój nick na kanale" else "Channel messages mentioning your nick",
+                checked = prefs.notifyMentions,
+                onCheckedChange = onToggleNotifyMentions
+            )
+        }
+        item {
+            NotificationToggleCard(
+                title = if (isPolish) "Wiadomości po ponownym połączeniu" else "Messages after reconnect",
+                subtitle = if (isPolish) {
+                    "Podsumowanie liczby wiadomości odebranych podczas rozłączenia BLE"
+                } else {
+                    "Summary of messages received while disconnected over BLE"
+                },
+                checked = prefs.notifyReconnectMessages,
+                onCheckedChange = onToggleNotifyReconnectMessages
+            )
+        }
+
+        item {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (isPolish) "SIEĆ I URZĄDZENIE" else "NETWORK & DEVICE",
+                style = t.labelCaps,
+                color = c.textSecondary,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+            )
+        }
+        item {
+            NotificationToggleCard(
+                title = if (isPolish) "Nowe adverty węzłów" else "New node adverts",
+                subtitle = if (isPolish) "Gdy pojawi się nowy advert węzła w zasięgu" else "When a new node advert is received",
+                checked = prefs.notifyAdverts,
+                onCheckedChange = onToggleNotifyAdverts
+            )
+        }
+        item {
+            NotificationToggleCard(
+                title = if (isPolish) "Alert niskiej baterii" else "Low-battery alert",
+                subtitle = if (isPolish) {
+                    "Powiadomienie przy spadku baterii ≤${prefs.lowBatteryThresholdPct}%"
+                } else {
+                    "Alert when companion battery drops ≤${prefs.lowBatteryThresholdPct}%"
+                },
+                checked = prefs.notifyLowBattery,
+                onCheckedChange = onToggleNotifyLowBattery
+            )
+        }
+
+        item {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (isPolish) "APLIKACJA" else "APP",
+                style = t.labelCaps,
+                color = c.textSecondary,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+            )
+        }
+        item {
+            NotificationToggleCard(
+                title = if (isPolish) "Aktualizacje aplikacji (GitHub)" else "App updates (GitHub)",
+                subtitle = if (isPolish) {
+                    "Sprawdzanie w tle co ${prefs.autoUpdateIntervalHours}h i powiadomienie o nowej wersji"
+                } else {
+                    "Background check every ${prefs.autoUpdateIntervalHours}h with update alert"
+                },
+                checked = prefs.autoUpdateEnabled,
+                onCheckedChange = onToggleNotifyUpdates
+            )
+        }
+    }
+}
+
+@Composable
+private fun NotificationToggleCard(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val c = LocalCairnColors.current
+    val t = LocalCairnTypography.current
+    CairnCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(text = title, style = t.titleCard, color = c.textPrimary)
+                Text(text = subtitle, style = t.bodySmall, color = c.textSecondary)
+            }
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = c.onAccent,
+                    checkedTrackColor = c.accent,
+                    uncheckedThumbColor = c.textSecondary,
+                    uncheckedTrackColor = c.surfaceAlt
+                )
+            )
+        }
+    }
 }
 

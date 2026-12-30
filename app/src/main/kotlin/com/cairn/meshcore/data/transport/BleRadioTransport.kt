@@ -243,7 +243,13 @@ class BleRadioTransport(
         }
 
         gatt = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
-        withTimeout(15_000) { signal.await() }
+        try {
+            withTimeout(15_000) { signal.await() }
+        } catch (e: Throwable) {
+            // Always release stale GATT handle on timeout/failure so Android doesn't exhaust GATT slots
+            disconnect()
+            throw e
+        }
     }
 
     @SuppressLint("MissingPermission")

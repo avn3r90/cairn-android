@@ -220,7 +220,7 @@ class RadioSessionManager(
         }
     }
 
-    private suspend fun startConnection(factory: () -> RadioTransport) {
+    private suspend fun startConnection(factory: () -> RadioTransport, isReconnect: Boolean = false): Boolean {
         pollJob?.cancel()
         frameCollectJob?.cancel()
         stateCollectJob?.cancel()
@@ -236,10 +236,13 @@ class RadioSessionManager(
             )
         }
 
+        var hasBeenConnected = false
         stateCollectJob = scope.launch {
             transport.connectionState.collect { tState ->
                 _state.update { it.copy(transportState = tState) }
-                if (tState is TransportState.Disconnected || tState is TransportState.Error) {
+                if (tState is TransportState.Connected) {
+                    hasBeenConnected = true
+                } else if (hasBeenConnected && (tState is TransportState.Disconnected || tState is TransportState.Error)) {
                     if (!manualDisconnect && transportFactory != null) {
                         scheduleReconnectIfEnabled()
                     }
@@ -259,11 +262,15 @@ class RadioSessionManager(
             }
         }
 
-        try {
+        return try {
             transport.connect()
             _state.update { it.copy(reconnectAttempt = 0) }
-            runInitialHandshake()
+            val syncedCount = runInitialHandshake()
+            if (isReconnect && syncedCount > 0) {
+                notifyReconnectMessages(syncedCount)
+            }
             startPolling()
+            true
         } catch (t: Throwable) {
             _state.update {
                 it.copy(
@@ -271,33 +278,38 @@ class RadioSessionManager(
                     notice = EphemeralNotice(t.message ?: "Connection failed", isError = true)
                 )
             }
-            if (!manualDisconnect) scheduleReconnectIfEnabled()
+            if (!isReconnect && !manualDisconnect) scheduleReconnectIfEnabled()
+            false
         }
     }
 
     private fun scheduleReconnectIfEnabled() {
         if (reconnectJob?.isActive == true) return
         reconnectJob = scope.launch {
-            val prefs = settings.preferences.first()
-            if (!prefs.autoReconnect) return@launch
             var attempt = 1
             while (isActive && !manualDisconnect) {
+                val prefs = settings.preferences.first()
+                if (!prefs.autoReconnect) {
+                    _state.update { it.copy(reconnectAttempt = 0) }
+                    return@launch
+                }
                 val backoffMs = min(30_000L, 2_000L * (1 shl min(attempt - 1, 4)))
                 _state.update { it.copy(reconnectAttempt = attempt) }
                 delay(backoffMs)
                 if (manualDisconnect) break
                 val factory = transportFactory ?: break
-                try {
-                    startConnection(factory)
+                val ok = startConnection(factory, isReconnect = true)
+                if (ok) {
+                    _state.update { it.copy(reconnectAttempt = 0) }
                     break
-                } catch (_: Throwable) {
-                    attempt++
                 }
+                attempt++
             }
         }
     }
 
-    private suspend fun runInitialHandshake() {
+    private suspend fun runInitialHandshake(): Int {
+        var syncedMessagesCount = 0
         _state.update { it.copy(isSyncing = true, syncProgress = 0.05f, syncStageLabel = "Urządzenie…") }
         try {
             sendCommandExpecting(MeshCoreCommandBuilder.appStart("CairnAndroid", 1)) {
@@ -359,7 +371,7 @@ class RadioSessionManager(
                 if (reply is MeshCoreFrame.Error) break
             }
             _state.update { it.copy(syncProgress = 0.82f, syncStageLabel = "Wiadomości…") }
-            drainOfflineMessages(updateSyncProgress = true)
+            syncedMessagesCount = drainOfflineMessages(updateSyncProgress = true)
             _state.update { it.copy(syncProgress = 0.94f, syncStageLabel = "Telemetria…") }
             refreshTelemetrySnapshot()
             _state.update { it.copy(syncProgress = 1.0f, syncStageLabel = "Zsynchronizowano") }
@@ -376,10 +388,11 @@ class RadioSessionManager(
                 )
             }
         }
+        return syncedMessagesCount
     }
 
-    private suspend fun drainOfflineMessages(updateSyncProgress: Boolean = false) {
-        drainMutex.withLock {
+    private suspend fun drainOfflineMessages(updateSyncProgress: Boolean = false): Int {
+        return drainMutex.withLock {
             var count = 0
             repeat(64) {
                 val reply = sendCommandExpecting(MeshCoreCommandBuilder.syncNextMessage(), timeoutMs = 3_000L) {
@@ -390,7 +403,7 @@ class RadioSessionManager(
                         it is MeshCoreFrame.Error
                 }
                 if (reply == null || reply is MeshCoreFrame.NoMoreMessages || reply is MeshCoreFrame.Error) {
-                    return
+                    return@withLock count
                 }
                 count++
                 if (updateSyncProgress) {
@@ -402,6 +415,7 @@ class RadioSessionManager(
                     }
                 }
             }
+            count
         }
     }
 
@@ -1768,9 +1782,43 @@ class RadioSessionManager(
     private fun notificationIdFor(conversationKey: String?): Int =
         MSG_NOTIFICATION_ID_BASE + ((conversationKey ?: "misc").hashCode() and 0x7FFF)
 
+    private suspend fun notifyReconnectMessages(count: Int) {
+        val prefs = settings.preferences.first()
+        if (!prefs.notifyReconnectMessages) return
+        val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val intent = Intent(appContext, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pi = PendingIntent.getActivity(
+            appContext,
+            RECONNECT_NOTIFICATION_ID,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val isPolish = prefs.languageTag.startsWith("pl")
+        val noun = when {
+            !isPolish -> if (count == 1) "new message" else "new messages"
+            count == 1 -> "nową wiadomość"
+            count % 10 in 2..4 && count % 100 !in 12..14 -> "nowe wiadomości"
+            else -> "nowych wiadomości"
+        }
+        val title = if (isPolish) "Połączono ponownie z companionem" else "Reconnected to companion"
+        val body = if (isPolish) "Odebrano $count $noun." else "Received $count $noun."
+        val notif = NotificationCompat.Builder(appContext, MeshForegroundService.CHANNEL_MESSAGES)
+            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        nm.notify(RECONNECT_NOTIFICATION_TAG, RECONNECT_NOTIFICATION_ID, notif)
+    }
+
     private companion object {
         const val MSG_NOTIFICATION_TAG_PREFIX = "cairn_msg_"
         const val MSG_NOTIFICATION_ID_BASE = 20_000
+        const val RECONNECT_NOTIFICATION_TAG = "cairn_reconnect_sync"
+        const val RECONNECT_NOTIFICATION_ID = 29_999
     }
 
     private fun estimateBatteryPercent(mv: Int, batteryType: String): Int {

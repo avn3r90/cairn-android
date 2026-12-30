@@ -50,6 +50,7 @@ data class AppPreferences(
     val notifyChannel: Boolean = true,
     val notifyMentions: Boolean = true,
     val notifyAdverts: Boolean = false,
+    val notifyReconnectMessages: Boolean = true,
     val batteryType: String = "LION",
     val batteryCapacityMah: Int = 2000,
     val notifyLowBattery: Boolean = true,
@@ -120,6 +121,7 @@ class SettingsDataStore(private val context: Context) {
         val NOTIFY_CHANNEL = booleanPreferencesKey("notify_channel")
         val NOTIFY_MENTIONS = booleanPreferencesKey("notify_mentions")
         val NOTIFY_ADVERTS = booleanPreferencesKey("notify_adverts")
+        val NOTIFY_RECONNECT_MESSAGES = booleanPreferencesKey("notify_reconnect_messages")
         val BATTERY_TYPE = stringPreferencesKey("battery_type")
         val BATTERY_CAPACITY = intPreferencesKey("battery_capacity_mah")
         val NOTIFY_LOW_BATT = booleanPreferencesKey("notify_low_battery")
@@ -168,6 +170,7 @@ class SettingsDataStore(private val context: Context) {
             notifyChannel = p[Keys.NOTIFY_CHANNEL] ?: true,
             notifyMentions = p[Keys.NOTIFY_MENTIONS] ?: true,
             notifyAdverts = p[Keys.NOTIFY_ADVERTS] ?: false,
+            notifyReconnectMessages = p[Keys.NOTIFY_RECONNECT_MESSAGES] ?: true,
             batteryType = p[Keys.BATTERY_TYPE] ?: "LION",
             batteryCapacityMah = p[Keys.BATTERY_CAPACITY] ?: 2000,
             notifyLowBattery = p[Keys.NOTIFY_LOW_BATT] ?: true,
@@ -282,6 +285,10 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setNotifyAdverts(enabled: Boolean) {
         context.dataStore.edit { it[Keys.NOTIFY_ADVERTS] = enabled }
+    }
+
+    suspend fun setNotifyReconnectMessages(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.NOTIFY_RECONNECT_MESSAGES] = enabled }
     }
 
     suspend fun setBatteryConfig(type: String, capacityMah: Int, notifyLow: Boolean, thresholdPct: Int) {

@@ -2,6 +2,14 @@
 
 Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
 
+## [0.0.50] - 2026-12-30
+### Dodano
+- Powiadomienie po ponownym połączeniu BLE o liczbie wiadomości odebranych podczas rozłączenia (z osobnym przełącznikiem w ustawieniach).
+- Wydzielony ekran **Ustawienia → Powiadomienia** (`NotificationsSettingsScreen`) gromadzący wszystkie przełączniki powiadomień aplikacji: PW, kanały, wzmianki `@nick`, wiadomości po ponownym połączeniu, nowe adverty, alert niskiej baterii oraz aktualizacje z GitHub.
+
+### Naprawiono
+- Naprawiono **autoreconnect BLE** w `RadioSessionManager` i `BleRadioTransport`: pętla ponawia próby z backoffem (`2–30 s`) aż do powrotu w zasięg, ignoruje początkowy stan `Disconnected` przed pierwszym połączeniem oraz zwalnia uchwyt `BluetoothGatt` po timeoutcie.
+
 ## [0.0.49] - 2026-12-30
 ### Dodano
 - Automatyczny **kreator nowego companiona** (`NewCompanionWizardDialog`) uruchamiany jednorazowo po zakończeniu synchronizacji z nieznanym wcześniej urządzeniem (z pominięciem trybu Demo): wybór **Skonfiguruj od zera**, **Przywróć z kopii zapasowej** lub **Pomiń**.

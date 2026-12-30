@@ -60,6 +60,7 @@ import com.cairn.meshcore.ui.components.UpdateAvailableDialog
 import com.cairn.meshcore.ui.components.UpdateSettingsDialog
 import com.cairn.meshcore.ui.components.WhatsNewDialog
 import com.cairn.meshcore.ui.screens.BackupDialog
+import com.cairn.meshcore.ui.screens.NotificationsSettingsScreen
 import com.cairn.meshcore.ui.components.WhatsNewEntry
 import com.cairn.meshcore.ui.components.parseLatestWhatsNew
 import com.cairn.meshcore.ui.components.tabColorFor
@@ -96,7 +97,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 enum class SubRoute {
-    NONE, CONNECT, THEMES, QUICK_REPLIES, RADIO_SETTINGS, REPEATER_ADMIN, SPECTRUM, REGIONS
+    NONE, CONNECT, THEMES, QUICK_REPLIES, RADIO_SETTINGS, REPEATER_ADMIN, SPECTRUM, REGIONS, NOTIFICATIONS
 }
 
 class MainActivity : ComponentActivity() {
@@ -454,6 +455,7 @@ private fun CairnRootContent(
         SubRoute.REPEATER_ADMIN -> adminTargetContact?.name ?: "Admin"
         SubRoute.SPECTRUM -> "Spectrum"
         SubRoute.REGIONS -> if (isPolish) "Regiony" else "Regions"
+        SubRoute.NOTIFICATIONS -> if (isPolish) "Powiadomienia" else "Notifications"
         SubRoute.NONE -> when {
             selectedTab == CairnTab.CHATS && activeConversation != null -> activeConversation.title
             selectedTab == CairnTab.HOME -> session.selfInfo?.nodeName ?: "CAIRN"
@@ -631,6 +633,41 @@ private fun CairnRootContent(
                             scope.launch {
                                 app.settingsDataStore.setQuickReplies(updated)
                                 subRoute = SubRoute.NONE
+                            }
+                        }
+                    )
+
+                    SubRoute.NOTIFICATIONS -> NotificationsSettingsScreen(
+                        prefs = prefs,
+                        isPolish = isPolish,
+                        onToggleNotifyDm = { en ->
+                            scope.launch { app.settingsDataStore.setNotifyDm(en) }
+                        },
+                        onToggleNotifyChannel = { en ->
+                            scope.launch { app.settingsDataStore.setNotifyChannel(en) }
+                        },
+                        onToggleNotifyMentions = { en ->
+                            scope.launch { app.settingsDataStore.setNotifyMentions(en) }
+                        },
+                        onToggleNotifyReconnectMessages = { en ->
+                            scope.launch { app.settingsDataStore.setNotifyReconnectMessages(en) }
+                        },
+                        onToggleNotifyAdverts = { en ->
+                            scope.launch { app.settingsDataStore.setNotifyAdverts(en) }
+                        },
+                        onToggleNotifyLowBattery = { en ->
+                            scope.launch {
+                                app.settingsDataStore.setBatteryConfig(
+                                    prefs.batteryType,
+                                    prefs.batteryCapacityMah,
+                                    en,
+                                    prefs.lowBatteryThresholdPct
+                                )
+                            }
+                        },
+                        onToggleNotifyUpdates = { en ->
+                            scope.launch {
+                                app.settingsDataStore.setAutoUpdateConfig(en, prefs.autoUpdateIntervalHours)
                             }
                         }
                     )
@@ -1158,6 +1195,9 @@ private fun CairnRootContent(
                             },
                             onToggleNotifyAdverts = { en ->
                                 scope.launch { app.settingsDataStore.setNotifyAdverts(en) }
+                            },
+                            onOpenNotifications = {
+                                subRoute = SubRoute.NOTIFICATIONS
                             },
                             onSaveBatteryConfig = { bType, capMah, notifyLow, threshPct ->
                                 scope.launch {

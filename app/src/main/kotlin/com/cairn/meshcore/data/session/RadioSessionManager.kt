@@ -106,13 +106,23 @@ data class RadioSessionState(
     val repeaterIsAdmin: Boolean? = null,
     val autoAddFlags: Int = 0x0F,
     val autoAddMaxHops: Int = 3,
+    val autoAddLoadedFromRadio: Boolean = false,
     val defaultFloodScope: String = "",
     val localCliReply: String? = null,
     val pathHashMode: Int = 0,
     val isDiscoveringZeroHop: Boolean = false,
     val zeroHopDiscovered: List<ZeroHopDiscoveryEntry> = emptyList(),
     val lastZeroHopScanMs: Long? = null,
-    val newCompanionProfile: Pair<String, String>? = null
+    val newCompanionProfile: Pair<String, String>? = null,
+    val radioReportedContactsCount: Long? = null,
+    val lastSyncReceivedContactsCount: Int? = null,
+    val lastSyncStatus: String? = null,
+    val pushAdvertCount: Int = 0,
+    val pushNewAdvertCount: Int = 0,
+    val pushContactsFullCount: Int = 0,
+    val getContactErrorsCount: Int = 0,
+    val lastGetContactError: String? = null,
+    val bleMtu: Int? = null
 ) {
     val isConnected: Boolean get() = transportState is TransportState.Connected
 }
@@ -176,6 +186,7 @@ class RadioSessionManager(
     private var lastRxTextPacket: RawPacket? = null
     private var lastRxTextTimeMs: Long = 0L
     private var lowBatteryNotified = false
+    private var lastContactsFullNoticeMs: Long = 0L
     private var pendingNewCompanionProfile: Pair<String, String>? = null
 
     fun dismissNewCompanionOnboarding() {
@@ -183,9 +194,77 @@ class RadioSessionManager(
         _state.update { it.copy(newCompanionProfile = null) }
     }
 
+    private val contactsLock = Any()
     private var pendingContacts = mutableListOf<RadioContact>()
     private var expectedContactsCount: Long = -1L
+    @Volatile
     private var isBulkSyncingContacts = false
+    @Volatile
+    private var bulkSyncStartedAtMs: Long = 0L
+
+    private fun resetBulkContactSyncState() {
+        synchronized(contactsLock) {
+            isBulkSyncingContacts = false
+            bulkSyncStartedAtMs = 0L
+            expectedContactsCount = -1L
+            pendingContacts.clear()
+        }
+    }
+
+    private suspend fun syncContactsFromRadio(timeoutMs: Long = 25_000L): MeshCoreFrame? {
+        resetBulkContactSyncState()
+        val reply = sendCommandExpecting(MeshCoreCommandBuilder.getContacts(), timeoutMs = timeoutMs) {
+            it is MeshCoreFrame.EndOfContacts || it is MeshCoreFrame.Error
+        }
+        if (reply !is MeshCoreFrame.EndOfContacts) {
+            // Timeout or error: never leave bulk-sync stuck true (would swallow live Contact updates)
+            val partial = synchronized(contactsLock) {
+                isBulkSyncingContacts = false
+                bulkSyncStartedAtMs = 0L
+                expectedContactsCount = -1L
+                val snapshot = pendingContacts.toList()
+                pendingContacts.clear()
+                snapshot
+            }
+            if (partial.isNotEmpty()) {
+                val nowSec = System.currentTimeMillis() / 1000L
+                db.contactDao().upsertAll(partial.map { c -> contactToEntity(c, nowSec) })
+            }
+            val status = when (reply) {
+                is MeshCoreFrame.Error -> "err=${reply.errCode}"
+                null -> if (partial.isNotEmpty()) "partial/timeout (${partial.size})" else "timeout"
+                else -> "incomplete"
+            }
+            _state.update {
+                it.copy(
+                    lastSyncReceivedContactsCount = partial.size,
+                    lastSyncStatus = status
+                )
+            }
+        }
+        return reply
+    }
+
+    suspend fun resyncContactsNow() {
+        if (!_state.value.isConnected) {
+            showNotice("Brak połączenia z radiem", isError = true)
+            return
+        }
+        _state.update { it.copy(syncProgress = 0.25f, syncStageLabel = "Kontakty…", isSyncing = true) }
+        try {
+            loadAutoAddAndScope()
+            val reply = syncContactsFromRadio(timeoutMs = 25_000L)
+            val st = _state.value
+            val msg = if (reply is MeshCoreFrame.EndOfContacts) {
+                "Sync kontaktów: ${st.lastSyncReceivedContactsCount ?: 0}/${st.radioReportedContactsCount ?: "?"}"
+            } else {
+                "Sync niepełny: ${st.lastSyncStatus ?: "błąd"}"
+            }
+            showNotice(msg, isError = reply !is MeshCoreFrame.EndOfContacts)
+        } finally {
+            _state.update { it.copy(isSyncing = false, syncProgress = 0f, syncStageLabel = "") }
+        }
+    }
     private var pendingReplySignal: CompletableDeferred<MeshCoreFrame>? = null
     private var pendingReplyPredicate: ((MeshCoreFrame) -> Boolean)? = null
 
@@ -210,13 +289,15 @@ class RadioSessionManager(
         retryJobs.clear()
         pendingChannelAcks.clear()
         pendingDmAcks.clear()
+        resetBulkContactSyncState()
         runCatching { activeTransport?.disconnect() }
         activeTransport = null
         _state.update {
             it.copy(
                 transportState = TransportState.Disconnected,
                 isSyncing = false,
-                reconnectAttempt = 0
+                reconnectAttempt = 0,
+                bleMtu = null
             )
         }
     }
@@ -225,6 +306,7 @@ class RadioSessionManager(
         pollJob?.cancel()
         frameCollectJob?.cancel()
         stateCollectJob?.cancel()
+        resetBulkContactSyncState()
         runCatching { activeTransport?.disconnect() }
 
         val transport = factory()
@@ -265,7 +347,8 @@ class RadioSessionManager(
 
         return try {
             transport.connect()
-            _state.update { it.copy(reconnectAttempt = 0) }
+            val mtu = (transport as? com.cairn.meshcore.data.transport.BleRadioTransport)?.negotiatedMtu
+            _state.update { it.copy(reconnectAttempt = 0, bleMtu = mtu) }
             val syncedCount = runInitialHandshake()
             if (isReconnect && syncedCount > 0) {
                 notifyReconnectMessages(syncedCount)
@@ -357,12 +440,21 @@ class RadioSessionManager(
                     _state.update { it.copy(defaultFloodScope = radioScope) }
                 }
             }
-            _state.update { it.copy(syncProgress = 0.36f, syncStageLabel = "Kontakty…") }
-            pendingContacts.clear()
-            expectedContactsCount = -1L
-            sendCommandExpecting(MeshCoreCommandBuilder.getContacts(), timeoutMs = 25_000L) {
-                it is MeshCoreFrame.EndOfContacts || it is MeshCoreFrame.Error
+            _state.update { it.copy(syncProgress = 0.32f, syncStageLabel = "Reguły Auto-Add…") }
+            val aaReply = sendCommandExpecting(MeshCoreCommandBuilder.getAutoAddConfig(), timeoutMs = 2_000L) {
+                it is MeshCoreFrame.AutoAddConfig || it is MeshCoreFrame.Error
             }
+            if (aaReply is MeshCoreFrame.AutoAddConfig) {
+                _state.update {
+                    it.copy(
+                        autoAddFlags = aaReply.flags,
+                        autoAddMaxHops = aaReply.maxHops,
+                        autoAddLoadedFromRadio = true
+                    )
+                }
+            }
+            _state.update { it.copy(syncProgress = 0.36f, syncStageLabel = "Kontakty…") }
+            syncContactsFromRadio(timeoutMs = 25_000L)
             val maxCh = (_state.value.deviceInfo?.maxChannels ?: 8).coerceAtMost(40)
             for (idx in 0 until maxCh) {
                 val chProgress = 0.48f + (0.30f * (idx + 1).toFloat() / maxCh.coerceAtLeast(1))
@@ -919,9 +1011,7 @@ class RadioSessionManager(
             }
             if (res is MeshCoreFrame.Ok) {
                 // Re-sync contacts list from radio
-                val total = sendCommandExpecting(MeshCoreCommandBuilder.getContacts()) {
-                    it is MeshCoreFrame.EndOfContacts || it is MeshCoreFrame.Error
-                }
+                val total = syncContactsFromRadio(timeoutMs = 25_000L)
                 if (total is MeshCoreFrame.EndOfContacts) {
                     showNotice("Zaimportowano kontakt z ramki")
                 } else {
@@ -1143,7 +1233,13 @@ class RadioSessionManager(
             it is MeshCoreFrame.AutoAddConfig || it is MeshCoreFrame.Error
         }
         if (aa is MeshCoreFrame.AutoAddConfig) {
-            _state.update { it.copy(autoAddFlags = aa.flags, autoAddMaxHops = aa.maxHops) }
+            _state.update {
+                it.copy(
+                    autoAddFlags = aa.flags,
+                    autoAddMaxHops = aa.maxHops,
+                    autoAddLoadedFromRadio = true
+                )
+            }
         }
         val sc = sendCommandExpecting(MeshCoreCommandBuilder.getDefaultFloodScope()) {
             it is MeshCoreFrame.DefaultFloodScope || it is MeshCoreFrame.Error
@@ -1295,7 +1391,16 @@ class RadioSessionManager(
                             selfInfo = frame.selfInfo,
                             zeroHopDiscovered = emptyList(),
                             lastTraceSummary = null,
-                            newAdvertCount = 0
+                            newAdvertCount = 0,
+                            radioReportedContactsCount = null,
+                            lastSyncReceivedContactsCount = null,
+                            lastSyncStatus = null,
+                            autoAddLoadedFromRadio = false,
+                            pushAdvertCount = 0,
+                            pushNewAdvertCount = 0,
+                            pushContactsFullCount = 0,
+                            getContactErrorsCount = 0,
+                            lastGetContactError = null
                         )
                     }
                 } else {
@@ -1315,31 +1420,66 @@ class RadioSessionManager(
                 _state.update { it.copy(deviceInfo = frame.deviceInfo) }
             }
             is MeshCoreFrame.ContactsStart -> {
-                isBulkSyncingContacts = true
-                expectedContactsCount = frame.totalCount
-                pendingContacts.clear()
+                synchronized(contactsLock) {
+                    isBulkSyncingContacts = true
+                    bulkSyncStartedAtMs = System.currentTimeMillis()
+                    expectedContactsCount = frame.totalCount
+                    pendingContacts.clear()
+                }
+                _state.update { it.copy(radioReportedContactsCount = frame.totalCount) }
             }
             is MeshCoreFrame.Contact -> {
-                if (isBulkSyncingContacts) {
-                    pendingContacts.add(frame.contact)
-                } else {
+                val buffered = synchronized(contactsLock) {
+                    if (isBulkSyncingContacts && System.currentTimeMillis() - bulkSyncStartedAtMs > 30_000L) {
+                        isBulkSyncingContacts = false
+                        bulkSyncStartedAtMs = 0L
+                        expectedContactsCount = -1L
+                        pendingContacts.clear()
+                    }
+                    if (isBulkSyncingContacts) {
+                        pendingContacts.add(frame.contact)
+                        true
+                    } else {
+                        false
+                    }
+                }
+                if (!buffered) {
                     val nowSec = System.currentTimeMillis() / 1000L
                     db.contactDao().upsert(contactToEntity(frame.contact, nowSec))
                 }
             }
             is MeshCoreFrame.EndOfContacts -> {
-                isBulkSyncingContacts = false
+                val (snapshot, expected) = synchronized(contactsLock) {
+                    val s = pendingContacts.toList()
+                    val e = expectedContactsCount
+                    isBulkSyncingContacts = false
+                    bulkSyncStartedAtMs = 0L
+                    expectedContactsCount = -1L
+                    pendingContacts.clear()
+                    s to e
+                }
                 val pid = activeProfileId()
                 val nowSec = System.currentTimeMillis() / 1000L
-                val entities = pendingContacts.map { c -> contactToEntity(c, nowSec) }
-                // Avoid wiping existing contacts if a burst sync lost any frame in transit
-                if (expectedContactsCount <= 0L || entities.size >= expectedContactsCount) {
+                val entities = snapshot.map { c -> contactToEntity(c, nowSec) }
+                val isManualAdd = (_state.value.selfInfo?.manualAddContacts ?: 0) != 0
+                // Avoid wiping existing contacts on partial burst sync, missing ContactsStart, or manual-add mode
+                val syncStatus = when {
+                    expected < 0L -> "missing start (${entities.size})"
+                    expected > 0L && entities.size < expected -> "partial (${entities.size}/$expected)"
+                    else -> "OK"
+                }
+                if (!isManualAdd && (expected == 0L || (expected > 0L && entities.size >= expected))) {
                     db.contactDao().clearAll(pid)
                 }
                 if (entities.isNotEmpty()) {
                     db.contactDao().upsertAll(entities)
                 }
-                expectedContactsCount = -1L
+                _state.update {
+                    it.copy(
+                        lastSyncReceivedContactsCount = entities.size,
+                        lastSyncStatus = syncStatus
+                    )
+                }
             }
             is MeshCoreFrame.ChannelInfoFrame -> {
                 if (!frame.channel.isEmpty) {
@@ -1565,9 +1705,14 @@ class RadioSessionManager(
                 val nowSec = System.currentTimeMillis() / 1000L
                 val existing = db.contactDao().findByKeyOrPrefix(pid, pubHex)
                     ?: db.contactDao().findByKeyOrPrefix(pid, pubHex.take(12))
+                _state.update {
+                    it.copy(
+                        pushAdvertCount = it.pushAdvertCount + 1,
+                        newAdvertCount = if (existing != null) it.newAdvertCount + 1 else it.newAdvertCount
+                    )
+                }
                 if (existing != null) {
                     db.contactDao().upsert(existing.copy(lastAdvertTimestamp = nowSec, lastModified = nowSec))
-                    _state.update { it.copy(newAdvertCount = it.newAdvertCount + 1) }
                     if (settings.preferences.first().notifyAdverts) {
                         val type = ContactType.fromCode(existing.typeCode)
                         notifyIncomingMessage("Advert · ${type.shortLabel()}", existing.name)
@@ -1575,23 +1720,57 @@ class RadioSessionManager(
                 }
                 if (frame.publicKey.size >= MeshCoreConstants.PUB_KEY_SIZE) {
                     scope.launch {
-                        sendCommandExpecting(
+                        val reply = sendCommandExpecting(
                             MeshCoreCommandBuilder.getContactByKey(frame.publicKey),
                             timeoutMs = 2_000L
                         ) {
                             it is MeshCoreFrame.Contact || it is MeshCoreFrame.Error
+                        }
+                        when (reply) {
+                            is MeshCoreFrame.Contact -> {
+                                if (existing == null) {
+                                    _state.update { it.copy(newAdvertCount = it.newAdvertCount + 1) }
+                                }
+                            }
+                            is MeshCoreFrame.Error -> {
+                                _state.update {
+                                    it.copy(
+                                        getContactErrorsCount = it.getContactErrorsCount + 1,
+                                        lastGetContactError = "err=${reply.errCode} (${pubHex.take(8)})"
+                                    )
+                                }
+                            }
+                            null -> {
+                                _state.update {
+                                    it.copy(
+                                        getContactErrorsCount = it.getContactErrorsCount + 1,
+                                        lastGetContactError = "timeout (${pubHex.take(8)})"
+                                    )
+                                }
+                            }
+                            else -> Unit
                         }
                     }
                 }
             }
             is MeshCoreFrame.PushPathUpdated -> {
                 if (frame.publicKey.size >= MeshCoreConstants.PUB_KEY_SIZE) {
+                    val pubHex = frame.publicKey.toHex()
                     scope.launch {
-                        sendCommandExpecting(
+                        val reply = sendCommandExpecting(
                             MeshCoreCommandBuilder.getContactByKey(frame.publicKey),
                             timeoutMs = 2_000L
                         ) {
                             it is MeshCoreFrame.Contact || it is MeshCoreFrame.Error
+                        }
+                        if (reply is MeshCoreFrame.Error || reply == null) {
+                            val err = if (reply is MeshCoreFrame.Error) "err=${reply.errCode}" else "timeout"
+                            _state.update {
+                                it.copy(
+                                    getContactErrorsCount = it.getContactErrorsCount + 1,
+                                    lastGetContactError = "$err (${pubHex.take(8)})"
+                                )
+                            }
                         }
                     }
                 }
@@ -1599,7 +1778,12 @@ class RadioSessionManager(
             is MeshCoreFrame.PushNewAdvert -> {
                 val c = frame.contact
                 val nowSec = System.currentTimeMillis() / 1000L
-                _state.update { it.copy(newAdvertCount = it.newAdvertCount + 1) }
+                _state.update {
+                    it.copy(
+                        pushNewAdvertCount = it.pushNewAdvertCount + 1,
+                        newAdvertCount = it.newAdvertCount + 1
+                    )
+                }
                 db.contactDao().upsertAll(
                     listOf(contactToEntity(c, nowSec, defaultToNowIfZero = true))
                 )
@@ -1685,6 +1869,14 @@ class RadioSessionManager(
             }
             is MeshCoreFrame.PushContactDeleted -> {
                 db.contactDao().deleteByPubKey(activeProfileId(), frame.publicKey.toHex())
+            }
+            is MeshCoreFrame.PushContactsFull -> {
+                _state.update { it.copy(pushContactsFullCount = it.pushContactsFullCount + 1) }
+                val nowMs = System.currentTimeMillis()
+                if (nowMs - lastContactsFullNoticeMs > 30_000L) {
+                    lastContactsFullNoticeMs = nowMs
+                    showNotice("Pamięć kontaktów w radiu jest pełna", isError = true)
+                }
             }
             is MeshCoreFrame.PushTraceData -> {
                 val hopsStr = if (frame.result.pathHashes.isEmpty()) {

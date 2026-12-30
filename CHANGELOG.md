@@ -2,6 +2,19 @@
 
 Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
 
+## [0.0.53] - 2026-12-30
+### Dodano
+- Sekcja **DIAGNOSTYKA KONTAKTÓW** w *Ustawienia radia*: liczba kontaktów z radia (`ContactsStart`), odebranych ramek, rekordów w Room, limit `maxContacts`, status ostatniego syncu, `manualAdd`, `autoAddFlags`, `maxHops`, liczniki `PushAdv / NewAdv / Full`, błędy `getContactByKey`, wynegocjowane `BLE MTU` (z ostrzeżeniem poniżej `151 B`) oraz przycisk **Synchronizuj kontakty teraz**.
+- Pełny edytor reguł **Auto-Add** w *Ustawienia radia*: przełączniki `Nadpisuj najstarsze (bez ulubionych)`, `Companion (Chat)`, `Repeater`, `Room Server`, `Sensor` oraz rozszerzony zakres `Maks. hopy` (`0..64`, gdzie `0` = brak limitu).
+- Odczyt `CMD_GET_AUTOADD_CONFIG` wykonywany automatycznie podczas handshake'u po połączeniu.
+
+### Naprawiono
+- Zabezpieczono synchronizację masową kontaktów (`isBulkSyncingContacts`) z blokadą `contactsLock`, resetem przy rozłączeniu/nowym połączeniu/błędzie/timeoutcie oraz bezpiecznym limitem `30 s` — koniec z blokowaniem zapisu nowych kontaktów po nieudanym `getContacts()`.
+- Wydzielono `syncContactsFromRadio(timeoutMs = 25_000L)` i użyto jej również w `importContactFromInput()` (wcześniej timeout `5 s`).
+- Zabezpieczono `EndOfContacts` przed czyszczeniem bazy przy brakującym `ContactsStart` (`expected == -1L`) oraz w trybie `manualAddContacts != 0` (ochrona lokalnie zapisanych `PushNewAdvert`).
+- Dodano obsługę `PUSH_CODE_CONTACTS_FULL` (`0x90`) z powiadomieniem i licznikiem oraz śledzenie błędów/timeoutów `CMD_GET_CONTACT_BY_KEY` z `PushAdvert` i `PushPathUpdated`.
+- Wyrównano bufor `incomingFrames` do `1024` w `TcpRadioTransport` i `UsbSerialRadioTransport`.
+
 ## [0.0.52] - 2026-12-30
 ### Dodano
 - Kafelek **WĘZŁY** na ekranie głównym wyświetla teraz limit kontaktów zgłaszany przez firmware (np. `251 /350`).

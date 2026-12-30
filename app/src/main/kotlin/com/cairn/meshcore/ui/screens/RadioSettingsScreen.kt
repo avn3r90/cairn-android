@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.cairn.meshcore.data.local.BatterySampleEntity
 import com.cairn.meshcore.data.session.RadioSessionState
+import com.cairn.meshcore.protocol.MeshCoreConstants
 import com.cairn.meshcore.ui.components.CairnCard
 import com.cairn.meshcore.ui.theme.CairnRadii
 import com.cairn.meshcore.ui.theme.LocalCairnColors
@@ -70,7 +71,9 @@ fun RadioSettingsScreen(
     onRunLocalCli: (String) -> Unit,
     onReboot: () -> Unit,
     onFactoryReset: () -> Unit,
-    onOpenSetupWizard: () -> Unit = {}
+    onOpenSetupWizard: () -> Unit = {},
+    contactsCount: Int = 0,
+    onResyncContacts: () -> Unit = {}
 ) {
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
@@ -91,6 +94,21 @@ fun RadioSettingsScreen(
     var shareLoc by remember(self) { mutableStateOf((self?.advertLocPolicy ?: 0) != 0) }
 
     var maxHopsStr by remember(session.autoAddMaxHops) { mutableStateOf(session.autoAddMaxHops.toString()) }
+    var autoAddOverwriteOldest by remember(session.autoAddFlags) {
+        mutableStateOf((session.autoAddFlags and MeshCoreConstants.AUTO_ADD_OVERWRITE_OLDEST) != 0)
+    }
+    var autoAddChat by remember(session.autoAddFlags) {
+        mutableStateOf((session.autoAddFlags and MeshCoreConstants.AUTO_ADD_CHAT) != 0)
+    }
+    var autoAddRepeater by remember(session.autoAddFlags) {
+        mutableStateOf((session.autoAddFlags and MeshCoreConstants.AUTO_ADD_REPEATER) != 0)
+    }
+    var autoAddRoom by remember(session.autoAddFlags) {
+        mutableStateOf((session.autoAddFlags and MeshCoreConstants.AUTO_ADD_ROOM_SERVER) != 0)
+    }
+    var autoAddSensor by remember(session.autoAddFlags) {
+        mutableStateOf((session.autoAddFlags and MeshCoreConstants.AUTO_ADD_SENSOR) != 0)
+    }
     var scopeStr by remember(session.defaultFloodScope) { mutableStateOf(session.defaultFloodScope) }
     var pinStr by remember { mutableStateOf("") }
     var localCliCmd by remember { mutableStateOf("") }
@@ -301,14 +319,60 @@ fun RadioSettingsScreen(
                     color = c.tabNodes
                 )
                 Spacer(Modifier.height(6.dp))
+                AutoAddToggleRow(
+                    label = if (isPolish) "Nadpisuj najstarsze (bez ulubionych)" else "Overwrite oldest (keep favorites)",
+                    checked = autoAddOverwriteOldest,
+                    onCheckedChange = { autoAddOverwriteOldest = it }
+                )
+                AutoAddToggleRow(
+                    label = if (isPolish) "Automatycznie dodawaj: Companion (Chat)" else "Auto-add: Companion (Chat)",
+                    checked = autoAddChat,
+                    onCheckedChange = { autoAddChat = it }
+                )
+                AutoAddToggleRow(
+                    label = if (isPolish) "Automatycznie dodawaj: Repeater" else "Auto-add: Repeater",
+                    checked = autoAddRepeater,
+                    onCheckedChange = { autoAddRepeater = it }
+                )
+                AutoAddToggleRow(
+                    label = if (isPolish) "Automatycznie dodawaj: Room Server" else "Auto-add: Room Server",
+                    checked = autoAddRoom,
+                    onCheckedChange = { autoAddRoom = it }
+                )
+                AutoAddToggleRow(
+                    label = if (isPolish) "Automatycznie dodawaj: Sensor" else "Auto-add: Sensor",
+                    checked = autoAddSensor,
+                    onCheckedChange = { autoAddSensor = it }
+                )
+                Spacer(Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    SettingField(if (isPolish) "Maks. hopy" else "Max hops", maxHopsStr, { maxHopsStr = it }, Modifier.weight(1f))
+                    SettingField(
+                        label = if (isPolish) "Maks. hopy (0 = brak limitu)" else "Max hops (0 = unlimited)",
+                        value = maxHopsStr,
+                        onValueChange = { maxHopsStr = it },
+                        modifier = Modifier.weight(1f)
+                    )
                     Button(
-                        onClick = { onSaveAutoAdd(session.autoAddFlags, (maxHopsStr.toIntOrNull() ?: 3).coerceIn(0, 16)) },
+                        onClick = {
+                            val preservedHighBits = session.autoAddFlags and (
+                                MeshCoreConstants.AUTO_ADD_OVERWRITE_OLDEST or
+                                    MeshCoreConstants.AUTO_ADD_CHAT or
+                                    MeshCoreConstants.AUTO_ADD_REPEATER or
+                                    MeshCoreConstants.AUTO_ADD_ROOM_SERVER or
+                                    MeshCoreConstants.AUTO_ADD_SENSOR
+                                ).inv()
+                            var flags = preservedHighBits
+                            if (autoAddOverwriteOldest) flags = flags or MeshCoreConstants.AUTO_ADD_OVERWRITE_OLDEST
+                            if (autoAddChat) flags = flags or MeshCoreConstants.AUTO_ADD_CHAT
+                            if (autoAddRepeater) flags = flags or MeshCoreConstants.AUTO_ADD_REPEATER
+                            if (autoAddRoom) flags = flags or MeshCoreConstants.AUTO_ADD_ROOM_SERVER
+                            if (autoAddSensor) flags = flags or MeshCoreConstants.AUTO_ADD_SENSOR
+                            onSaveAutoAdd(flags, (maxHopsStr.toIntOrNull() ?: session.autoAddMaxHops).coerceIn(0, 64))
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = c.tabNodes, contentColor = c.onAccent),
                         shape = RoundedCornerShape(CairnRadii.sm),
                         modifier = Modifier.height(52.dp)
@@ -335,7 +399,94 @@ fun RadioSettingsScreen(
             }
         }
 
-        // 4. Battery & Storage Diagnostics
+        // 4. Contacts Sync Diagnostics
+        item {
+            CairnCard(modifier = Modifier.fillMaxWidth(), accentOverride = c.tabNodes) {
+                Text(
+                    text = if (isPolish) "DIAGNOSTYKA KONTAKTÓW" else "CONTACTS DIAGNOSTICS",
+                    style = t.labelCaps,
+                    color = c.tabNodes
+                )
+                Spacer(Modifier.height(6.dp))
+                val maxC = session.deviceInfo?.maxContacts?.toString() ?: "?"
+                val radioC = session.radioReportedContactsCount?.toString() ?: "—"
+                val recvC = session.lastSyncReceivedContactsCount?.toString() ?: "—"
+                val syncSt = session.lastSyncStatus ?: "—"
+                val manualLbl = when (session.selfInfo?.manualAddContacts) {
+                    1 -> if (isPolish) "TAK (1)" else "YES (1)"
+                    0 -> if (isPolish) "NIE (0)" else "NO (0)"
+                    else -> "—"
+                }
+                val flagsSrc = if (session.autoAddLoadedFromRadio) {
+                    "0x%02X".format(session.autoAddFlags)
+                } else {
+                    if (isPolish) "nie odczytano" else "not loaded"
+                }
+                val syncOk = syncSt == "OK"
+                Text(
+                    text = if (isPolish) {
+                        "Radio: $radioC · Odebrano: $recvC · Room: $contactsCount / $maxC"
+                    } else {
+                        "Radio: $radioC · Received: $recvC · Room: $contactsCount / $maxC"
+                    },
+                    style = t.monoData,
+                    color = c.textPrimary
+                )
+                Text(
+                    text = if (isPolish) "Status syncu: $syncSt" else "Sync status: $syncSt",
+                    style = t.monoData,
+                    color = if (syncOk) c.ok else c.warn
+                )
+                Text(
+                    text = "manualAdd: $manualLbl · autoAdd: $flagsSrc · maxHops: ${session.autoAddMaxHops}",
+                    style = t.monoData,
+                    color = c.textSecondary
+                )
+                Text(
+                    text = "PushAdv: ${session.pushAdvertCount} · NewAdv: ${session.pushNewAdvertCount} · Full: ${session.pushContactsFullCount}",
+                    style = t.monoData,
+                    color = if (session.pushContactsFullCount > 0) c.danger else c.textSecondary
+                )
+                if (session.bleMtu != null) {
+                    val mtuTooSmall = session.bleMtu < 151
+                    Text(
+                        text = if (isPolish) {
+                            "BLE MTU: ${session.bleMtu} B" + if (mtuTooSmall) " (za małe dla ramki 148 B!)" else ""
+                        } else {
+                            "BLE MTU: ${session.bleMtu} B" + if (mtuTooSmall) " (too small for 148 B frame!)" else ""
+                        },
+                        style = t.monoData,
+                        color = if (mtuTooSmall) c.danger else c.textSecondary
+                    )
+                }
+                if (session.getContactErrorsCount > 0 || session.lastGetContactError != null) {
+                    Text(
+                        text = if (isPolish) {
+                            "Błędy getContact: ${session.getContactErrorsCount} (${session.lastGetContactError ?: "—"})"
+                        } else {
+                            "getContact errors: ${session.getContactErrorsCount} (${session.lastGetContactError ?: "—"})"
+                        },
+                        style = t.monoData,
+                        color = c.warn
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = onResyncContacts,
+                    enabled = session.isConnected && !session.isSyncing,
+                    colors = ButtonDefaults.buttonColors(containerColor = c.surfaceAlt, contentColor = c.tabNodes),
+                    shape = RoundedCornerShape(CairnRadii.sm),
+                    modifier = Modifier.fillMaxWidth().height(42.dp)
+                ) {
+                    Text(
+                        text = if (isPolish) "Synchronizuj kontakty teraz" else "Resync contacts now",
+                        style = t.titleCard
+                    )
+                }
+            }
+        }
+
+        // 5. Battery & Storage Diagnostics
         item {
             CairnCard(modifier = Modifier.fillMaxWidth(), accentOverride = c.ok) {
                 Text(
@@ -484,4 +635,31 @@ private fun SettingField(
         ),
         modifier = modifier
     )
+}
+
+@Composable
+private fun AutoAddToggleRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val c = LocalCairnColors.current
+    val t = LocalCairnTypography.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = t.body,
+            color = c.textPrimary,
+            modifier = Modifier.weight(1f).padding(end = 8.dp)
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(checkedThumbColor = c.onAccent, checkedTrackColor = c.tabNodes)
+        )
+    }
 }

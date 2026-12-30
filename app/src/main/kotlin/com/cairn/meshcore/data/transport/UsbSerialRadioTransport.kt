@@ -69,7 +69,7 @@ class UsbSerialRadioTransport(
     private val _connectionState = MutableStateFlow<TransportState>(TransportState.Disconnected)
     override val connectionState: StateFlow<TransportState> = _connectionState.asStateFlow()
 
-    private val _incomingFrames = MutableSharedFlow<ByteArray>(extraBufferCapacity = 128)
+    private val _incomingFrames = MutableSharedFlow<ByteArray>(extraBufferCapacity = 1024)
     override val incomingFrames: Flow<ByteArray> = _incomingFrames.asSharedFlow()
 
     private val writeMutex = Mutex()

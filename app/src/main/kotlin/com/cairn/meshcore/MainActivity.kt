@@ -712,6 +712,10 @@ private fun CairnRootContent(
                         },
                         onOpenSetupWizard = {
                             showManualSetupWizard = true
+                        },
+                        contactsCount = contacts.size,
+                        onResyncContacts = {
+                            scope.launch { app.sessionManager.resyncContactsNow() }
                         }
                     )
 

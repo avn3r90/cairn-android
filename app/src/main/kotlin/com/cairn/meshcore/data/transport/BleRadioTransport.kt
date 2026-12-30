@@ -132,6 +132,10 @@ class BleRadioTransport(
     private var readySignal: CompletableDeferred<Unit>? = null
     private var writeAckChannel: Channel<Int>? = null
 
+    @Volatile
+    var negotiatedMtu: Int? = null
+        private set
+
     @SuppressLint("MissingPermission")
     override suspend fun connect() {
         val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
@@ -170,6 +174,7 @@ class BleRadioTransport(
             }
 
             override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) {
+                negotiatedMtu = if (status == BluetoothGatt.GATT_SUCCESS) mtu else 23
                 g.discoverServices()
             }
 
@@ -260,6 +265,7 @@ class BleRadioTransport(
         txChar = null
         writeAckChannel?.close()
         writeAckChannel = null
+        negotiatedMtu = null
         runCatching {
             g?.disconnect()
             g?.close()

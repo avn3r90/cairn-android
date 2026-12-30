@@ -165,6 +165,7 @@ fun ChatThreadScreen(
     var observerDialogHash by remember { mutableStateOf<String?>(null) }
     var observerLoading by remember { mutableStateOf(false) }
     var observerResult by remember { mutableStateOf<ObserverLookupResult?>(null) }
+    var heardByMessage by remember { mutableStateOf<MessageEntity?>(null) }
 
     fun setDraftAtEnd(newText: String) {
         draft = TextFieldValue(text = newText, selection = TextRange(newText.length))
@@ -1128,6 +1129,38 @@ fun ChatThreadScreen(
                         }
                     }
                 }
+                if (msg.isOutgoing && msg.isChannel && (msg.heardCount > 0 || msg.pathHex.isNotBlank())) {
+                    val echoCount = maxOf(msg.heardCount, extractEchoPaths(msg).size)
+                    CairnCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        accentOverride = c.ok,
+                        onClick = {
+                            heardByMessage = msg
+                            selectedMessage = null
+                        }
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = if (isPolish) {
+                                    "Które RPT mnie usłyszały ($echoCount ack)"
+                                } else {
+                                    "Which RPTs heard me ($echoCount ack)"
+                                },
+                                style = t.titleCard,
+                                color = c.ok
+                            )
+                            Text(
+                                text = if (isPolish) {
+                                    "Lista repeaterów, które powtórzyły ten pakiet"
+                                } else {
+                                    "Repeaters that echoed this packet back"
+                                },
+                                style = t.bodySmall,
+                                color = c.textDim
+                            )
+                        }
+                    }
+                }
                 CairnCard(modifier = Modifier.fillMaxWidth(), onClick = {
                     clipboard.setText(AnnotatedString(msg.text))
                     selectedMessage = null
@@ -1160,6 +1193,16 @@ fun ChatThreadScreen(
         } else {
             showChannelQrSheet = false
         }
+    }
+
+    heardByMessage?.let { msg ->
+        EchoingRepeatersDialog(
+            msg = msg,
+            contacts = contacts,
+            defaultHashBytes = pathHashBytes.coerceIn(1, 3),
+            isPolish = isPolish,
+            onDismiss = { heardByMessage = null }
+        )
     }
 
     // Observer Lookup Results Dialog
@@ -1521,6 +1564,152 @@ private fun RetryArrowIcon(color: Color, modifier: Modifier = Modifier) {
         drawLine(color, Offset(tipX - w * 0.18f, tipY + h * 0.02f), Offset(tipX, tipY), sw, StrokeCap.Round)
         drawLine(color, Offset(tipX - w * 0.02f, tipY + h * 0.18f), Offset(tipX, tipY), sw, StrokeCap.Round)
     }
+}
+
+private fun extractEchoPaths(msg: MessageEntity): List<String> {
+    return (listOf(msg.pathHex) + msg.altPathsJson.split("|"))
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinctBy { it.lowercase() }
+}
+
+@Composable
+private fun EchoingRepeatersDialog(
+    msg: MessageEntity,
+    contacts: List<ContactEntity>,
+    defaultHashBytes: Int,
+    isPolish: Boolean,
+    onDismiss: () -> Unit
+) {
+    val c = LocalCairnColors.current
+    val t = LocalCairnTypography.current
+    val hashSize = if (msg.pathHashBytes in 1..3) msg.pathHashBytes else defaultHashBytes
+    val echoPaths = remember(msg.pathHex, msg.altPathsJson) { extractEchoPaths(msg) }
+    val totalAck = maxOf(msg.heardCount, echoPaths.size)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.surface,
+        title = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (isPolish) "Które RPT mnie usłyszały" else "RPT echoes received",
+                    style = t.titlePage,
+                    color = c.textPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    shape = RoundedCornerShape(CairnRadii.sm),
+                    color = c.ok.copy(alpha = 0.16f),
+                    border = BorderStroke(1.dp, c.ok.copy(alpha = 0.6f))
+                ) {
+                    Text(
+                        text = "$totalAck ack",
+                        style = t.monoData.copy(fontWeight = FontWeight.SemiBold),
+                        color = c.ok,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = if (isPolish) {
+                        "Unikalne echa odebrane przez Twojego companiona po nadaniu wiadomości:"
+                    } else {
+                        "Unique echoes received by your companion after transmitting:"
+                    },
+                    style = t.bodySmall,
+                    color = c.textSecondary
+                )
+
+                if (echoPaths.isEmpty()) {
+                    Text(
+                        text = if (isPolish) {
+                            "Brak zapisanych ścieżek RPT dla tej wiadomości (np. wysłana w trybie demo lub przed aktualizacją)."
+                        } else {
+                            "No RPT echo paths were recorded for this message."
+                        },
+                        style = t.body,
+                        color = c.textDim
+                    )
+                } else {
+                    echoPaths.forEachIndexed { idx, pHex ->
+                        val resolved = GeoHelpers.resolveRawPathHops(
+                            pathHex = pHex,
+                            pathHashBytes = hashSize,
+                            allContacts = contacts
+                        )
+                        val namesLine = if (resolved.isNotEmpty()) {
+                            resolved.joinToString(" → ") { (prefix, contact) ->
+                                contact?.name ?: (if (isPolish) "Nieznany RPT ($prefix)" else "Unknown RPT ($prefix)")
+                            }
+                        } else {
+                            pHex.uppercase()
+                        }
+                        val hashesLine = if (resolved.isNotEmpty()) {
+                            resolved.joinToString(" > ") { it.first }
+                        } else {
+                            pHex.uppercase()
+                        }
+                        val hopLabel = if (resolved.isNotEmpty()) "${resolved.size}h" else "?"
+
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(CairnRadii.sm),
+                            color = c.surfaceAlt,
+                            border = BorderStroke(1.dp, c.border.copy(alpha = 0.8f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = "${idx + 1}. $namesLine",
+                                    style = t.body.copy(fontWeight = FontWeight.SemiBold),
+                                    color = c.textPrimary
+                                )
+                                Text(
+                                    text = "$hopLabel · ${hashSize}B · $hashesLine",
+                                    style = t.monoData,
+                                    color = c.accent
+                                )
+                            }
+                        }
+                    }
+
+                    if (msg.heardCount > echoPaths.size) {
+                        Text(
+                            text = if (isPolish) {
+                                "Zliczono łącznie ${msg.heardCount} ack; zapisano ${echoPaths.size} unikalnych ścieżek."
+                            } else {
+                                "Counted $totalAck ack total; ${echoPaths.size} unique paths recorded."
+                            },
+                            style = t.bodySmall,
+                            color = c.textDim
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (isPolish) "Zamknij" else "Close", color = c.accent)
+            }
+        }
+    )
 }
 
 private fun formatShortTime(iso: String?): String? {

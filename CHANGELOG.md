@@ -2,6 +2,10 @@
 
 Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
 
+## [0.0.47] - 2026-12-30
+### Dodano
+- Przycisk **Które RPT mnie usłyszały (N ack)** w menu pod długim przytrzymaniem wysłanej wiadomości kanałowej: pokazuje listę wszystkich unikalnych ech repeaterów odebranych przez companiona wraz z nazwami węzłów, liczbą skoków, rozmiarem hasha (`1B`/`2B`/`3B`) i hashami ścieżki.
+
 ## [0.0.46] - 2026-12-30
 ### Dodano
 - Automatyczny **updater z GitHub Releases** (`avn3r90/cairn-android`): okresowe sprawdzanie nowej wersji w tle przez `WorkManager` (domyślnie co `5h`, wybór `4h`/`5h`/`6h`/`12h`/`24h`), powiadomienie o dostępnej aktualizacji oraz ręczne **Sprawdź teraz**.

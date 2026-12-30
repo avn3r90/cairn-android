@@ -160,21 +160,6 @@ fun SettingsScreen(
         }
 
         item {
-            SettingsMenuRow(
-                icon = CairnIcons.Radio,
-                iconTint = c.accent,
-                title = if (isPolish) "Kopia zapasowa (Backup)" else "Backup & Restore",
-                subtitle = if (isPolish) {
-                    "Eksport i przywracanie (MeshCore / meshcore-open)"
-                } else {
-                    "Export & restore (MeshCore / meshcore-open)"
-                },
-                subtitleColor = c.accent,
-                onClick = { showBackupDialog = true }
-            )
-        }
-
-        item {
             Spacer(Modifier.height(4.dp))
             Text(
                 text = if (isPolish) "WYGLĄD I JĘZYK" else "APPEARANCE & LANGUAGE",
@@ -219,21 +204,6 @@ fun SettingsScreen(
         }
 
         item {
-            SettingsMenuRow(
-                icon = CairnIcons.Radio,
-                iconTint = c.accent,
-                title = if (isPolish) "Kopia zapasowa (Backup)" else "Backup & Restore",
-                subtitle = if (isPolish) {
-                    "Eksport i przywracanie (MeshCore / meshcore-open)"
-                } else {
-                    "Export & restore (MeshCore / meshcore-open)"
-                },
-                subtitleColor = c.accent,
-                onClick = { showBackupDialog = true }
-            )
-        }
-
-        item {
             Spacer(Modifier.height(4.dp))
             Text(
                 text = if (isPolish) "ZACHOWANIE" else "BEHAVIOR",
@@ -272,21 +242,6 @@ fun SettingsScreen(
                 title = if (isPolish) "Auto-synchronizacja zegara radia" else "Auto-sync radio clock",
                 checked = prefs.autoSyncClock,
                 onCheckedChange = onToggleAutoSyncClock
-            )
-        }
-
-        item {
-            SettingsMenuRow(
-                icon = CairnIcons.Radio,
-                iconTint = c.accent,
-                title = if (isPolish) "Kopia zapasowa (Backup)" else "Backup & Restore",
-                subtitle = if (isPolish) {
-                    "Eksport i przywracanie (MeshCore / meshcore-open)"
-                } else {
-                    "Export & restore (MeshCore / meshcore-open)"
-                },
-                subtitleColor = c.accent,
-                onClick = { showBackupDialog = true }
             )
         }
 
@@ -355,9 +310,9 @@ fun SettingsScreen(
                 iconTint = c.accent,
                 title = if (isPolish) "Kopia zapasowa (Backup)" else "Backup & Restore",
                 subtitle = if (isPolish) {
-                    "Eksport i przywracanie (MeshCore / meshcore-open)"
+                    "Eksport i przywracanie (format MeshCore JSON)"
                 } else {
-                    "Export & restore (MeshCore / meshcore-open)"
+                    "Export & restore (MeshCore JSON format)"
                 },
                 subtitleColor = c.accent,
                 onClick = { showBackupDialog = true }
@@ -489,7 +444,7 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun BackupDialog(
+internal fun BackupDialog(
     isConnected: Boolean,
     isPolish: Boolean,
     onDismiss: () -> Unit,

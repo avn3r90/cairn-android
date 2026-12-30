@@ -111,7 +111,8 @@ data class RadioSessionState(
     val pathHashMode: Int = 0,
     val isDiscoveringZeroHop: Boolean = false,
     val zeroHopDiscovered: List<ZeroHopDiscoveryEntry> = emptyList(),
-    val lastZeroHopScanMs: Long? = null
+    val lastZeroHopScanMs: Long? = null,
+    val newCompanionProfile: Pair<String, String>? = null
 ) {
     val isConnected: Boolean get() = transportState is TransportState.Connected
 }
@@ -175,6 +176,12 @@ class RadioSessionManager(
     private var lastRxTextPacket: RawPacket? = null
     private var lastRxTextTimeMs: Long = 0L
     private var lowBatteryNotified = false
+    private var pendingNewCompanionProfile: Pair<String, String>? = null
+
+    fun dismissNewCompanionOnboarding() {
+        pendingNewCompanionProfile = null
+        _state.update { it.copy(newCompanionProfile = null) }
+    }
 
     private var pendingContacts = mutableListOf<RadioContact>()
     private var isBulkSyncingContacts = false
@@ -358,7 +365,16 @@ class RadioSessionManager(
             _state.update { it.copy(syncProgress = 1.0f, syncStageLabel = "Zsynchronizowano") }
             delay(400L)
         } finally {
-            _state.update { it.copy(isSyncing = false, syncProgress = 0f, syncStageLabel = "") }
+            val discoveredNew = pendingNewCompanionProfile
+            pendingNewCompanionProfile = null
+            _state.update {
+                it.copy(
+                    isSyncing = false,
+                    syncProgress = 0f,
+                    syncStageLabel = "",
+                    newCompanionProfile = discoveredNew ?: it.newCompanionProfile
+                )
+            }
         }
     }
 
@@ -1269,7 +1285,10 @@ class RadioSessionManager(
                 } else {
                     _state.update { it.copy(selfInfo = frame.selfInfo) }
                 }
-                settings.switchProfile(profileId, frame.selfInfo.nodeName)
+                val isNewProfile = settings.switchProfile(profileId, frame.selfInfo.nodeName)
+                if (isNewProfile && _state.value.transportType != TransportType.DEMO) {
+                    pendingNewCompanionProfile = profileId to frame.selfInfo.nodeName
+                }
                 settings.recordConnectedCompanion(
                     id = profileId,
                     name = frame.selfInfo.nodeName,

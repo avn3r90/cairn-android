@@ -307,11 +307,13 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
-    suspend fun switchProfile(profileId: String, nodeName: String) {
-        if (profileId.isBlank()) return
+    suspend fun switchProfile(profileId: String, nodeName: String): Boolean {
+        if (profileId.isBlank()) return false
+        var isNewProfile = false
         context.dataStore.edit { p ->
             val seenKey = booleanPreferencesKey("prof_${profileId}_seen")
             val isKnown = p[seenKey] == true
+            isNewProfile = !isKnown
             p[Keys.ACTIVE_PROFILE_ID] = profileId
             p[Keys.ACTIVE_PROFILE_NAME] = nodeName
             if (isKnown) {
@@ -336,6 +338,7 @@ class SettingsDataStore(private val context: Context) {
                 p[Keys.AUTO_RETRY] = false
             }
         }
+        return isNewProfile
     }
 
     suspend fun saveChannelScope(profileId: String, channelIndex: Int, scope: String?) {

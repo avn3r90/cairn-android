@@ -54,10 +54,12 @@ import com.cairn.meshcore.data.update.InstallLaunchResult
 import com.cairn.meshcore.data.update.UpdateCheckResult
 import com.cairn.meshcore.data.update.UpdateCheckWorker
 import com.cairn.meshcore.ui.components.CairnTab
+import com.cairn.meshcore.ui.components.NewCompanionWizardDialog
 import com.cairn.meshcore.ui.components.QuickPanelSheet
 import com.cairn.meshcore.ui.components.UpdateAvailableDialog
 import com.cairn.meshcore.ui.components.UpdateSettingsDialog
 import com.cairn.meshcore.ui.components.WhatsNewDialog
+import com.cairn.meshcore.ui.screens.BackupDialog
 import com.cairn.meshcore.ui.components.WhatsNewEntry
 import com.cairn.meshcore.ui.components.parseLatestWhatsNew
 import com.cairn.meshcore.ui.components.tabColorFor
@@ -244,6 +246,8 @@ private fun CairnRootContent(
     var showWhatsNewDialog by remember { mutableStateOf(false) }
     var whatsNewEntry by remember { mutableStateOf<WhatsNewEntry?>(null) }
     var showUpdateSettingsDialog by remember { mutableStateOf(false) }
+    var showManualSetupWizard by remember { mutableStateOf(false) }
+    var showOnboardingBackupDialog by remember { mutableStateOf(false) }
     var availableUpdate by remember { mutableStateOf<AppReleaseInfo?>(null) }
     var isCheckingUpdate by remember { mutableStateOf(false) }
     var updateStatusText by remember { mutableStateOf<String?>(null) }
@@ -668,6 +672,9 @@ private fun CairnRootContent(
                         },
                         onFactoryReset = {
                             scope.launch { app.sessionManager.factoryResetRadio() }
+                        },
+                        onOpenSetupWizard = {
+                            showManualSetupWizard = true
                         }
                     )
 
@@ -1233,6 +1240,69 @@ private fun CairnRootContent(
             onDismiss = {
                 showWhatsNewDialog = false
                 scope.launch { app.settingsDataStore.setLastSeenVersionCode(BuildConfig.VERSION_CODE) }
+            }
+        )
+    }
+
+    val onboardingTarget = session.newCompanionProfile
+    if (onboardingTarget != null || showManualSetupWizard) {
+        val wizName = session.selfInfo?.nodeName
+            ?: onboardingTarget?.second
+            ?: ""
+        NewCompanionWizardDialog(
+            initialName = wizName,
+            selfInfo = session.selfInfo,
+            initialPathHashMode = prefs.pathHashMode,
+            initialScopeRegion = session.defaultFloodScope.ifBlank { prefs.defaultFloodScope },
+            isPolish = isPolish,
+            onRestoreBackup = {
+                app.sessionManager.dismissNewCompanionOnboarding()
+                showManualSetupWizard = false
+                showOnboardingBackupDialog = true
+            },
+            onApplySetup = { cfg ->
+                runCatching {
+                    val cur = session.selfInfo
+                    app.sessionManager.setAdvertIdentity(
+                        name = cfg.nodeName,
+                        lat = cfg.lat ?: cur?.latitude,
+                        lon = cfg.lon ?: cur?.longitude,
+                        manualAdd = (cur?.manualAddContacts ?: 0) != 0,
+                        locPolicy = cur?.advertLocPolicy ?: 0
+                    )
+                    if (cfg.freqHz != null && cfg.bwHz != null && cfg.sf != null && cfg.cr != null && cfg.txPowerDbm != null) {
+                        app.sessionManager.setRadioParams(cfg.freqHz, cfg.bwHz, cfg.sf, cfg.cr, cfg.txPowerDbm)
+                    }
+                    app.sessionManager.setPathHashMode(cfg.pathHashMode)
+                    if (cfg.defaultScopeRegion.isNotBlank() || session.defaultFloodScope.isNotBlank()) {
+                        app.sessionManager.setDefaultFloodScope(cfg.defaultScopeRegion)
+                    }
+                    app.sessionManager.dismissNewCompanionOnboarding()
+                    showManualSetupWizard = false
+                    app.sessionManager.showNotice(
+                        if (isPolish) "Zapisano konfigurację companiona" else "Companion setup saved",
+                        isError = false
+                    )
+                    "OK"
+                }
+            },
+            onSkip = {
+                app.sessionManager.dismissNewCompanionOnboarding()
+                showManualSetupWizard = false
+            }
+        )
+    }
+
+    if (showOnboardingBackupDialog) {
+        BackupDialog(
+            isConnected = session.isConnected,
+            isPolish = isPolish,
+            onDismiss = { showOnboardingBackupDialog = false },
+            onExportBackup = { kinds, pwd ->
+                app.sessionManager.exportBackupJson(kinds, pwd)
+            },
+            onRestoreBackup = { parsed, kinds ->
+                app.sessionManager.restoreBackup(parsed, kinds)
             }
         )
     }

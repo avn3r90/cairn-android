@@ -44,9 +44,9 @@ import com.cairn.meshcore.ui.theme.CairnRadii
 import com.cairn.meshcore.ui.theme.LocalCairnColors
 import com.cairn.meshcore.ui.theme.LocalCairnTypography
 
-private data class LoraPreset(val label: String, val freqMHz: String, val bwKHz: String, val sf: String, val cr: String, val tx: String)
+internal data class LoraPreset(val label: String, val freqMHz: String, val bwKHz: String, val sf: String, val cr: String, val tx: String)
 
-private val loraPresets = listOf(
+internal val loraPresets = listOf(
     LoraPreset("EU 869.618 Narrow", "869.618", "62.5", "8", "5", "22"),
     LoraPreset("EU 869.525", "869.525", "250.0", "11", "5", "22"),
     LoraPreset("UK 869.525", "869.525", "62.5", "8", "8", "14"),
@@ -69,7 +69,8 @@ fun RadioSettingsScreen(
     onSetPin: (Long) -> Unit,
     onRunLocalCli: (String) -> Unit,
     onReboot: () -> Unit,
-    onFactoryReset: () -> Unit
+    onFactoryReset: () -> Unit,
+    onOpenSetupWizard: () -> Unit = {}
 ) {
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
@@ -100,6 +101,37 @@ fun RadioSettingsScreen(
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        item {
+            CairnCard(
+                modifier = Modifier.fillMaxWidth(),
+                accentOverride = c.accent,
+                onClick = onOpenSetupWizard
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = if (isPolish) "Kreator konfiguracji" else "Setup wizard",
+                            style = t.titleCard,
+                            color = c.accent
+                        )
+                        Text(
+                            text = if (isPolish) {
+                                "Szybka konfiguracja nazwy, presetu LoRa, 1B/2B/3B, regionu i GPS lub import kopii"
+                            } else {
+                                "Quick setup for name, LoRa preset, 1B/2B/3B, region & GPS or restore backup"
+                            },
+                            style = t.bodySmall,
+                            color = c.textSecondary
+                        )
+                    }
+                    Text(text = "›", style = t.titlePage, color = c.accent)
+                }
+            }
+        }
         // 1. LoRa Params
         item {
             CairnCard(modifier = Modifier.fillMaxWidth(), accentOverride = c.tabRadio) {

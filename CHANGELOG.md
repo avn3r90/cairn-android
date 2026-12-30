@@ -2,6 +2,15 @@
 
 Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
 
+## [0.0.49] - 2026-12-30
+### Dodano
+- Automatyczny **kreator nowego companiona** (`NewCompanionWizardDialog`) uruchamiany jednorazowo po zakończeniu synchronizacji z nieznanym wcześniej urządzeniem (z pominięciem trybu Demo): wybór **Skonfiguruj od zera**, **Przywróć z kopii zapasowej** lub **Pomiń**.
+- Kompaktowy formularz pierwszej konfiguracji: nazwa węzła (walidacja `1–31 B` UTF-8), preset radia LoRa, rozmiar hasha ścieżki (`1B`/`2B`/`3B`), opcjonalny domyślny region (`Scope`) oraz opcjonalna lokalizacja GPS z telefonu.
+- Kafelek **Kreator konfiguracji** na górze ekranu **Ustawienia → Radio LoRa** do ręcznego uruchomienia kreatora w dowolnym momencie.
+
+### Naprawiono
+- Usunięto 3 zduplikowane pozycje **Kopia zapasowa (Backup)** w ekranie ustawień (pozostawiono jedną pozycję z opisem `format MeshCore JSON`).
+
 ## [0.0.48] - 2026-12-30
 ### Naprawiono
 - Powiadomienia o wiadomościach i wzmiankach mają teraz stały tag i ID per konwersacja oraz są jawnie usuwane z belki po tapnięciu w powiadomienie, otwarciu kanału i użyciu **Oznacz wszystko jako przeczytane**.

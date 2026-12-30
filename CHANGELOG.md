@@ -2,6 +2,12 @@
 
 Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
 
+## [0.0.51] - 2026-12-30
+### Zmieniono
+- Kafelek **WĘZŁY** na ekranie głównym pokazuje teraz kompaktowe rozbicie na typy węzłów (`COMP`, `RPT`, `ROOM`, `SENS`) z dopasowaną czcionką i kolorami bez zwiększania wysokości kafelka (`108.dp`).
+- Uproszczono dolny panel trasy pakietu na mapie: usunięto zdublowaną listę nazw RPT oraz przycisk **Dopasuj** (górne **Dopasuj** centruje aktywną trasę), a **Start** i **Stop** połączono w jeden przycisk przełączający.
+- Zmieniono nazwę akcji i okna listy ech repeaterów z `Które RPT mnie usłyszały` na **Usłyszane repeatery**.
+
 ## [0.0.50] - 2026-12-30
 ### Dodano
 - Powiadomienie po ponownym połączeniu BLE o liczbie wiadomości odebranych podczas rozłączenia (z osobnym przełącznikiem w ustawieniach).

@@ -256,6 +256,21 @@ fun HomeScreen(
 
         // 3. Nodes
         item {
+            val compCount = remember(contacts) {
+                contacts.count {
+                    val tp = ContactType.fromCode(it.typeCode)
+                    tp != ContactType.REPEATER && tp != ContactType.ROOM && tp != ContactType.SENSOR
+                }
+            }
+            val rptCount = remember(contacts) {
+                contacts.count { ContactType.fromCode(it.typeCode) == ContactType.REPEATER }
+            }
+            val roomCount = remember(contacts) {
+                contacts.count { ContactType.fromCode(it.typeCode) == ContactType.ROOM }
+            }
+            val sensCount = remember(contacts) {
+                contacts.count { ContactType.fromCode(it.typeCode) == ContactType.SENSOR }
+            }
             CairnCard(
                 modifier = Modifier.fillMaxWidth().height(108.dp),
                 onClick = { onNavigateTab(CairnTab.NODES) }
@@ -275,14 +290,48 @@ fun HomeScreen(
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(text = contacts.size.toString(), style = t.metricLarge, color = c.textPrimary)
-                val lastContact = contacts.firstOrNull()
-                Text(
-                    text = lastContact?.let { "ost: ${it.name}" } ?: s.noData,
-                    style = t.bodySmall,
-                    color = c.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Spacer(Modifier.height(2.dp))
+                val statStyle = t.monoData.copy(fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "COMP $compCount",
+                        style = statStyle,
+                        color = c.tabNodes,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "RPT $rptCount",
+                        style = statStyle,
+                        color = c.warn,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "ROOM $roomCount",
+                        style = statStyle,
+                        color = c.tabChats,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "SENS $sensCount",
+                        style = statStyle,
+                        color = c.ok,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
 

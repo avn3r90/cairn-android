@@ -737,21 +737,33 @@ fun MapScreen(
                 active = false,
                 activeColor = c.tabMap,
                 onClick = {
-                    val pts = mutableListOf<GeoPoint>()
-                    if (selfInfo != null && (selfInfo.latitude != 0.0 || selfInfo.longitude != 0.0)) pts.add(GeoPoint(selfInfo.latitude, selfInfo.longitude))
-                    geoContacts.forEach { pts.add(GeoPoint(it.latitude!!, it.longitude!!)) }
-                    if (pts.size == 1) {
-                        mapView.controller.animateTo(pts.first())
-                        mapView.controller.setZoom(14.0)
-                    } else if (pts.size > 1) {
+                    if (highlightedRoute != null && routeBoundsPoints.isNotEmpty()) {
+                        followPacketCamera = false
                         zoomToSafeBoundingBox(
                             mapView = mapView,
-                            points = pts,
+                            points = routeBoundsPoints,
                             topPadPx = topOverlayHeightPx + extraClearancePx,
-                            bottomPadPx = (if (highlightedRoute != null) bottomOverlayHeightPx else 0) + extraClearancePx,
+                            bottomPadPx = bottomOverlayHeightPx + extraClearancePx,
                             sidePadPx = sidePadPx,
                             animate = true
                         )
+                    } else {
+                        val pts = mutableListOf<GeoPoint>()
+                        if (selfInfo != null && (selfInfo.latitude != 0.0 || selfInfo.longitude != 0.0)) pts.add(GeoPoint(selfInfo.latitude, selfInfo.longitude))
+                        geoContacts.forEach { pts.add(GeoPoint(it.latitude!!, it.longitude!!)) }
+                        if (pts.size == 1) {
+                            mapView.controller.animateTo(pts.first())
+                            mapView.controller.setZoom(14.0)
+                        } else if (pts.size > 1) {
+                            zoomToSafeBoundingBox(
+                                mapView = mapView,
+                                points = pts,
+                                topPadPx = topOverlayHeightPx + extraClearancePx,
+                                bottomPadPx = extraClearancePx,
+                                sidePadPx = sidePadPx,
+                                animate = true
+                            )
+                        }
                     }
                 }
             )
@@ -820,17 +832,7 @@ fun MapScreen(
                                 style = t.labelCaps,
                                 color = c.warn
                             )
-                            val activeHex = allRouteHexes.getOrNull(selectedRouteIdx) ?: highlightedRoute.pathHex
-                            val activeReadable = remember(activeHex, highlightedRoute.pathHashBytes, contacts) {
-                                GeoHelpers.formatRouteReadable(activeHex, highlightedRoute.pathHashBytes, contacts)
-                                    .ifBlank { highlightedRoute.readableRoute }
-                            }
-                            Text(
-                                text = activeReadable,
-                                style = t.monoData,
-                                color = c.textPrimary
-                            )
-                            if (activeAnimLabel.isNotEmpty()) {
+                            if (activeAnimLabel.isNotEmpty() && !isAnimFinished) {
                                 Text(
                                     text = "▶ $activeAnimLabel",
                                     style = t.monoData,
@@ -854,36 +856,30 @@ fun MapScreen(
                     ) {
                         MapFloatingButton(
                             label = if (isAnimPlaying) {
-                                if (isPolish) "⏸ Pauza" else "⏸ Pause"
+                                "⏹ Stop"
                             } else {
                                 if (isPolish) "▶ Start" else "▶ Play"
                             },
                             active = isAnimPlaying,
-                            activeColor = c.warn,
+                            activeColor = if (isAnimPlaying) c.danger else c.warn,
                             onClick = {
-                                if (isAnimFinished) {
+                                if (isAnimPlaying) {
+                                    isAnimPlaying = false
                                     isAnimFinished = false
                                     animSeg = 0
                                     animStep = 0
                                     animPacketMarker.setVisible(true)
-                                    isAnimPlaying = true
                                     animResetNonce++
                                 } else {
-                                    isAnimPlaying = !isAnimPlaying
+                                    if (isAnimFinished) {
+                                        isAnimFinished = false
+                                        animSeg = 0
+                                        animStep = 0
+                                    }
+                                    animPacketMarker.setVisible(true)
+                                    isAnimPlaying = true
+                                    animResetNonce++
                                 }
-                            }
-                        )
-                        MapFloatingButton(
-                            label = "⏹ Stop",
-                            active = false,
-                            activeColor = c.danger,
-                            onClick = {
-                                isAnimPlaying = false
-                                isAnimFinished = false
-                                animSeg = 0
-                                animStep = 0
-                                animPacketMarker.setVisible(true)
-                                animResetNonce++
                             }
                         )
                         if (animSteps.size >= 2) {
@@ -918,24 +914,6 @@ fun MapScreen(
                                 active = followPacketCamera,
                                 activeColor = c.accent,
                                 onClick = { followPacketCamera = !followPacketCamera }
-                            )
-                        }
-                        if (routeBoundsPoints.size >= 2) {
-                            MapFloatingButton(
-                                label = if (isPolish) "Dopasuj" else "Fit",
-                                active = !followPacketCamera,
-                                activeColor = c.tabMap,
-                                onClick = {
-                                    followPacketCamera = false
-                                    zoomToSafeBoundingBox(
-                                        mapView = mapView,
-                                        points = routeBoundsPoints,
-                                        topPadPx = topOverlayHeightPx + extraClearancePx,
-                                        bottomPadPx = bottomOverlayHeightPx + extraClearancePx,
-                                        sidePadPx = sidePadPx,
-                                        animate = true
-                                    )
-                                }
                             )
                         }
                         if (allRouteHexes.size > 1) {

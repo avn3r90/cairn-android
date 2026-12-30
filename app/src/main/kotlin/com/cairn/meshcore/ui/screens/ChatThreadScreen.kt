@@ -1142,9 +1142,9 @@ fun ChatThreadScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = if (isPolish) {
-                                    "Które RPT mnie usłyszały ($echoCount ack)"
+                                    "Usłyszane repeatery ($echoCount ack)"
                                 } else {
-                                    "Which RPTs heard me ($echoCount ack)"
+                                    "Heard repeaters ($echoCount ack)"
                                 },
                                 style = t.titleCard,
                                 color = c.ok
@@ -1597,7 +1597,7 @@ private fun EchoingRepeatersDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (isPolish) "Które RPT mnie usłyszały" else "RPT echoes received",
+                    text = if (isPolish) "Usłyszane repeatery" else "Heard repeaters",
                     style = t.titlePage,
                     color = c.textPrimary,
                     modifier = Modifier.weight(1f)

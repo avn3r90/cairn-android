@@ -20,8 +20,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -44,7 +46,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -116,20 +120,29 @@ fun MapScreen(
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
     val context = LocalContext.current
+    val density = LocalDensity.current
     val lifecycleOwner = LocalLifecycleOwner.current
+
+    var topOverlayHeightPx by remember { mutableIntStateOf(with(density) { 80.dp.roundToPx() }) }
+    var bottomOverlayHeightPx by remember { mutableIntStateOf(0) }
+    val sidePadPx = remember(density) { with(density) { 48.dp.roundToPx() } }
+    val extraClearancePx = remember(density) { with(density) { 28.dp.roundToPx() } }
 
     var selectedNode by remember { mutableStateOf<ContactEntity?>(null) }
     var focusSelfBadge by remember { mutableStateOf(false) }
     var showSourceSheet by remember { mutableStateOf(false) }
     var showLabels by remember { mutableStateOf(false) }
     var animSteps by remember { mutableStateOf<List<Pair<GeoPoint, String>>>(emptyList()) }
-    var isAnimPlaying by remember(highlightedRoute) { mutableStateOf(highlightedRoute != null) }
-    var activeAnimLabel by remember(highlightedRoute) { mutableStateOf("") }
     var selectedRouteIdx by remember(highlightedRoute) { mutableIntStateOf(0) }
+    var isAnimPlaying by remember(highlightedRoute) { mutableStateOf(highlightedRoute != null) }
+    var isAnimFinished by remember(highlightedRoute, selectedRouteIdx) { mutableStateOf(false) }
+    var activeAnimLabel by remember(highlightedRoute) { mutableStateOf("") }
     var animSeg by remember(highlightedRoute, selectedRouteIdx) { mutableIntStateOf(0) }
     var animStep by remember(highlightedRoute, selectedRouteIdx) { mutableIntStateOf(0) }
     var animResetNonce by remember(highlightedRoute) { mutableIntStateOf(0) }
     var followPacketCamera by remember(highlightedRoute) { mutableStateOf(false) }
+    var reachedHopIdx by remember(highlightedRoute, selectedRouteIdx) { mutableIntStateOf(0) }
+    var routeMarkers by remember { mutableStateOf<List<Triple<Marker, String, Boolean>>>(emptyList()) }
     var routeBoundsPoints by remember(highlightedRoute, selectedRouteIdx) { mutableStateOf<List<GeoPoint>>(emptyList()) }
     val allRouteHexes = remember(highlightedRoute) {
         if (highlightedRoute == null) emptyList()
@@ -217,6 +230,7 @@ fun MapScreen(
         } else null
 
         val nextAnimSteps = mutableListOf<Pair<GeoPoint, String>>()
+        val nextRouteMarkers = mutableListOf<Triple<Marker, String, Boolean>>()
 
         if (highlightedRoute != null) {
             val allRoutePts = mutableListOf<GeoPoint>()
@@ -287,15 +301,15 @@ fun MapScreen(
                         position = hopPt
                         title = "${idx + 1}. ${hopContact.name} ($prefix)"
                         setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                        icon = createCairnNodeDrawable(
+                        icon = createCairnDotDrawable(
                             context = context,
-                            label = "#${idx + 1} ${hopContact.name}",
-                            bgColor = c.surface.toArgb(),
-                            borderColor = c.warn.toArgb(),
-                            textColor = c.warn.toArgb()
+                            fillColor = c.warn.toArgb(),
+                            borderColor = c.surface.toArgb(),
+                            sizeDp = 14f
                         )
                     }
                     mapView.overlays.add(hopMarker)
+                    nextRouteMarkers.add(Triple(hopMarker, hopContact.name, false))
                 }
             }
             if (selfPoint != null) {
@@ -314,7 +328,14 @@ fun MapScreen(
             if (allRoutePts.size >= 2) {
                 routeBoundsPoints = allRoutePts.toList()
                 if (!followPacketCamera) {
-                    mapView.zoomToBoundingBox(BoundingBox.fromGeoPoints(allRoutePts), true, 140)
+                    zoomToSafeBoundingBox(
+                        mapView = mapView,
+                        points = allRoutePts,
+                        topPadPx = topOverlayHeightPx + extraClearancePx,
+                        bottomPadPx = (if (bottomOverlayHeightPx > 0) bottomOverlayHeightPx else with(density) { 170.dp.roundToPx() }) + extraClearancePx,
+                        sidePadPx = sidePadPx,
+                        animate = true
+                    )
                 }
             } else if (pts.size == 1) {
                 routeBoundsPoints = pts.toList()
@@ -354,11 +375,12 @@ fun MapScreen(
         }
 
         if (selfPoint != null) {
+            val selfName = selfInfo?.nodeName ?: "Companion"
             val selfMarker = Marker(mapView).apply {
                 position = selfPoint
-                title = selfInfo?.nodeName ?: "Mój węzeł"
+                title = selfName
                 setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-                icon = if (showLabels || highlightedRoute != null || focusSelfBadge) {
+                icon = if (highlightedRoute == null && (showLabels || focusSelfBadge)) {
                     createCairnNodeDrawable(
                         context = context,
                         label = selfInfo?.nodeName ?: "JA",
@@ -376,7 +398,11 @@ fun MapScreen(
                 }
             }
             mapView.overlays.add(selfMarker)
+            if (highlightedRoute != null) {
+                nextRouteMarkers.add(Triple(selfMarker, selfName, true))
+            }
         }
+        routeMarkers = nextRouteMarkers
 
         if (highlightedRoute == null) {
             val orderedContacts = geoContacts.sortedBy { if (it.publicKeyHex == selectedNode?.publicKeyHex) 1 else 0 }
@@ -423,11 +449,12 @@ fun MapScreen(
             animTrailLine.outlinePaint.color = c.warn.toArgb()
             animTrailLine.outlinePaint.strokeWidth = 10f
             animPacketMarker.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-            animPacketMarker.icon = createCairnDotDrawable(
+            animPacketMarker.isFlat = true
+            animPacketMarker.icon = createPacketArrowDrawable(
                 context = context,
                 fillColor = c.warn.toArgb(),
                 borderColor = android.graphics.Color.WHITE,
-                sizeDp = 18f
+                sizeDp = 26f
             )
             mapView.overlays.add(animTrailLine)
             mapView.overlays.add(animPacketMarker)
@@ -436,10 +463,79 @@ fun MapScreen(
         mapView.invalidate()
     }
 
+    // Helper to keep ONLY the currently reached RPT badge visible during playback
+    fun refreshActiveHopBadges(activeIdx: Int) {
+        routeMarkers.forEachIndexed { idx, (marker, name, isSelf) ->
+            val nodeColor = if (isSelf) c.accent.toArgb() else c.warn.toArgb()
+            marker.icon = if (idx == activeIdx) {
+                createCairnNodeDrawable(
+                    context = context,
+                    label = name,
+                    bgColor = c.surface.toArgb(),
+                    borderColor = nodeColor,
+                    textColor = nodeColor
+                )
+            } else {
+                createCairnDotDrawable(
+                    context = context,
+                    fillColor = nodeColor,
+                    borderColor = c.surface.toArgb(),
+                    sizeDp = if (isSelf) 16f else 13f
+                )
+            }
+        }
+    }
+
+    // Helper to show numbered circle badges (1, 2, 3...) on RPTs after animation completes
+    fun refreshNumberedRouteMarkers() {
+        var rptNum = 1
+        routeMarkers.forEach { (marker, name, isSelf) ->
+            if (isSelf) {
+                marker.icon = createCairnNodeDrawable(
+                    context = context,
+                    label = name,
+                    bgColor = c.surface.toArgb(),
+                    borderColor = c.accent.toArgb(),
+                    textColor = c.accent.toArgb()
+                )
+            } else {
+                marker.icon = createNumberedCircleDrawable(
+                    context = context,
+                    number = rptNum++,
+                    fillColor = c.warn.toArgb(),
+                    borderColor = c.surface.toArgb(),
+                    textColor = android.graphics.Color.BLACK,
+                    sizeDp = 24f
+                )
+            }
+        }
+    }
+
+    // Re-fit safe bounding box automatically when the bottom-left RPT list appears
+    LaunchedEffect(isAnimFinished, bottomOverlayHeightPx) {
+        if (highlightedRoute != null && isAnimFinished && routeBoundsPoints.size >= 2) {
+            zoomToSafeBoundingBox(
+                mapView = mapView,
+                points = routeBoundsPoints,
+                topPadPx = topOverlayHeightPx + extraClearancePx,
+                bottomPadPx = (if (bottomOverlayHeightPx > 0) bottomOverlayHeightPx else with(density) { 260.dp.roundToPx() }) + extraClearancePx,
+                sidePadPx = sidePadPx,
+                animate = true
+            )
+        }
+    }
+
     // Animate packet travel from first known RPT to companion
-    LaunchedEffect(highlightedRoute, animSteps, isAnimPlaying, animResetNonce, followPacketCamera) {
+    LaunchedEffect(highlightedRoute, animSteps, routeMarkers, isAnimPlaying, isAnimFinished, animResetNonce, followPacketCamera) {
         if (highlightedRoute == null || animSteps.size < 2) return@LaunchedEffect
         val points = animSteps.map { it.first }
+        if (isAnimFinished) {
+            animPacketMarker.setVisible(false)
+            animTrailLine.setPoints(points)
+            refreshNumberedRouteMarkers()
+            mapView.invalidate()
+            return@LaunchedEffect
+        }
         val steps = 26
         val initSeg = animSeg.coerceIn(0, points.lastIndex - 1)
         val initStep = animStep.coerceIn(0, steps)
@@ -450,14 +546,20 @@ fun MapScreen(
             initStart.latitude + (initEnd.latitude - initStart.latitude) * initT,
             initStart.longitude + (initEnd.longitude - initStart.longitude) * initT
         )
+        val initialReached = if (initStep >= steps) initSeg + 1 else initSeg
+        reachedHopIdx = initialReached
+        refreshActiveHopBadges(initialReached)
+
         activeAnimLabel = "${animSteps[initSeg].second} → ${animSteps[initSeg + 1].second}"
+        val initBearing = initStart.bearingTo(initEnd).toFloat()
+        animPacketMarker.setVisible(true)
         animPacketMarker.position = initPt
-        animPacketMarker.icon = createCairnNodeDrawable(
+        animPacketMarker.rotation = -initBearing
+        animPacketMarker.icon = createPacketArrowDrawable(
             context = context,
-            label = "▶ ${animSteps[initSeg].second.take(10)} → ${animSteps[initSeg + 1].second.take(10)}",
-            bgColor = c.warn.toArgb(),
+            fillColor = c.warn.toArgb(),
             borderColor = android.graphics.Color.WHITE,
-            textColor = android.graphics.Color.BLACK
+            sizeDp = 26f
         )
         animTrailLine.setPoints(points.subList(0, initSeg + 1) + initPt)
         if (followPacketCamera) {
@@ -466,44 +568,85 @@ fun MapScreen(
         }
         mapView.invalidate()
 
-        while (isAnimPlaying) {
-            for (seg in animSeg.coerceIn(0, points.lastIndex - 1) until points.lastIndex) {
-                if (!isAnimPlaying) break
-                animSeg = seg
-                val start = points[seg]
-                val end = points[seg + 1]
-                val fromName = animSteps[seg].second
-                val toName = animSteps[seg + 1].second
-                activeAnimLabel = "$fromName → $toName"
-                animPacketMarker.icon = createCairnNodeDrawable(
-                    context = context,
-                    label = "▶ ${fromName.take(10)} → ${toName.take(10)}",
-                    bgColor = c.warn.toArgb(),
-                    borderColor = android.graphics.Color.WHITE,
-                    textColor = android.graphics.Color.BLACK
-                )
-                val startStep = if (seg == animSeg) animStep.coerceIn(0, steps) else 0
-                for (step in startStep..steps) {
-                    if (!isAnimPlaying) break
-                    animStep = step
-                    val tFrac = step / steps.toFloat()
-                    val lat = start.latitude + (end.latitude - start.latitude) * tFrac
-                    val lon = start.longitude + (end.longitude - start.longitude) * tFrac
-                    val curPt = GeoPoint(lat, lon)
-                    animPacketMarker.position = curPt
-                    animTrailLine.setPoints(points.subList(0, seg + 1) + curPt)
-                    if (followPacketCamera) {
-                        mapView.controller.setCenter(curPt)
-                    }
-                    mapView.invalidate()
-                    kotlinx.coroutines.delay(38L)
-                }
-                if (isAnimPlaying) animStep = 0
+        if (!isAnimPlaying) return@LaunchedEffect
+
+        var completedAll = true
+        for (seg in animSeg.coerceIn(0, points.lastIndex - 1) until points.lastIndex) {
+            if (!isAnimPlaying) {
+                completedAll = false
+                break
             }
+            animSeg = seg
+            val start = points[seg]
+            val end = points[seg + 1]
+            val fromName = animSteps[seg].second
+            val toName = animSteps[seg + 1].second
+            val segBearing = start.bearingTo(end).toFloat()
+
+            // Show badge on the RPT where the packet currently sits before departing
+            reachedHopIdx = seg
+            refreshActiveHopBadges(seg)
+            activeAnimLabel = "$fromName → $toName"
+            animPacketMarker.setVisible(true)
+            animPacketMarker.rotation = -segBearing
+            animPacketMarker.icon = createPacketArrowDrawable(
+                context = context,
+                fillColor = c.warn.toArgb(),
+                borderColor = android.graphics.Color.WHITE,
+                sizeDp = 26f
+            )
+            val startStep = if (seg == animSeg) animStep.coerceIn(0, steps) else 0
+            if (startStep == 0 && seg == 0) {
+                mapView.invalidate()
+                kotlinx.coroutines.delay(450L)
+            }
+            for (step in startStep..steps) {
+                if (!isAnimPlaying) {
+                    completedAll = false
+                    break
+                }
+                animStep = step
+                val tFrac = step / steps.toFloat()
+                val lat = start.latitude + (end.latitude - start.latitude) * tFrac
+                val lon = start.longitude + (end.longitude - start.longitude) * tFrac
+                val curPt = GeoPoint(lat, lon)
+                animPacketMarker.position = curPt
+                animTrailLine.setPoints(points.subList(0, seg + 1) + curPt)
+                if (followPacketCamera) {
+                    mapView.controller.setCenter(curPt)
+                }
+                mapView.invalidate()
+                kotlinx.coroutines.delay(38L)
+            }
+            // On arrival at the next RPT, switch badge strictly to that RPT and pause briefly
             if (isAnimPlaying) {
-                animSeg = 0
+                reachedHopIdx = seg + 1
+                refreshActiveHopBadges(seg + 1)
+                mapView.invalidate()
+                kotlinx.coroutines.delay(450L)
                 animStep = 0
-                kotlinx.coroutines.delay(850L)
+            } else {
+                completedAll = false
+            }
+        }
+        if (completedAll && isAnimPlaying) {
+            isAnimPlaying = false
+            isAnimFinished = true
+            followPacketCamera = false
+            activeAnimLabel = ""
+            animPacketMarker.setVisible(false)
+            animTrailLine.setPoints(points)
+            refreshNumberedRouteMarkers()
+            mapView.invalidate()
+            if (routeBoundsPoints.size >= 2) {
+                zoomToSafeBoundingBox(
+                    mapView = mapView,
+                    points = routeBoundsPoints,
+                    topPadPx = topOverlayHeightPx + extraClearancePx,
+                    bottomPadPx = (if (bottomOverlayHeightPx > 0) bottomOverlayHeightPx else with(density) { 260.dp.roundToPx() }) + extraClearancePx,
+                    sidePadPx = sidePadPx,
+                    animate = true
+                )
             }
         }
     }
@@ -527,6 +670,10 @@ fun MapScreen(
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .padding(12.dp)
+                .onSizeChanged { sz ->
+                    val measured = sz.height + with(density) { 16.dp.roundToPx() }
+                    if (measured > topOverlayHeightPx) topOverlayHeightPx = measured
+                }
                 .clip(RoundedCornerShape(CairnRadii.sm))
                 .clickable { showSourceSheet = true }
         ) {
@@ -582,23 +729,67 @@ fun MapScreen(
                         mapView.controller.animateTo(pts.first())
                         mapView.controller.setZoom(14.0)
                     } else if (pts.size > 1) {
-                        val box = BoundingBox.fromGeoPoints(pts)
-                        mapView.zoomToBoundingBox(box, true, 120)
+                        zoomToSafeBoundingBox(
+                            mapView = mapView,
+                            points = pts,
+                            topPadPx = topOverlayHeightPx + extraClearancePx,
+                            bottomPadPx = (if (highlightedRoute != null) bottomOverlayHeightPx else 0) + extraClearancePx,
+                            sidePadPx = sidePadPx,
+                            animate = true
+                        )
                     }
                 }
             )
         }
 
         if (highlightedRoute != null) {
-            Surface(
-                shape = RoundedCornerShape(CairnRadii.sm),
-                color = c.surface.copy(alpha = 0.95f),
-                border = BorderStroke(1.5.dp, c.warn),
+            val rptOnlyNames = remember(routeMarkers) {
+                routeMarkers.filterNot { it.third }.map { it.second }
+            }
+            Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .padding(12.dp)
+                    .onSizeChanged { sz ->
+                        val total = sz.height + with(density) { 24.dp.roundToPx() }
+                        if (kotlin.math.abs(total - bottomOverlayHeightPx) > 8) {
+                            bottomOverlayHeightPx = total
+                        }
+                    },
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (isAnimFinished && rptOnlyNames.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(CairnRadii.sm),
+                        color = c.surface.copy(alpha = 0.94f),
+                        border = BorderStroke(1.dp, c.warn.copy(alpha = 0.8f)),
+                        modifier = Modifier
+                            .align(Alignment.Start)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .heightIn(max = 180.dp)
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            rptOnlyNames.forEachIndexed { idx, rptName ->
+                                Text(
+                                    text = "${idx + 1}. $rptName",
+                                    style = t.monoData,
+                                    color = c.textPrimary
+                                )
+                            }
+                        }
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(CairnRadii.sm),
+                    color = c.surface.copy(alpha = 0.95f),
+                    border = BorderStroke(1.5.dp, c.warn),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -654,7 +845,18 @@ fun MapScreen(
                             },
                             active = isAnimPlaying,
                             activeColor = c.warn,
-                            onClick = { isAnimPlaying = !isAnimPlaying }
+                            onClick = {
+                                if (isAnimFinished) {
+                                    isAnimFinished = false
+                                    animSeg = 0
+                                    animStep = 0
+                                    animPacketMarker.setVisible(true)
+                                    isAnimPlaying = true
+                                    animResetNonce++
+                                } else {
+                                    isAnimPlaying = !isAnimPlaying
+                                }
+                            }
                         )
                         MapFloatingButton(
                             label = "⏹ Stop",
@@ -662,8 +864,10 @@ fun MapScreen(
                             activeColor = c.danger,
                             onClick = {
                                 isAnimPlaying = false
+                                isAnimFinished = false
                                 animSeg = 0
                                 animStep = 0
+                                animPacketMarker.setVisible(true)
                                 animResetNonce++
                             }
                         )
@@ -674,6 +878,7 @@ fun MapScreen(
                                 activeColor = c.tabMap,
                                 onClick = {
                                     isAnimPlaying = false
+                                    isAnimFinished = false
                                     animSeg = (animSeg - 1).coerceAtLeast(0)
                                     animStep = 0
                                     followPacketCamera = true
@@ -686,6 +891,7 @@ fun MapScreen(
                                 activeColor = c.tabMap,
                                 onClick = {
                                     isAnimPlaying = false
+                                    isAnimFinished = false
                                     animSeg = (animSeg + 1).coerceAtMost((animSteps.lastIndex - 1).coerceAtLeast(0))
                                     animStep = 0
                                     followPacketCamera = true
@@ -706,7 +912,14 @@ fun MapScreen(
                                 activeColor = c.tabMap,
                                 onClick = {
                                     followPacketCamera = false
-                                    mapView.zoomToBoundingBox(BoundingBox.fromGeoPoints(routeBoundsPoints), true, 140)
+                                    zoomToSafeBoundingBox(
+                                        mapView = mapView,
+                                        points = routeBoundsPoints,
+                                        topPadPx = topOverlayHeightPx + extraClearancePx,
+                                        bottomPadPx = bottomOverlayHeightPx + extraClearancePx,
+                                        sidePadPx = sidePadPx,
+                                        animate = true
+                                    )
                                 }
                             )
                         }
@@ -723,6 +936,7 @@ fun MapScreen(
                                     activeColor = c.accent,
                                     onClick = {
                                         selectedRouteIdx = idx
+                                        isAnimFinished = false
                                         animSeg = 0
                                         animStep = 0
                                         animResetNonce++
@@ -731,6 +945,7 @@ fun MapScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }
@@ -898,6 +1113,67 @@ private fun MapTileSourceSheet(
     }
 }
 
+private fun zoomToSafeBoundingBox(
+    mapView: MapView,
+    points: List<GeoPoint>,
+    topPadPx: Int,
+    bottomPadPx: Int,
+    sidePadPx: Int,
+    animate: Boolean
+) {
+    if (points.isEmpty()) return
+    if (points.size == 1) {
+        if (animate) mapView.controller.animateTo(points.first()) else mapView.controller.setCenter(points.first())
+        mapView.controller.setZoom(14.0)
+        return
+    }
+    fun apply() {
+        val w = mapView.width
+        val h = mapView.height
+        if (w <= 0 || h <= 0) {
+            mapView.zoomToBoundingBox(BoundingBox.fromGeoPoints(points), animate, 140)
+            return
+        }
+        val box = BoundingBox.fromGeoPoints(points)
+        val availW = (w - sidePadPx * 2).coerceAtLeast(w / 2).toDouble()
+        val availH = (h - topPadPx - bottomPadPx).coerceAtLeast(h / 3).toDouble()
+
+        fun latToMercY(latDeg: Double): Double {
+            val clamped = latDeg.coerceIn(-85.05112878, 85.05112878)
+            val rad = Math.toRadians(clamped)
+            return kotlin.math.ln(kotlin.math.tan(Math.PI / 4.0 + rad / 2.0))
+        }
+        fun mercYToLat(y: Double): Double {
+            return Math.toDegrees(2.0 * kotlin.math.atan(kotlin.math.exp(y)) - Math.PI / 2.0)
+        }
+
+        val lonSpan = (box.lonEast - box.lonWest).coerceAtLeast(1e-5)
+        val mercNorth = latToMercY(box.latNorth)
+        val mercSouth = latToMercY(box.latSouth)
+        val mercSpan = (mercNorth - mercSouth).coerceAtLeast(1e-6)
+
+        val tileSize = 256.0
+        val zoomX = kotlin.math.ln((availW * 360.0) / (lonSpan * tileSize)) / kotlin.math.ln(2.0)
+        val zoomY = kotlin.math.ln((availH * 2.0 * Math.PI) / (mercSpan * tileSize)) / kotlin.math.ln(2.0)
+        val targetZoom = minOf(zoomX, zoomY).coerceIn(3.0, 16.5)
+
+        val worldPx = tileSize * Math.pow(2.0, targetZoom)
+        val centerMercY = (mercNorth + mercSouth) / 2.0
+        // Shift map center slightly south so the route sits higher above the bottom overlay panel
+        val shiftPxDown = (bottomPadPx - topPadPx) / 2.0
+        val shiftedMercY = centerMercY - (shiftPxDown / worldPx) * (2.0 * Math.PI)
+        val targetCenter = GeoPoint(mercYToLat(shiftedMercY), (box.lonWest + box.lonEast) / 2.0)
+
+        if (animate) {
+            mapView.controller.animateTo(targetCenter, targetZoom, 450L)
+        } else {
+            mapView.controller.setZoom(targetZoom)
+            mapView.controller.setCenter(targetCenter)
+        }
+    }
+    if (mapView.width > 0 && mapView.height > 0) apply() else mapView.post { apply() }
+}
+
 private fun applyTileSource(context: Context, mapView: MapView, source: String, path: String) {
     when (source) {
         "OFFLINE_MBTILES" -> {
@@ -1017,5 +1293,89 @@ private fun createCairnDotDrawable(
     }
     canvas.drawCircle(cx, cy, r, fillPaint)
     canvas.drawCircle(cx, cy, r, strokePaint)
+    return BitmapDrawable(context.resources, bmp)
+}
+
+private fun createPacketArrowDrawable(
+    context: Context,
+    fillColor: Int,
+    borderColor: Int,
+    sizeDp: Float
+): BitmapDrawable {
+    val density = context.resources.displayMetrics.density
+    val px = (sizeDp * density).toInt().coerceAtLeast(28)
+    val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+    val cx = px / 2f
+    val cy = px / 2f
+    val pad = 3f * density
+
+    // Subtle outer halo so the moving packet pops cleanly over dark & light map tiles
+    val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.argb(
+            90,
+            android.graphics.Color.red(fillColor),
+            android.graphics.Color.green(fillColor),
+            android.graphics.Color.blue(fillColor)
+        )
+    }
+    canvas.drawCircle(cx, cy, px / 2f - 1f * density, haloPaint)
+
+    // Sharp directional chevron/arrow pointing UP (North = 0 deg)
+    val path = android.graphics.Path().apply {
+        moveTo(cx, pad) // tip
+        lineTo(px - pad * 1.15f, px - pad * 1.2f) // bottom-right
+        lineTo(cx, cy + px * 0.16f) // inner notch
+        lineTo(pad * 1.15f, px - pad * 1.2f) // bottom-left
+        close()
+    }
+    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = fillColor
+        style = Paint.Style.FILL
+    }
+    val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = borderColor
+        style = Paint.Style.STROKE
+        strokeWidth = 2f * density
+        strokeJoin = Paint.Join.ROUND
+    }
+    canvas.drawPath(path, fillPaint)
+    canvas.drawPath(path, strokePaint)
+    return BitmapDrawable(context.resources, bmp)
+}
+
+private fun createNumberedCircleDrawable(
+    context: Context,
+    number: Int,
+    fillColor: Int,
+    borderColor: Int,
+    textColor: Int,
+    sizeDp: Float
+): BitmapDrawable {
+    val density = context.resources.displayMetrics.density
+    val px = (sizeDp * density).toInt().coerceAtLeast(24)
+    val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+    val cx = px / 2f
+    val cy = px / 2f
+    val r = px / 2f - 2f * density
+    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fillColor }
+    val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = borderColor
+        style = Paint.Style.STROKE
+        strokeWidth = 2f * density
+    }
+    canvas.drawCircle(cx, cy, r, fillPaint)
+    canvas.drawCircle(cx, cy, r, strokePaint)
+
+    val label = number.toString()
+    val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = textColor
+        textSize = (if (label.length >= 2) 10.5f else 12f) * density
+        typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        textAlign = Paint.Align.CENTER
+    }
+    val textOffset = (textPaint.descent() + textPaint.ascent()) / 2f
+    canvas.drawText(label, cx, cy - textOffset, textPaint)
     return BitmapDrawable(context.resources, bmp)
 }

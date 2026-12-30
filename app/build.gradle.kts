@@ -13,8 +13,8 @@ android {
         applicationId = "com.cairn.meshcore"
         minSdk = 26
         targetSdk = 34
-        versionCode = 44
-        versionName = "0.0.44"
+        versionCode = 45
+        versionName = "0.0.45"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -94,6 +94,12 @@ dependencies {
 
     // Maps (prepared for Stage 3, Apache-2.0)
     implementation("org.osmdroid:osmdroid-android:6.1.20")
+
+    // Offline QR scanner (Apache-2.0, no Play Services)
+    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0") {
+        isTransitive = false
+    }
 
     // Tests
     testImplementation("junit:junit:4.13.2")

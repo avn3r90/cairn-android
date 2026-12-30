@@ -1,5 +1,9 @@
 package com.cairn.meshcore.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,7 +46,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.core.content.ContextCompat
+import com.cairn.meshcore.data.geo.ChannelQrCodec
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -123,6 +133,7 @@ fun ChatsScreen(
     var showJoinChannel by remember { mutableStateOf(false) }
     var showTopMenu by remember { mutableStateOf(false) }
     var menuTarget by remember { mutableStateOf<ConversationSummary?>(null) }
+    var qrChannelTarget by remember { mutableStateOf<ChannelEntity?>(null) }
 
     val summaries = remember(contacts, channels, messages, selfName, channelSortMode, channelManualOrder, favoriteChannelIndices) {
         sortConversationSummaries(
@@ -640,6 +651,10 @@ fun ChatsScreen(
                 target.channel?.let { onToggleMuteChannel(it.index, !it.isMuted) }
                 menuTarget = null
             },
+            onShowChannelQr = {
+                qrChannelTarget = target.channel
+                menuTarget = null
+            },
             onLeaveChannel = {
                 target.channel?.let { onLeaveChannel(it.index) }
                 menuTarget = null
@@ -648,6 +663,19 @@ fun ChatsScreen(
                 onDeleteConversation(target.key)
                 menuTarget = null
             }
+        )
+    }
+
+    qrChannelTarget?.let { ch ->
+        val uri = remember(ch.name, ch.secretHex) {
+            ChannelQrCodec.encodeChannelUri(ch.name, ch.secretHex)
+        }
+        QrDisplaySheet(
+            title = if (ch.name.startsWith("#")) ch.name else "#${ch.name}",
+            uri = uri,
+            secretHex = ch.secretHex,
+            isPolish = isPolish,
+            onDismiss = { qrChannelTarget = null }
         )
     }
 }
@@ -866,6 +894,58 @@ private fun JoinChannelSheet(
     var name by remember { mutableStateOf("") }
     var keyHex by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var statusMsg by remember { mutableStateOf<String?>(null) }
+    val ctx = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+
+    fun applyScannedUri(raw: String) {
+        val parsed = ChannelQrCodec.parseChannelUri(raw)
+        if (parsed != null) {
+            mode = 1
+            name = parsed.first
+            keyHex = parsed.second.toHex()
+            errorMsg = null
+            statusMsg = if (isPolish) {
+                "Wczytano kanał i klucz: ${parsed.first}"
+            } else {
+                "Loaded channel & key: ${parsed.first}"
+            }
+        } else {
+            statusMsg = null
+            errorMsg = if (isPolish) {
+                "Nieprawidłowy kod QR kanału (wymagany meshcore://channel/add?...)"
+            } else {
+                "Invalid channel QR code (expected meshcore://channel/add?...)"
+            }
+        }
+    }
+
+    val qrScannerLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val contents = result.contents
+        if (!contents.isNullOrBlank()) {
+            applyScannedUri(contents)
+        }
+    }
+
+    fun launchQrScan() {
+        val opts = ScanOptions().apply {
+            setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            setPrompt(if (isPolish) "Zeskanuj kod QR kanału MeshCore" else "Scan MeshCore channel QR code")
+            setBeepEnabled(true)
+            setOrientationLocked(false)
+        }
+        qrScannerLauncher.launch(opts)
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchQrScan()
+        } else {
+            errorMsg = if (isPolish) "Brak uprawnień do aparatu" else "Camera permission denied"
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -884,6 +964,39 @@ private fun JoinChannelSheet(
                 style = t.titlePage,
                 color = c.tabChats
             )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        val granted = ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) ==
+                            PackageManager.PERMISSION_GRANTED
+                        if (granted) {
+                            launchQrScan()
+                        } else {
+                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = c.accentSoft, contentColor = c.accent),
+                    shape = RoundedCornerShape(CairnRadii.sm),
+                    modifier = Modifier.weight(1f).height(44.dp)
+                ) {
+                    Text(if (isPolish) "Skanuj QR" else "Scan QR", style = t.body)
+                }
+                Button(
+                    onClick = {
+                        val clip = clipboard.getText()?.text.orEmpty()
+                        if (clip.isBlank()) {
+                            errorMsg = if (isPolish) "Schowek jest pusty" else "Clipboard is empty"
+                        } else {
+                            applyScannedUri(clip)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = c.surfaceAlt, contentColor = c.textPrimary),
+                    shape = RoundedCornerShape(CairnRadii.sm),
+                    modifier = Modifier.weight(1f).height(44.dp)
+                ) {
+                    Text(if (isPolish) "Wklej URI" else "Paste URI", style = t.body)
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Hashtag (#)" to 0, (if (isPolish) "Prywatny (klucz)" else "Private (key)") to 1).forEach { (lbl, idx) ->
                     val active = mode == idx
@@ -944,6 +1057,9 @@ private fun JoinChannelSheet(
                 }
             }
 
+            if (statusMsg != null) {
+                Text(text = statusMsg!!, style = t.bodySmall, color = c.ok)
+            }
             if (errorMsg != null) {
                 Text(text = errorMsg!!, style = t.bodySmall, color = c.danger)
             }
@@ -986,6 +1102,7 @@ private fun ConversationMenuSheet(
     onToggleFavorite: () -> Unit,
     onMarkAllRead: () -> Unit,
     onToggleMute: () -> Unit,
+    onShowChannelQr: () -> Unit = {},
     onLeaveChannel: () -> Unit,
     onDeleteChat: () -> Unit
 ) {
@@ -1022,6 +1139,15 @@ private fun ConversationMenuSheet(
                 Text(if (isPolish) "Oznacz wszystko jako przeczytane" else "Mark all read", style = t.titleCard, color = c.textPrimary)
             }
             if (target.isChannel && target.channel != null) {
+                if (target.channel.index != 0 && target.channel.secretHex.length == 32) {
+                    CairnCard(modifier = Modifier.fillMaxWidth(), accentOverride = c.ok, onClick = onShowChannelQr) {
+                        Text(
+                            text = if (isPolish) "Pokaż QR / klucz kanału" else "Show channel QR / key",
+                            style = t.titleCard,
+                            color = c.ok
+                        )
+                    }
+                }
                 CairnCard(modifier = Modifier.fillMaxWidth(), onClick = onToggleMute) {
                     Text(
                         text = if (target.isMuted) {

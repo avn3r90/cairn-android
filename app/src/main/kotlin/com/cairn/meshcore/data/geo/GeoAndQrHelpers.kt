@@ -438,3 +438,52 @@ object QrCodeMatrix {
         return modules
     }
 }
+
+object ChannelQrCodec {
+    /**
+     * Official MeshCore channel URI format:
+     * meshcore://channel/add?name=<url-encoded>&secret=<32-char lowercase hex>
+     */
+    fun encodeChannelUri(name: String, secretHex: String): String {
+        val cleanName = java.net.URLEncoder.encode(name.trim(), Charsets.UTF_8.name())
+            .replace("+", "%20")
+        val cleanSecret = secretHex.trim().lowercase()
+        return "meshcore://channel/add?name=$cleanName&secret=$cleanSecret"
+    }
+
+    /**
+     * Parses a meshcore://channel/add?name=...&secret=... URI.
+     * Returns (channelName, 16-byte secret) or null if invalid.
+     */
+    fun parseChannelUri(raw: String): Pair<String, ByteArray>? {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("meshcore://", ignoreCase = true)) return null
+        val qIdx = trimmed.indexOf('?')
+        if (qIdx < 0) return null
+        val prefix = trimmed.substring(0, qIdx).lowercase().trimEnd('/')
+        if (!prefix.endsWith("/channel/add") && !prefix.endsWith("channel/add")) return null
+
+        val params = mutableMapOf<String, String>()
+        trimmed.substring(qIdx + 1)
+            .split('&')
+            .forEach { pair ->
+                val eqIdx = pair.indexOf('=')
+                if (eqIdx > 0) {
+                    val k = pair.substring(0, eqIdx).trim().lowercase()
+                    val v = runCatching {
+                        java.net.URLDecoder.decode(pair.substring(eqIdx + 1).replace("+", "%2B"), Charsets.UTF_8.name())
+                    }.getOrDefault(pair.substring(eqIdx + 1))
+                    params[k] = v
+                }
+            }
+
+        val name = params["name"]?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val secretHex = params["secret"]?.trim()?.lowercase()?.replace(" ", "").orEmpty()
+        if (secretHex.length != 32 || !secretHex.all { it in '0'..'9' || it in 'a'..'f' }) return null
+
+        val secretBytes = ByteArray(16) { i ->
+            secretHex.substring(i * 2, i * 2 + 2).toInt(16).toByte()
+        }
+        return name to secretBytes
+    }
+}

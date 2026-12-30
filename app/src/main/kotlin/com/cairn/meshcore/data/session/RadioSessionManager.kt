@@ -474,7 +474,12 @@ class RadioSessionManager(
         val pid = activeProfileId()
         val contact = db.contactDao().findByKeyOrPrefix(pid, message.conversationKey) ?: return
         retryJobs[message.id]?.cancel()
-        val updated = message.copy(deliveryStatus = 0, retryLabel = null)
+        val freshTs = System.currentTimeMillis() / 1000L
+        val updated = message.copy(
+            deliveryStatus = 0,
+            retryLabel = null,
+            timestampSeconds = freshTs
+        )
         db.messageDao().upsert(updated)
         val wireText = ChatHelpers.formatReplyPayload(message.replyToText, message.text)
         dispatchDirectAttempt(updated, contact, wireText, attempt = 0)

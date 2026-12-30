@@ -2,6 +2,17 @@
 
 Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
 
+## [0.0.45] - 2026-12-30
+### Dodano
+- Udostępnianie, podgląd i kopiowanie klucza na kanałach szyfrowanych w formacie QR zgodnym z `meshcore://channel/add?name=...&secret=...` (z menu kanału `⋯` oraz po dłuższym przytrzymaniu na liście czatów).
+- Offline’owe skanowanie kodów QR aparatem oraz wklejanie URI `meshcore://` w oknie **Dołącz do kanału** (`zxing-android-embedded`).
+- Po ukończeniu animacji trasy pakietu na mapie wyświetlane są ponumerowane znaczniki RPT (`1`, `2`, `3`…) oraz pionowa lista RPT w lewym dolnym rogu.
+
+### Zmieniono
+- Przycisk **Wyślij ponownie** w menu wiadomości jest teraz dostępny dla każdej wiadomości wychodzącej — również po otrzymaniu `ACK` od najbliższego RPT (zawsze wysyła ze świeżym znacznikiem czasu).
+- Ulepszono auto-zoom mapy (`zoomToSafeBoundingBox`): trasa jest centrowana w wolnym obszarze między górnym paskiem a dolnym panelem i listą RPT.
+- Ulepszono animację trasy pakietu: pakiet leci jako obracana strzałka kierunku (bez nazwy RPT), widoczna jest wyłącznie plakietka aktualnie osiągniętego RPT, a po 1 pełnym przejściu mapa automatycznie oddala się na całą trasę.
+
 ## [0.0.44] - 2026-12-29
 ### Dodano
 - Sprawdzanie observerów na żądanie z menu pod długim przytrzymaniem wiadomości (**Sprawdź observerów**): liczba observerów, region/scope, źródło, czas pierwszego odbioru oraz lista observerów z `RSSI`, `SNR` i ścieżką (stopka pod wiadomością pozostaje bez zmian).

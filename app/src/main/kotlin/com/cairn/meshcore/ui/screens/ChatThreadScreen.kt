@@ -97,6 +97,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cairn.meshcore.data.chat.ChatHelpers
+import com.cairn.meshcore.data.geo.ChannelQrCodec
 import com.cairn.meshcore.data.geo.GeoHelpers
 import com.cairn.meshcore.data.local.ContactEntity
 import com.cairn.meshcore.data.local.MessageEntity
@@ -160,6 +161,7 @@ fun ChatThreadScreen(
     var selectedMessage by remember { mutableStateOf<MessageEntity?>(null) }
     var readerMessage by remember { mutableStateOf<MessageEntity?>(null) }
     var showChatMenu by remember { mutableStateOf(false) }
+    var showChannelQrSheet by remember { mutableStateOf(false) }
     var observerDialogHash by remember { mutableStateOf<String?>(null) }
     var observerLoading by remember { mutableStateOf(false) }
     var observerResult by remember { mutableStateOf<ObserverLookupResult?>(null) }
@@ -315,6 +317,22 @@ fun ChatThreadScreen(
                     containerColor = c.surface
                 ) {
                     if (conversation.isChannel) {
+                        val ch = conversation.channel
+                        if (ch != null && ch.index != 0 && ch.secretHex.length == 32) {
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = if (isPolish) "Klucz / QR kanału" else "Channel QR / key",
+                                        style = t.bodySmall,
+                                        color = c.ok
+                                    )
+                                },
+                                onClick = {
+                                    showChatMenu = false
+                                    showChannelQrSheet = true
+                                }
+                            )
+                        }
                         androidx.compose.material3.DropdownMenuItem(
                             text = {
                                 Text(
@@ -1024,12 +1042,29 @@ fun ChatThreadScreen(
                         )
                     }
                 }
-                if (msg.isOutgoing && msg.deliveryStatus != 2) {
+                if (msg.isOutgoing) {
                     CairnCard(modifier = Modifier.fillMaxWidth(), onClick = {
                         onResend(msg)
                         selectedMessage = null
                     }) {
-                        Text(if (isPolish) "Wyślij ponownie (Resend)" else "Resend", style = t.titleCard, color = c.warn)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = if (isPolish) "Wyślij ponownie" else "Resend",
+                                style = t.titleCard,
+                                color = c.warn
+                            )
+                            if (msg.deliveryStatus == 2) {
+                                Text(
+                                    text = if (isPolish) {
+                                        "Ponowne nadanie nawet po ACK (nowy znacznik czasu)"
+                                    } else {
+                                        "Re-broadcast even after ACK (fresh timestamp)"
+                                    },
+                                    style = t.bodySmall,
+                                    color = c.textDim
+                                )
+                            }
+                        }
                     }
                 }
                 val hashSize = if (msg.pathHashBytes in 1..3) msg.pathHashBytes else pathHashBytes.coerceIn(1, 3)
@@ -1106,6 +1141,24 @@ fun ChatThreadScreen(
                     Text(if (isPolish) "Usuń z telefonu" else "Delete", style = t.titleCard, color = c.danger)
                 }
             }
+        }
+    }
+
+    if (showChannelQrSheet) {
+        val ch = conversation.channel
+        if (ch != null && ch.secretHex.length == 32) {
+            val uri = remember(ch.name, ch.secretHex) {
+                ChannelQrCodec.encodeChannelUri(ch.name, ch.secretHex)
+            }
+            QrDisplaySheet(
+                title = if (ch.name.startsWith("#")) ch.name else "#${ch.name}",
+                uri = uri,
+                secretHex = ch.secretHex,
+                isPolish = isPolish,
+                onDismiss = { showChannelQrSheet = false }
+            )
+        } else {
+            showChannelQrSheet = false
         }
     }
 

@@ -888,6 +888,7 @@ fun QrDisplaySheet(
     title: String,
     uri: String,
     isPolish: Boolean,
+    secretHex: String? = null,
     onDismiss: () -> Unit
 ) {
     val c = LocalCairnColors.current
@@ -937,6 +938,38 @@ fun QrDisplaySheet(
                 style = t.monoData,
                 color = c.textSecondary
             )
+            if (!secretHex.isNullOrBlank()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(CairnRadii.sm),
+                    color = c.surfaceAlt,
+                    border = BorderStroke(1.dp, c.border)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = if (isPolish) "KLUCZ KANAŁU (16 B / HEX)" else "CHANNEL KEY (16 B / HEX)",
+                            style = t.labelCaps,
+                            color = c.textDim
+                        )
+                        Text(
+                            text = secretHex.lowercase(),
+                            style = t.monoData,
+                            color = c.accent
+                        )
+                    }
+                }
+                Button(
+                    onClick = { clipboard.setText(AnnotatedString(secretHex.lowercase())) },
+                    colors = ButtonDefaults.buttonColors(containerColor = c.surfaceAlt, contentColor = c.ok),
+                    shape = RoundedCornerShape(CairnRadii.sm),
+                    modifier = Modifier.fillMaxWidth().height(42.dp)
+                ) {
+                    Text(if (isPolish) "Kopiuj klucz (hex)" else "Copy key (hex)", style = t.body)
+                }
+            }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = { clipboard.setText(AnnotatedString(uri)) },

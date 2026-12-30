@@ -79,7 +79,7 @@ Zgodnie z `THIRD_PARTY_NOTICES.md` oraz plikami w `CAIRN/licenses/`:
 | **Montserrat** (500 Medium, 600 SemiBold, 700 Bold) | Główny font UI CAIRN: tytuły ekranów, nagłówki kart, duży zegar na Home, etykiety przycisków, treść czatów | **SIL Open Font License 1.1** | `Montserrat-OFL.txt` |
 | **JetBrains Mono** (400 Regular, 500 Medium, 700 Bold) | Klucze publiczne hex, wartości RSSI/SNR/dBm, częstotliwości MHz, współrzędne GPS, kody pakietów (`ADV`, `GTX`), adresy/hashe ścieżek, licznik bajtów | **SIL Open Font License 1.1** | `JetBrainsMono-OFL.txt` |
 | **Noto Color Emoji** | Wbudowane lub systemowe kolorowe emoji w wiadomościach, nazwach węzłów i palecie emoji | **SIL OFL 1.1 / Apache 2.0** | `NotoEmoji-LICENSE.txt` |
-| **MeshCore & meshcore-open** | Protokół i wzorce implementacyjne (`BufferReader`, retry, framing USB/TCP) | **MIT License** | `MeshCore-license.txt` |
+| **MeshCore** | Protokół i wzorce implementacyjne (`BufferReader`, retry, framing USB/TCP) | **MIT License** | `MeshCore-license.txt` |
 
 ### Skala typograficzna (w `sp` — reaguje na systemowe powiększenie czcionki)
 

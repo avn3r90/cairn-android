@@ -2,6 +2,11 @@
 
 Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
 
+## [0.0.48] - 2026-12-30
+### Naprawiono
+- Powiadomienia o wiadomościach i wzmiankach mają teraz stały tag i ID per konwersacja oraz są jawnie usuwane z belki po tapnięciu w powiadomienie, otwarciu kanału i użyciu **Oznacz wszystko jako przeczytane**.
+- Podczas animacji trasy pakietu na mapie strzałka pakietu nie zasłania już plakietki z nazwą RPT (renderowana jest pod plakietkami, plakietka unosi się lekko ponad węzłem, a podczas pauzy na RPT strzałka jest ukryta).
+
 ## [0.0.47] - 2026-12-30
 ### Dodano
 - Przycisk **Które RPT mnie usłyszały (N ack)** w menu pod długim przytrzymaniem wysłanej wiadomości kanałowej: pokazuje listę wszystkich unikalnych ech repeaterów odebranych przez companiona wraz z nazwami węzłów, liczbą skoków, rozmiarem hasha (`1B`/`2B`/`3B`) i hashami ścieżki.

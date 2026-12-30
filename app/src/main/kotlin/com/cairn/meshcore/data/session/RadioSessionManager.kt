@@ -1711,9 +1711,11 @@ class RadioSessionManager(
                 putExtra("open_conversation_key", conversationKey)
             }
         }
+        val tag = notificationTagFor(conversationKey)
+        val notifId = notificationIdFor(conversationKey)
         val pi = PendingIntent.getActivity(
             appContext,
-            (conversationKey ?: title).hashCode(),
+            notifId,
             intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
@@ -1724,7 +1726,32 @@ class RadioSessionManager(
             .setAutoCancel(true)
             .setContentIntent(pi)
             .build()
-        nm.notify((System.currentTimeMillis() % 100_000).toInt(), notif)
+        nm.notify(tag, notifId, notif)
+    }
+
+    fun cancelNotificationForConversation(conversationKey: String) {
+        val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        nm.cancel(notificationTagFor(conversationKey), notificationIdFor(conversationKey))
+    }
+
+    fun cancelAllMessageNotifications() {
+        val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        runCatching {
+            nm.activeNotifications
+                .filter { it.tag?.startsWith(MSG_NOTIFICATION_TAG_PREFIX) == true }
+                .forEach { nm.cancel(it.tag, it.id) }
+        }
+    }
+
+    private fun notificationTagFor(conversationKey: String?): String =
+        if (conversationKey != null) "$MSG_NOTIFICATION_TAG_PREFIX$conversationKey" else "${MSG_NOTIFICATION_TAG_PREFIX}misc"
+
+    private fun notificationIdFor(conversationKey: String?): Int =
+        MSG_NOTIFICATION_ID_BASE + ((conversationKey ?: "misc").hashCode() and 0x7FFF)
+
+    private companion object {
+        const val MSG_NOTIFICATION_TAG_PREFIX = "cairn_msg_"
+        const val MSG_NOTIFICATION_ID_BASE = 20_000
     }
 
     private fun estimateBatteryPercent(mv: Int, batteryType: String): Int {

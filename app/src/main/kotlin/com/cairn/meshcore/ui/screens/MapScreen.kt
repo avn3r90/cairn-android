@@ -456,8 +456,14 @@ fun MapScreen(
                 borderColor = android.graphics.Color.WHITE,
                 sizeDp = 26f
             )
-            mapView.overlays.add(animTrailLine)
-            mapView.overlays.add(animPacketMarker)
+            // Keep animated trail and packet arrow BELOW route hop badges so the arrow never covers RPT labels
+            mapView.overlays.remove(animTrailLine)
+            mapView.overlays.remove(animPacketMarker)
+            val insertIdx = routeMarkers.firstOrNull()?.first?.let { first ->
+                mapView.overlays.indexOf(first).takeIf { it >= 0 }
+            } ?: mapView.overlays.size
+            mapView.overlays.add(insertIdx, animTrailLine)
+            mapView.overlays.add(insertIdx + 1, animPacketMarker)
         }
 
         mapView.invalidate()
@@ -467,8 +473,10 @@ fun MapScreen(
     fun refreshActiveHopBadges(activeIdx: Int) {
         routeMarkers.forEachIndexed { idx, (marker, name, isSelf) ->
             val nodeColor = if (isSelf) c.accent.toArgb() else c.warn.toArgb()
-            marker.icon = if (idx == activeIdx) {
-                createCairnNodeDrawable(
+            if (idx == activeIdx) {
+                // Float the name badge cleanly above the node coordinate so the arrow never covers it
+                marker.setAnchor(Marker.ANCHOR_CENTER, 1.35f)
+                marker.icon = createCairnNodeDrawable(
                     context = context,
                     label = name,
                     bgColor = c.surface.toArgb(),
@@ -476,7 +484,8 @@ fun MapScreen(
                     textColor = nodeColor
                 )
             } else {
-                createCairnDotDrawable(
+                marker.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                marker.icon = createCairnDotDrawable(
                     context = context,
                     fillColor = nodeColor,
                     borderColor = c.surface.toArgb(),
@@ -491,6 +500,7 @@ fun MapScreen(
         var rptNum = 1
         routeMarkers.forEach { (marker, name, isSelf) ->
             if (isSelf) {
+                marker.setAnchor(Marker.ANCHOR_CENTER, 1.35f)
                 marker.icon = createCairnNodeDrawable(
                     context = context,
                     label = name,
@@ -499,6 +509,7 @@ fun MapScreen(
                     textColor = c.accent.toArgb()
                 )
             } else {
+                marker.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
                 marker.icon = createNumberedCircleDrawable(
                     context = context,
                     number = rptNum++,
@@ -597,8 +608,10 @@ fun MapScreen(
             )
             val startStep = if (seg == animSeg) animStep.coerceIn(0, steps) else 0
             if (startStep == 0 && seg == 0) {
+                animPacketMarker.setVisible(false)
                 mapView.invalidate()
                 kotlinx.coroutines.delay(450L)
+                animPacketMarker.setVisible(true)
             }
             for (step in startStep..steps) {
                 if (!isAnimPlaying) {
@@ -618,12 +631,14 @@ fun MapScreen(
                 mapView.invalidate()
                 kotlinx.coroutines.delay(38L)
             }
-            // On arrival at the next RPT, switch badge strictly to that RPT and pause briefly
+            // On arrival at the next RPT, switch badge strictly to that RPT, hide arrow during pause
             if (isAnimPlaying) {
                 reachedHopIdx = seg + 1
                 refreshActiveHopBadges(seg + 1)
+                animPacketMarker.setVisible(false)
                 mapView.invalidate()
                 kotlinx.coroutines.delay(450L)
+                animPacketMarker.setVisible(true)
                 animStep = 0
             } else {
                 completedAll = false

@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         intent.getStringExtra("open_conversation_key")?.let { key ->
             pendingOpenConversationKey.value = key
+            (application as? CairnApp)?.sessionManager?.cancelNotificationForConversation(key)
         }
         if (intent.getBooleanExtra(UpdateCheckWorker.EXTRA_OPEN_UPDATE_CHECK, false)) {
             pendingUpdateCheck.value = true
@@ -118,6 +119,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         intent?.getStringExtra("open_conversation_key")?.let { key ->
             pendingOpenConversationKey.value = key
+            (application as? CairnApp)?.sessionManager?.cancelNotificationForConversation(key)
         }
         if (intent?.getBooleanExtra(UpdateCheckWorker.EXTRA_OPEN_UPDATE_CHECK, false) == true) {
             pendingUpdateCheck.value = true
@@ -371,6 +373,9 @@ private fun CairnRootContent(
             activeConversationKey
         } else null
         app.sessionManager.setUiContext(inForeground, openChatKey)
+        if (openChatKey != null) {
+            app.sessionManager.cancelNotificationForConversation(openChatKey)
+        }
     }
 
     LaunchedEffect(openConversationKey, summaries) {
@@ -806,6 +811,7 @@ private fun CairnRootContent(
                                         scope.launch { app.sessionManager.joinChannel(name, secret) }
                                     },
                                     onMarkAllRead = {
+                                        app.sessionManager.cancelAllMessageNotifications()
                                         scope.launch { app.database.messageDao().markAllRead(activeProfileId) }
                                     },
                                     onToggleMuteChannel = { idx, muted ->
@@ -836,6 +842,7 @@ private fun CairnRootContent(
                                     defaultScopeRegion = prefs.defaultFloodScope.ifBlank { null },
                                     isPolish = isPolish,
                                     onMarkRead = {
+                                        app.sessionManager.cancelNotificationForConversation(currentConv.key)
                                         scope.launch {
                                             app.database.messageDao().markConversationRead(activeProfileId, currentConv.key)
                                         }

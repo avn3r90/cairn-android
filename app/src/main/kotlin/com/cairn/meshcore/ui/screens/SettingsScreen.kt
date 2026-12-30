@@ -88,6 +88,7 @@ fun SettingsScreen(
     onSaveBatteryConfig: (type: String, capacityMah: Int, notifyLow: Boolean, thresholdPct: Int) -> Unit = { _, _, _, _ -> },
     onSaveObserverConfig: (primaryUrl: String, fallbackEnabled: Boolean, fallbackUrl: String) -> Unit = { _, _, _ -> },
     onSaveMessageTypography: (fontId: String, fontSizeSp: Int) -> Unit = { _, _ -> },
+    onOpenUpdates: () -> Unit = {},
     onExportBackup: suspend (Set<BackupItemKind>, String) -> String? = { _, _ -> null },
     onRestoreBackup: suspend (ParsedBackup, Set<BackupItemKind>) -> Boolean = { _, _ -> false }
 ) {
@@ -395,6 +396,30 @@ fun SettingsScreen(
                     color = c.textSecondary
                 )
             }
+        }
+
+        item {
+            val updSub = if (prefs.autoUpdateEnabled) {
+                if (isPolish) {
+                    "v${com.cairn.meshcore.BuildConfig.VERSION_NAME} · auto co ${prefs.autoUpdateIntervalHours}h"
+                } else {
+                    "v${com.cairn.meshcore.BuildConfig.VERSION_NAME} · auto every ${prefs.autoUpdateIntervalHours}h"
+                }
+            } else {
+                if (isPolish) {
+                    "v${com.cairn.meshcore.BuildConfig.VERSION_NAME} · auto wył."
+                } else {
+                    "v${com.cairn.meshcore.BuildConfig.VERSION_NAME} · auto off"
+                }
+            }
+            SettingsMenuRow(
+                icon = CairnIcons.Info,
+                iconTint = c.ok,
+                title = if (isPolish) "Aktualizacje (GitHub)" else "Updates (GitHub)",
+                subtitle = updSub,
+                subtitleColor = c.ok,
+                onClick = onOpenUpdates
+            )
         }
 
         item {

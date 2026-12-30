@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.cairn.meshcore.protocol.MeshCoreConstants
@@ -62,7 +63,11 @@ data class AppPreferences(
     val litescopeFallbackEnabled: Boolean = false,
     val litescopeFallbackUrl: String = DEFAULT_LITESCOPE_URL,
     val messageFontId: String = "montserrat",
-    val messageFontSizeSp: Int = 14
+    val messageFontSizeSp: Int = 14,
+    val autoUpdateEnabled: Boolean = true,
+    val autoUpdateIntervalHours: Int = 5,
+    val lastUpdateCheckMs: Long = 0L,
+    val dismissedUpdateTag: String = ""
 ) {
     companion object {
         const val DEFAULT_OBSERVER_API_URL = "https://mapa.routemeshcore.com"
@@ -129,6 +134,10 @@ class SettingsDataStore(private val context: Context) {
         val LITESCOPE_FALLBACK_URL = stringPreferencesKey("litescope_fallback_url")
         val MESSAGE_FONT_ID = stringPreferencesKey("message_font_id")
         val MESSAGE_FONT_SIZE_SP = intPreferencesKey("message_font_size_sp")
+        val AUTO_UPDATE_ENABLED = booleanPreferencesKey("auto_update_enabled")
+        val AUTO_UPDATE_INTERVAL_HOURS = intPreferencesKey("auto_update_interval_hours")
+        val LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
+        val DISMISSED_UPDATE_TAG = stringPreferencesKey("dismissed_update_tag")
     }
 
     val preferences: Flow<AppPreferences> = context.dataStore.data.map { p ->
@@ -178,7 +187,11 @@ class SettingsDataStore(private val context: Context) {
                 .trimEnd('/')
                 .ifBlank { AppPreferences.DEFAULT_LITESCOPE_URL },
             messageFontId = p[Keys.MESSAGE_FONT_ID] ?: "montserrat",
-            messageFontSizeSp = (p[Keys.MESSAGE_FONT_SIZE_SP] ?: 14).coerceIn(11, 22)
+            messageFontSizeSp = (p[Keys.MESSAGE_FONT_SIZE_SP] ?: 14).coerceIn(11, 22),
+            autoUpdateEnabled = p[Keys.AUTO_UPDATE_ENABLED] ?: true,
+            autoUpdateIntervalHours = (p[Keys.AUTO_UPDATE_INTERVAL_HOURS] ?: 5).coerceIn(1, 24),
+            lastUpdateCheckMs = p[Keys.LAST_UPDATE_CHECK_MS] ?: 0L,
+            dismissedUpdateTag = p[Keys.DISMISSED_UPDATE_TAG] ?: ""
         )
     }
 
@@ -455,5 +468,20 @@ class SettingsDataStore(private val context: Context) {
             it[Keys.MESSAGE_FONT_ID] = fontId.trim().ifBlank { "montserrat" }
             it[Keys.MESSAGE_FONT_SIZE_SP] = fontSizeSp.coerceIn(11, 22)
         }
+    }
+
+    suspend fun setAutoUpdateConfig(enabled: Boolean, intervalHours: Int) {
+        context.dataStore.edit {
+            it[Keys.AUTO_UPDATE_ENABLED] = enabled
+            it[Keys.AUTO_UPDATE_INTERVAL_HOURS] = intervalHours.coerceIn(1, 24)
+        }
+    }
+
+    suspend fun setLastUpdateCheckMs(timestampMs: Long) {
+        context.dataStore.edit { it[Keys.LAST_UPDATE_CHECK_MS] = timestampMs }
+    }
+
+    suspend fun setDismissedUpdateTag(tag: String) {
+        context.dataStore.edit { it[Keys.DISMISSED_UPDATE_TAG] = tag.trim() }
     }
 }

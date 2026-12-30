@@ -13,8 +13,8 @@ android {
         applicationId = "com.cairn.meshcore"
         minSdk = 26
         targetSdk = 34
-        versionCode = 45
-        versionName = "0.0.45"
+        versionCode = 46
+        versionName = "0.0.46"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -100,6 +100,9 @@ dependencies {
     implementation("com.journeyapps:zxing-android-embedded:4.3.0") {
         isTransitive = false
     }
+
+    // Background periodic update checks (Apache-2.0)
+    implementation("androidx.work:work-runtime-ktx:2.9.1")
 
     // Tests
     testImplementation("junit:junit:4.13.2")

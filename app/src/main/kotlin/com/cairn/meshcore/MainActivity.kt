@@ -48,8 +48,15 @@ import com.cairn.meshcore.ui.components.CairnBottomBar
 import com.cairn.meshcore.ui.components.CairnNavigationRail
 import com.cairn.meshcore.ui.components.CairnStatusBar
 import com.cairn.meshcore.ui.components.ZeroHopRepeatersSheet
+import com.cairn.meshcore.data.update.AppReleaseInfo
+import com.cairn.meshcore.data.update.GitHubUpdater
+import com.cairn.meshcore.data.update.InstallLaunchResult
+import com.cairn.meshcore.data.update.UpdateCheckResult
+import com.cairn.meshcore.data.update.UpdateCheckWorker
 import com.cairn.meshcore.ui.components.CairnTab
 import com.cairn.meshcore.ui.components.QuickPanelSheet
+import com.cairn.meshcore.ui.components.UpdateAvailableDialog
+import com.cairn.meshcore.ui.components.UpdateSettingsDialog
 import com.cairn.meshcore.ui.components.WhatsNewDialog
 import com.cairn.meshcore.ui.components.WhatsNewEntry
 import com.cairn.meshcore.ui.components.parseLatestWhatsNew
@@ -92,12 +99,16 @@ enum class SubRoute {
 
 class MainActivity : ComponentActivity() {
     private val pendingOpenConversationKey = MutableStateFlow<String?>(null)
+    private val pendingUpdateCheck = MutableStateFlow(false)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         intent.getStringExtra("open_conversation_key")?.let { key ->
             pendingOpenConversationKey.value = key
+        }
+        if (intent.getBooleanExtra(UpdateCheckWorker.EXTRA_OPEN_UPDATE_CHECK, false)) {
+            pendingUpdateCheck.value = true
         }
     }
 
@@ -107,6 +118,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         intent?.getStringExtra("open_conversation_key")?.let { key ->
             pendingOpenConversationKey.value = key
+        }
+        if (intent?.getBooleanExtra(UpdateCheckWorker.EXTRA_OPEN_UPDATE_CHECK, false) == true) {
+            pendingUpdateCheck.value = true
         }
 
         val app = application as CairnApp
@@ -168,6 +182,7 @@ class MainActivity : ComponentActivity() {
             }
 
             val openKey by pendingOpenConversationKey.collectAsStateWithLifecycle()
+            val forceUpdateCheck by pendingUpdateCheck.collectAsStateWithLifecycle()
 
             CairnTheme(
                 themeId = themeId,
@@ -187,7 +202,9 @@ class MainActivity : ComponentActivity() {
                         packets = packets,
                         batteryHistory = batteryHistory,
                         openConversationKey = openKey,
-                        onConsumedOpenConversationKey = { pendingOpenConversationKey.value = null }
+                        onConsumedOpenConversationKey = { pendingOpenConversationKey.value = null },
+                        forceUpdateCheck = forceUpdateCheck,
+                        onConsumedUpdateCheck = { pendingUpdateCheck.value = false }
                     )
                 }
             }
@@ -208,7 +225,9 @@ private fun CairnRootContent(
     packets: List<com.cairn.meshcore.data.local.PacketLogEntity>,
     batteryHistory: List<com.cairn.meshcore.data.local.BatterySampleEntity>,
     openConversationKey: String? = null,
-    onConsumedOpenConversationKey: () -> Unit = {}
+    onConsumedOpenConversationKey: () -> Unit = {},
+    forceUpdateCheck: Boolean = false,
+    onConsumedUpdateCheck: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val c = LocalCairnColors.current
@@ -222,6 +241,78 @@ private fun CairnRootContent(
     var showBatterySettingsDialog by remember { mutableStateOf(false) }
     var showWhatsNewDialog by remember { mutableStateOf(false) }
     var whatsNewEntry by remember { mutableStateOf<WhatsNewEntry?>(null) }
+    var showUpdateSettingsDialog by remember { mutableStateOf(false) }
+    var availableUpdate by remember { mutableStateOf<AppReleaseInfo?>(null) }
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var updateStatusText by remember { mutableStateOf<String?>(null) }
+    var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var updateDownloadProgress by remember { mutableStateOf(0) }
+    var updateErrorText by remember { mutableStateOf<String?>(null) }
+
+    fun runUpdateCheck(manual: Boolean) {
+        if (isCheckingUpdate) return
+        isCheckingUpdate = true
+        if (manual) updateStatusText = null
+        scope.launch {
+            val res = GitHubUpdater.checkForUpdate(BuildConfig.VERSION_NAME)
+            app.settingsDataStore.setLastUpdateCheckMs(System.currentTimeMillis())
+            isCheckingUpdate = false
+            when (res) {
+                is UpdateCheckResult.Available -> {
+                    val skipped = app.settingsDataStore.preferences.first().dismissedUpdateTag
+                    if (manual || res.release.tagName != skipped) {
+                        availableUpdate = res.release
+                        updateErrorText = null
+                        updateDownloadProgress = 0
+                        showUpdateSettingsDialog = false
+                    }
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    if (manual) {
+                        updateStatusText = if (isPolish) {
+                            "Masz najnowszą wersję (${res.latestTag})."
+                        } else {
+                            "You are on the latest version (${res.latestTag})."
+                        }
+                    }
+                }
+                is UpdateCheckResult.Error -> {
+                    if (manual) {
+                        updateStatusText = if (isPolish) {
+                            "Błąd sprawdzania: ${res.message}"
+                        } else {
+                            "Check failed: ${res.message}"
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(prefs.autoUpdateEnabled, prefs.autoUpdateIntervalHours) {
+        UpdateCheckWorker.schedule(
+            context = app,
+            enabled = prefs.autoUpdateEnabled,
+            intervalHours = prefs.autoUpdateIntervalHours
+        )
+    }
+
+    LaunchedEffect(forceUpdateCheck) {
+        if (forceUpdateCheck) {
+            onConsumedUpdateCheck()
+            runUpdateCheck(manual = true)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        val initial = app.settingsDataStore.preferences.first()
+        if (initial.autoUpdateEnabled) {
+            val intervalMs = initial.autoUpdateIntervalHours.coerceIn(1, 24) * 3_600_000L
+            if (System.currentTimeMillis() - initial.lastUpdateCheckMs >= intervalMs) {
+                runUpdateCheck(manual = false)
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         val initial = app.settingsDataStore.preferences.first()
@@ -1069,6 +1160,10 @@ private fun CairnRootContent(
                                     app.settingsDataStore.setMessageTypography(fontId, fontSizeSp)
                                 }
                             },
+                            onOpenUpdates = {
+                                updateStatusText = null
+                                showUpdateSettingsDialog = true
+                            },
                             onExportBackup = { kinds, pwd ->
                                 app.sessionManager.exportBackupJson(kinds, pwd)
                             },
@@ -1132,6 +1227,68 @@ private fun CairnRootContent(
                 showWhatsNewDialog = false
                 scope.launch { app.settingsDataStore.setLastSeenVersionCode(BuildConfig.VERSION_CODE) }
             }
+        )
+    }
+
+    if (showUpdateSettingsDialog) {
+        UpdateSettingsDialog(
+            prefs = prefs,
+            isPolish = isPolish,
+            isChecking = isCheckingUpdate,
+            statusMessage = updateStatusText,
+            onDismiss = { showUpdateSettingsDialog = false },
+            onSave = { enabled, intervalHours ->
+                scope.launch {
+                    app.settingsDataStore.setAutoUpdateConfig(enabled, intervalHours)
+                }
+                showUpdateSettingsDialog = false
+            },
+            onCheckNow = { runUpdateCheck(manual = true) }
+        )
+    }
+
+    availableUpdate?.let { release ->
+        UpdateAvailableDialog(
+            release = release,
+            isPolish = isPolish,
+            isDownloading = isDownloadingUpdate,
+            downloadProgress = updateDownloadProgress,
+            errorMessage = updateErrorText,
+            onDownloadAndInstall = {
+                isDownloadingUpdate = true
+                updateDownloadProgress = 0
+                updateErrorText = null
+                scope.launch {
+                    val dl = GitHubUpdater.downloadApk(app, release) { pct ->
+                        updateDownloadProgress = pct
+                    }
+                    isDownloadingUpdate = false
+                    dl.onSuccess { apkFile ->
+                        val status = runCatching {
+                            GitHubUpdater.launchApkInstaller(app, apkFile)
+                        }.getOrElse { err ->
+                            updateErrorText = err.message ?: "Failed to launch installer"
+                            null
+                        }
+                        if (status == InstallLaunchResult.NEEDS_UNKNOWN_SOURCES_PERMISSION) {
+                            updateErrorText = if (isPolish) {
+                                "Zezwól aplikacji na instalowanie z nieznanych źródeł, a potem stuknij ponownie."
+                            } else {
+                                "Allow installing from unknown sources, then tap again."
+                            }
+                        } else if (status == InstallLaunchResult.LAUNCHED) {
+                            availableUpdate = null
+                        }
+                    }.onFailure { err ->
+                        updateErrorText = err.message ?: (if (isPolish) "Błąd pobierania APK" else "APK download failed")
+                    }
+                }
+            },
+            onSkipVersion = {
+                scope.launch { app.settingsDataStore.setDismissedUpdateTag(release.tagName) }
+                availableUpdate = null
+            },
+            onDismiss = { availableUpdate = null }
         )
     }
 

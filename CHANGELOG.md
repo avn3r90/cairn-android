@@ -2,6 +2,12 @@
 
 Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
 
+## [0.0.46] - 2026-12-30
+### Dodano
+- Automatyczny **updater z GitHub Releases** (`avn3r90/cairn-android`): okresowe sprawdzanie nowej wersji w tle przez `WorkManager` (domyślnie co `5h`, wybór `4h`/`5h`/`6h`/`12h`/`24h`), powiadomienie o dostępnej aktualizacji oraz ręczne **Sprawdź teraz**.
+- Ekran **Ustawienia → Aktualizacje (GitHub)** z przełącznikiem automatycznego sprawdzania, wyborem interwału, datą ostatniego sprawdzenia i wersją.
+- Pobieranie pliku APK bezpośrednio w aplikacji z paskiem postępu oraz uruchamianie instalatora Androida przez `FileProvider` (z obsługą zgody `REQUEST_INSTALL_PACKAGES` i opcją pominięcia danej wersji).
+
 ## [0.0.45] - 2026-12-30
 ### Dodano
 - Udostępnianie, podgląd i kopiowanie klucza na kanałach szyfrowanych w formacie QR zgodnym z `meshcore://channel/add?name=...&secret=...` (z menu kanału `⋯` oraz po dłuższym przytrzymaniu na liście czatów).

@@ -55,6 +55,7 @@ import com.cairn.meshcore.data.backup.BackupCodec
 import com.cairn.meshcore.data.backup.BackupItemKind
 import com.cairn.meshcore.data.backup.ParsedBackup
 import com.cairn.meshcore.data.local.AppPreferences
+import com.cairn.meshcore.data.local.ContactEntity
 import kotlinx.coroutines.launch
 import com.cairn.meshcore.data.session.RadioSessionState
 import com.cairn.meshcore.ui.components.CairnCard
@@ -79,6 +80,7 @@ fun SettingsScreen(
     onToggleLanguage: (String) -> Unit,
     onToggleAutoReconnect: (Boolean) -> Unit,
     onToggleBackgroundService: (Boolean) -> Unit,
+    onToggleKeepScreenOn: (Boolean) -> Unit = {},
     onToggleAutoRetry: (Boolean) -> Unit,
     onToggleAutoSyncClock: (Boolean) -> Unit = {},
     onToggleNotifyDm: (Boolean) -> Unit = {},
@@ -86,6 +88,9 @@ fun SettingsScreen(
     onToggleNotifyMentions: (Boolean) -> Unit = {},
     onToggleNotifyAdverts: (Boolean) -> Unit = {},
     onOpenNotifications: () -> Unit = {},
+    blockedContacts: List<ContactEntity> = emptyList(),
+    onUnblockContact: (ContactEntity) -> Unit = {},
+    onSaveSpamFilterConfig: (enabled: Boolean, blockDuplicates: Boolean, blockLinks: Boolean, keywordsRaw: String) -> Unit = { _, _, _, _ -> },
     onSaveBatteryConfig: (type: String, capacityMah: Int, notifyLow: Boolean, thresholdPct: Int) -> Unit = { _, _, _, _ -> },
     onSaveObserverConfig: (primaryUrl: String, fallbackEnabled: Boolean, fallbackUrl: String) -> Unit = { _, _, _ -> },
     onSaveMessageTypography: (fontId: String, fontSizeSp: Int) -> Unit = { _, _ -> },
@@ -102,6 +107,7 @@ fun SettingsScreen(
     var showObserverDialog by remember { mutableStateOf(false) }
     var showMessageFontDialog by remember { mutableStateOf(false) }
     var showBackupDialog by remember { mutableStateOf(false) }
+    var showSpamDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -232,6 +238,14 @@ fun SettingsScreen(
 
         item {
             SettingsToggleRow(
+                title = if (isPolish) "Nie wygaszaj ekranu" else "Keep screen on",
+                checked = prefs.keepScreenOn,
+                onCheckedChange = onToggleKeepScreenOn
+            )
+        }
+
+        item {
+            SettingsToggleRow(
                 title = if (isPolish) "Auto-ponawianie (3× trasa · 2× flood)" else "Auto-retry (3× path · 2× flood)",
                 checked = prefs.autoRetryEnabled,
                 onCheckedChange = onToggleAutoRetry
@@ -267,6 +281,26 @@ fun SettingsScreen(
                 },
                 subtitleColor = c.accent,
                 onClick = onOpenNotifications
+            )
+        }
+
+        item {
+            val spamState = if (prefs.spamFilterEnabled) {
+                if (isPolish) "Wł." else "On"
+            } else {
+                if (isPolish) "Wył." else "Off"
+            }
+            SettingsMenuRow(
+                icon = CairnIcons.Info,
+                iconTint = c.warn,
+                title = if (isPolish) "Filtr spamu i blokady" else "Spam filter & blocked",
+                subtitle = if (isPolish) {
+                    "$spamState · zablokowanych: ${blockedContacts.size}"
+                } else {
+                    "$spamState · blocked: ${blockedContacts.size}"
+                },
+                subtitleColor = if (prefs.spamFilterEnabled || blockedContacts.isNotEmpty()) c.warn else c.textSecondary,
+                onClick = { showSpamDialog = true }
             )
         }
 
@@ -324,19 +358,6 @@ fun SettingsScreen(
         }
 
         item {
-            Spacer(Modifier.height(4.dp))
-            CairnCard(modifier = Modifier.fillMaxWidth()) {
-                Text(text = s.licensesTitle, style = t.titleCard, color = c.textPrimary)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "MeshCore (MIT) · CAIRN UI Design (MIT) · Montserrat, Inter, Atkinson Hyperlegible, Fira Sans, IBM Plex Sans/Mono, JetBrains Mono (SIL OFL 1.1) · usb-serial-for-android (MIT) · osmdroid (Apache 2.0)",
-                    style = t.bodySmall,
-                    color = c.textSecondary
-                )
-            }
-        }
-
-        item {
             val updSub = if (prefs.autoUpdateEnabled) {
                 if (isPolish) {
                     "v${com.cairn.meshcore.BuildConfig.VERSION_NAME} · auto co ${prefs.autoUpdateIntervalHours}h"
@@ -377,6 +398,56 @@ fun SettingsScreen(
                 }
             )
         }
+
+        item {
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            val sources = remember {
+                listOf(
+                    Triple("MeshCore", "MIT", "https://github.com/meshcore-dev/MeshCore"),
+                    Triple("CAIRN UI Design", "MIT", "https://github.com/cvhviz/CAIRN"),
+                    Triple("Jetpack Compose, Room, DataStore, WorkManager", "Apache 2.0", "https://developer.android.com/jetpack"),
+                    Triple("Kotlin & Coroutines", "Apache 2.0", "https://github.com/Kotlin/kotlinx.coroutines"),
+                    Triple("osmdroid", "Apache 2.0", "https://github.com/osmdroid/osmdroid"),
+                    Triple("usb-serial-for-android", "MIT", "https://github.com/mik3y/usb-serial-for-android"),
+                    Triple("ZXing & zxing-android-embedded", "Apache 2.0", "https://github.com/journeyapps/zxing-android-embedded"),
+                    Triple("Montserrat", "SIL OFL 1.1", "https://github.com/JulietaUla/Montserrat"),
+                    Triple("JetBrains Mono", "SIL OFL 1.1", "https://github.com/JetBrains/JetBrainsMono"),
+                    Triple("Inter", "SIL OFL 1.1", "https://github.com/rsms/inter"),
+                    Triple("Atkinson Hyperlegible", "SIL OFL 1.1", "https://brailleinstitute.org/freefont"),
+                    Triple("Fira Sans", "SIL OFL 1.1", "https://github.com/bBoxType/FiraSans"),
+                    Triple("IBM Plex Sans & Mono", "SIL OFL 1.1", "https://github.com/IBM/plex")
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            CairnCard(modifier = Modifier.fillMaxWidth()) {
+                Text(text = s.licensesTitle, style = t.titleCard, color = c.textPrimary)
+                Spacer(Modifier.height(6.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    sources.forEach { (name, license, url) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val intent = android.content.Intent(
+                                        android.content.Intent.ACTION_VIEW,
+                                        android.net.Uri.parse(url)
+                                    )
+                                    runCatching { ctx.startActivity(intent) }
+                                }
+                                .padding(vertical = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(text = name, style = t.bodySmall, color = c.accent)
+                                Text(text = url, style = t.monoData, color = c.textDim)
+                            }
+                            Text(text = license, style = t.monoData, color = c.textSecondary)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if (showBatteryDialog) {
@@ -411,6 +482,20 @@ fun SettingsScreen(
             onSave = { fontId, fontSizeSp ->
                 onSaveMessageTypography(fontId, fontSizeSp)
                 showMessageFontDialog = false
+            }
+        )
+    }
+
+    if (showSpamDialog) {
+        SpamFilterSettingsDialog(
+            prefs = prefs,
+            blockedContacts = blockedContacts,
+            isPolish = isPolish,
+            onUnblock = onUnblockContact,
+            onDismiss = { showSpamDialog = false },
+            onSave = { en, dup, links, kw ->
+                onSaveSpamFilterConfig(en, dup, links, kw)
+                showSpamDialog = false
             }
         )
     }
@@ -588,7 +673,7 @@ internal fun BackupDialog(
                                     val json = onExportBackup(selectedExportKinds, exportPassword)
                                     if (json != null) {
                                         pendingExportJson = json
-                                        saveLauncher.launch("cairn-backup.json")
+                                        saveLauncher.launch("corefield-backup.json")
                                     } else {
                                         statusText = if (isPolish) "Brak połączonego radia" else "Radio not connected"
                                         isError = true
@@ -1462,5 +1547,111 @@ private fun NotificationToggleCard(
             )
         }
     }
+}
+
+@Composable
+private fun SpamFilterSettingsDialog(
+    prefs: AppPreferences,
+    blockedContacts: List<ContactEntity>,
+    isPolish: Boolean,
+    onUnblock: (ContactEntity) -> Unit,
+    onDismiss: () -> Unit,
+    onSave: (enabled: Boolean, blockDuplicates: Boolean, blockLinks: Boolean, keywordsRaw: String) -> Unit
+) {
+    val c = LocalCairnColors.current
+    val t = LocalCairnTypography.current
+
+    var enabled by remember { mutableStateOf(prefs.spamFilterEnabled) }
+    var blockDuplicates by remember { mutableStateOf(prefs.spamBlockDuplicates) }
+    var blockLinks by remember { mutableStateOf(prefs.spamBlockLinks) }
+    var keywordsRaw by remember { mutableStateOf(prefs.spamBlockedKeywordsRaw) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.surface,
+        title = {
+            Text(
+                text = if (isPolish) "Filtr spamu i blokady" else "Spam filter & blocked",
+                style = t.titleCard,
+                color = c.warn
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SettingsToggleRow(
+                    title = if (isPolish) "Włącz filtr antyspamowy" else "Enable spam filter",
+                    checked = enabled,
+                    onCheckedChange = { enabled = it }
+                )
+                SettingsToggleRow(
+                    title = if (isPolish) "Ukrywaj powtórzenia (flood ≤ 60 s)" else "Hide duplicate flood (≤ 60 s)",
+                    checked = blockDuplicates,
+                    onCheckedChange = { blockDuplicates = it }
+                )
+                SettingsToggleRow(
+                    title = if (isPolish) "Ukrywaj wiadomości z linkami" else "Hide messages with links",
+                    checked = blockLinks,
+                    onCheckedChange = { blockLinks = it }
+                )
+                OutlinedTextField(
+                    value = keywordsRaw,
+                    onValueChange = { keywordsRaw = it },
+                    label = {
+                        Text(
+                            if (isPolish) "Blokowane słowa / nicki (1 w linii)" else "Blocked words / nicks (1 per line)",
+                            style = t.bodySmall
+                        )
+                    },
+                    minLines = 3,
+                    maxLines = 5,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = c.accent,
+                        unfocusedBorderColor = c.border,
+                        focusedTextColor = c.textPrimary,
+                        unfocusedTextColor = c.textPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (blockedContacts.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = if (isPolish) "ZABLOKOWANE KONTAKTY (${blockedContacts.size})" else "BLOCKED CONTACTS (${blockedContacts.size})",
+                        style = t.labelCaps,
+                        color = c.textSecondary
+                    )
+                    blockedContacts.forEach { contact ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = contact.name,
+                                style = t.bodySmall,
+                                color = c.textPrimary,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                            )
+                            TextButton(onClick = { onUnblock(contact) }) {
+                                Text(if (isPolish) "Odblokuj" else "Unblock", color = c.ok)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(enabled, blockDuplicates, blockLinks, keywordsRaw) }) {
+                Text(if (isPolish) "Zapisz" else "Save", color = c.accent)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (isPolish) "Anuluj" else "Cancel", color = c.textSecondary)
+            }
+        }
+    )
 }
 

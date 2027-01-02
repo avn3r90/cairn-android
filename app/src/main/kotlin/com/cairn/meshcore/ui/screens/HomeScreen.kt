@@ -1,5 +1,9 @@
 package com.cairn.meshcore.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -23,10 +27,17 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +45,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,7 +58,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -87,7 +102,8 @@ fun HomeScreen(
     onOpenSpectrum: () -> Unit = {},
     onOpenSelfOnMap: () -> Unit = { onNavigateTab(CairnTab.MAP) },
     onOpenMentionMessage: (MessageEntity) -> Unit = { onNavigateTab(CairnTab.CHATS) },
-    onOpenBatterySettings: () -> Unit = onOpenQuickPanel
+    onOpenBatterySettings: () -> Unit = onOpenQuickPanel,
+    onSaveGpsLocation: (lat: Double, lon: Double) -> Unit = { _, _ -> }
 ) {
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
@@ -96,6 +112,7 @@ fun HomeScreen(
     val isPolish = s.cardChats == "CZATY"
     var showPin by remember { mutableStateOf(false) }
     var showMentionsDialog by remember { mutableStateOf(false) }
+    var showGpsFixDialog by remember { mutableStateOf(false) }
     val selfNick = session.selfInfo?.nodeName?.trim().orEmpty()
     val mentionsToMe = remember(recentMessages, selfNick) {
         recentMessages
@@ -253,7 +270,7 @@ fun HomeScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(3.dp))
                 if (mentionsToMe.isEmpty()) {
                     Text(
                         text = if (isPolish) "Brak wzmianek" else "No mentions",
@@ -262,15 +279,42 @@ fun HomeScreen(
                     )
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        mentionsToMe.take(3).forEach { msg ->
-                            val prefix = msg.senderName?.takeIf { it.isNotBlank() } ?: msg.conversationKey.take(6)
-                            Text(
-                                text = "$prefix: ${msg.text}",
-                                style = t.bodySmall,
-                                color = if (!msg.isRead) c.accent else c.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        mentionsToMe.take(4).forEach { msg ->
+                            val rawSender = msg.senderName?.takeIf { it.isNotBlank() } ?: msg.conversationKey.take(6)
+                            val shortSender = if (rawSender.length > 9) rawSender.take(8) + "…" else rawSender
+                            val cleanedBody = remember(msg.text, selfNick) {
+                                var txt = msg.text.trim()
+                                if (selfNick.isNotEmpty()) {
+                                    txt = txt.replace("@[$selfNick]", "", ignoreCase = true)
+                                        .replace("@$selfNick", "", ignoreCase = true)
+                                        .trimStart(' ', ':', ',', '-', '>')
+                                }
+                                txt.ifEmpty { msg.text.trim() }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "$shortSender:",
+                                    style = t.bodySmall.copy(
+                                        fontSize = 10.5.sp,
+                                        lineHeight = 14.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = if (!msg.isRead) c.accent else c.tabChats,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = cleanedBody,
+                                    style = t.bodySmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                                    color = if (!msg.isRead) c.accent else c.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                     }
                 }
@@ -394,11 +438,11 @@ fun HomeScreen(
             }
         }
 
-        // 5. GPS / Map
+        // 5. GPS Fix
         item {
             CairnCard(
                 modifier = Modifier.fillMaxWidth().height(108.dp),
-                onClick = onOpenSelfOnMap
+                onClick = { showGpsFixDialog = true }
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(CairnIcons.MapGps, null, tint = c.tabMap, modifier = Modifier.size(16.dp))
@@ -409,7 +453,7 @@ fun HomeScreen(
                 val lon = session.selfInfo?.longitude
                 val hasPos = lat != null && lon != null && (lat != 0.0 || lon != 0.0)
                 Text(
-                    text = if (hasPos) "Fix" else "--",
+                    text = if (hasPos) "GPS Fix" else "--",
                     style = t.metricLarge,
                     color = if (hasPos) c.ok else c.textDim
                 )
@@ -607,6 +651,224 @@ fun HomeScreen(
             }
         )
     }
+
+    if (showGpsFixDialog) {
+        GpsFixDialog(
+            initialLat = session.selfInfo?.latitude?.takeIf { it != 0.0 },
+            initialLon = session.selfInfo?.longitude?.takeIf { it != 0.0 },
+            isConnected = session.isConnected,
+            isPolish = isPolish,
+            onSave = { lat, lon ->
+                onSaveGpsLocation(lat, lon)
+                showGpsFixDialog = false
+            },
+            onOpenMap = {
+                showGpsFixDialog = false
+                onOpenSelfOnMap()
+            },
+            onDismiss = { showGpsFixDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun GpsFixDialog(
+    initialLat: Double?,
+    initialLon: Double?,
+    isConnected: Boolean,
+    isPolish: Boolean,
+    onSave: (Double, Double) -> Unit,
+    onOpenMap: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val c = LocalCairnColors.current
+    val t = LocalCairnTypography.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var addressQuery by remember { mutableStateOf("") }
+    var latStr by remember { mutableStateOf(initialLat?.let { "%.6f".format(Locale.US, it) } ?: "") }
+    var lonStr by remember { mutableStateOf(initialLon?.let { "%.6f".format(Locale.US, it) } ?: "") }
+    var statusMsg by remember { mutableStateOf<String?>(null) }
+    var statusIsError by remember { mutableStateOf(false) }
+    var isSearching by remember { mutableStateOf(false) }
+
+    val locPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { perms ->
+        val granted = perms[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            perms[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            val pos = GeoHelpers.readLastKnownPhoneGps(context)
+            if (pos != null) {
+                latStr = "%.6f".format(Locale.US, pos.first)
+                lonStr = "%.6f".format(Locale.US, pos.second)
+                statusMsg = if (isPolish) "Pobrano z GPS telefonu" else "Loaded from phone GPS"
+                statusIsError = false
+            } else {
+                statusMsg = if (isPolish) "Brak aktualnego odczytu GPS" else "No phone GPS fix available"
+                statusIsError = true
+            }
+        } else {
+            statusMsg = if (isPolish) "Brak uprawnień lokalizacji" else "Location permission denied"
+            statusIsError = true
+        }
+    }
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = c.accent,
+        unfocusedBorderColor = c.border,
+        focusedTextColor = c.textPrimary,
+        unfocusedTextColor = c.textPrimary
+    )
+
+    val parsedLat = latStr.trim().replace(",", ".").toDoubleOrNull()?.takeIf { it in -90.0..90.0 }
+    val parsedLon = lonStr.trim().replace(",", ".").toDoubleOrNull()?.takeIf { it in -180.0..180.0 }
+
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.surface,
+        title = {
+            Text(
+                text = if (isPolish) "Lokalizacja GPS Fix" else "GPS Fix Location",
+                style = t.titleCard,
+                color = c.tabMap
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = addressQuery,
+                        onValueChange = { addressQuery = it },
+                        label = { Text(if (isPolish) "Adres lub miejscowość" else "Address or city", style = t.bodySmall) },
+                        singleLine = true,
+                        colors = fieldColors,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            if (addressQuery.isBlank() || isSearching) return@Button
+                            isSearching = true
+                            statusMsg = if (isPolish) "Szukanie adresu…" else "Searching address…"
+                            statusIsError = false
+                            scope.launch {
+                                val res = GeoHelpers.geocodeAddress(context, addressQuery)
+                                isSearching = false
+                                if (res != null) {
+                                    latStr = "%.6f".format(Locale.US, res.first)
+                                    lonStr = "%.6f".format(Locale.US, res.second)
+                                    statusMsg = if (isPolish) "Znaleziono współrzędne" else "Coordinates found"
+                                    statusIsError = false
+                                } else {
+                                    statusMsg = if (isPolish) "Nie znaleziono adresu" else "Address not found"
+                                    statusIsError = true
+                                }
+                            }
+                        },
+                        enabled = addressQuery.isNotBlank() && !isSearching,
+                        colors = ButtonDefaults.buttonColors(containerColor = c.surfaceAlt, contentColor = c.accent),
+                        shape = RoundedCornerShape(CairnRadii.sm),
+                        modifier = Modifier.height(52.dp)
+                    ) {
+                        Text(if (isPolish) "Szukaj" else "Find", style = t.bodySmall)
+                    }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = latStr,
+                        onValueChange = { latStr = it },
+                        label = { Text("Lat", style = t.bodySmall) },
+                        singleLine = true,
+                        colors = fieldColors,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = lonStr,
+                        onValueChange = { lonStr = it },
+                        label = { Text("Lon", style = t.bodySmall) },
+                        singleLine = true,
+                        colors = fieldColors,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                            val hasCoarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                            if (hasFine || hasCoarse) {
+                                val pos = GeoHelpers.readLastKnownPhoneGps(context)
+                                if (pos != null) {
+                                    latStr = "%.6f".format(Locale.US, pos.first)
+                                    lonStr = "%.6f".format(Locale.US, pos.second)
+                                    statusMsg = if (isPolish) "Pobrano z GPS telefonu" else "Loaded from phone GPS"
+                                    statusIsError = false
+                                } else {
+                                    statusMsg = if (isPolish) "Brak aktualnego odczytu GPS" else "No phone GPS fix available"
+                                    statusIsError = true
+                                }
+                            } else {
+                                locPermLauncher.launch(
+                                    arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+                                )
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = c.surfaceAlt, contentColor = c.tabMap),
+                        shape = RoundedCornerShape(CairnRadii.sm),
+                        modifier = Modifier.weight(1f).height(42.dp)
+                    ) {
+                        Text(if (isPolish) "GPS telefonu" else "Phone GPS", style = t.bodySmall)
+                    }
+                    Button(
+                        onClick = onOpenMap,
+                        colors = ButtonDefaults.buttonColors(containerColor = c.surfaceAlt, contentColor = c.accent),
+                        shape = RoundedCornerShape(CairnRadii.sm),
+                        modifier = Modifier.weight(1f).height(42.dp)
+                    ) {
+                        Text(if (isPolish) "Pokaż na mapie" else "Show on map", style = t.bodySmall)
+                    }
+                }
+
+                statusMsg?.let { msg ->
+                    Text(
+                        text = msg,
+                        style = t.bodySmall,
+                        color = if (statusIsError) c.danger else c.ok
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = isConnected && parsedLat != null && parsedLon != null,
+                onClick = {
+                    if (parsedLat != null && parsedLon != null) {
+                        onSave(parsedLat, parsedLon)
+                    }
+                }
+            ) {
+                Text(
+                    text = if (isPolish) "Zapisz" else "Save",
+                    color = if (isConnected && parsedLat != null && parsedLon != null) c.tabMap else c.textDim
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (isPolish) "Zamknij" else "Close", color = c.textSecondary)
+            }
+        }
+    )
 }
 
 @Composable

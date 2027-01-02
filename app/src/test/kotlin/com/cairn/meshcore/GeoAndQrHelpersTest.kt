@@ -86,4 +86,26 @@ class GeoAndQrHelpersTest {
         assertEquals("RPT-Giewont > A1", GeoHelpers.formatRouteReadable("4ea1", 1, listOf(rpt)))
         assertEquals("RPT-Giewont > BEEF", GeoHelpers.formatRouteReadable("4e30beef", 2, listOf(rpt)))
     }
+
+    @Test
+    fun fuzzLocationMetersRespectsRadius() {
+        val lat = 52.2297
+        val lon = 21.0122
+        val exact = GeoHelpers.fuzzLocationMeters(lat, lon, 0)
+        assertEquals(lat, exact.first, 1e-9)
+        assertEquals(lon, exact.second, 1e-9)
+
+        for (radius in listOf(50, 500, 3000)) {
+            val fuzzed = GeoHelpers.fuzzLocationMeters(
+                lat = lat,
+                lon = lon,
+                radiusMeters = radius,
+                angleRad = 0.7,
+                radialFraction = 1.0
+            )
+            val dist = GeoHelpers.haversineMeters(lat, lon, fuzzed.first, fuzzed.second)
+            assertTrue("Expected distance <= $radius + 5 m, got $dist", dist <= radius + 5.0)
+            assertTrue("Expected non-zero shift for radius $radius", dist > radius * 0.5)
+        }
+    }
 }

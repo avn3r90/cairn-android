@@ -133,7 +133,7 @@ object ObserverLookupClient {
                 connectTimeout = timeoutMs
                 readTimeout = timeoutMs
                 setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", "cairn-android")
+                setRequestProperty("User-Agent", "CoreField-Android")
             }
             val code = conn.responseCode
             when {

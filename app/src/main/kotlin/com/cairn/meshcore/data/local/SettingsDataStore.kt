@@ -29,6 +29,7 @@ data class AppPreferences(
     val autoReconnect: Boolean = true,
     val autoRetryEnabled: Boolean = false,
     val backgroundServiceEnabled: Boolean = true,
+    val keepScreenOn: Boolean = false,
     val lastTransportType: String = "",
     val lastBleAddress: String = "",
     val lastBleName: String = "",
@@ -45,6 +46,9 @@ data class AppPreferences(
     val autoSyncClock: Boolean = true,
     val autoAdvertOnConnect: Boolean = true,
     val lastAutoAdvertMs: Long = 0L,
+    val usePhoneLocationForAdvert: Boolean = false,
+    val advertIntervalMinutes: Int = 0,
+    val advertLocationFuzzMeters: Int = 0,
     val savedRegionsRaw: String = "",
     val activeProfileId: String = "",
     val activeProfileName: String = "",
@@ -70,7 +74,11 @@ data class AppPreferences(
     val autoUpdateEnabled: Boolean = true,
     val autoUpdateIntervalHours: Int = 5,
     val lastUpdateCheckMs: Long = 0L,
-    val dismissedUpdateTag: String = ""
+    val dismissedUpdateTag: String = "",
+    val spamFilterEnabled: Boolean = false,
+    val spamBlockDuplicates: Boolean = true,
+    val spamBlockLinks: Boolean = false,
+    val spamBlockedKeywordsRaw: String = ""
 ) {
     companion object {
         const val DEFAULT_OBSERVER_API_URL = "https://mapa.routemeshcore.com"
@@ -102,6 +110,7 @@ class SettingsDataStore(private val context: Context) {
         val AUTO_RECONNECT = booleanPreferencesKey("auto_reconnect")
         val AUTO_RETRY = booleanPreferencesKey("auto_retry")
         val BG_SERVICE = booleanPreferencesKey("bg_service")
+        val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
         val LAST_TRANSPORT = stringPreferencesKey("last_transport")
         val LAST_BLE_ADDR = stringPreferencesKey("last_ble_addr")
         val LAST_BLE_NAME = stringPreferencesKey("last_ble_name")
@@ -118,6 +127,9 @@ class SettingsDataStore(private val context: Context) {
         val AUTO_SYNC_CLOCK = booleanPreferencesKey("auto_sync_clock")
         val AUTO_ADVERT_ON_CONNECT = booleanPreferencesKey("auto_advert_on_connect")
         val LAST_AUTO_ADVERT_MS = longPreferencesKey("last_auto_advert_ms")
+        val USE_PHONE_LOC_FOR_ADV = booleanPreferencesKey("use_phone_loc_for_adv")
+        val ADVERT_INTERVAL_MIN = intPreferencesKey("advert_interval_min")
+        val ADVERT_LOC_FUZZ_METERS = intPreferencesKey("advert_loc_fuzz_meters")
         val SAVED_REGIONS = stringPreferencesKey("saved_regions")
         val ACTIVE_PROFILE_ID = stringPreferencesKey("active_profile_id")
         val ACTIVE_PROFILE_NAME = stringPreferencesKey("active_profile_name")
@@ -144,6 +156,10 @@ class SettingsDataStore(private val context: Context) {
         val AUTO_UPDATE_INTERVAL_HOURS = intPreferencesKey("auto_update_interval_hours")
         val LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
         val DISMISSED_UPDATE_TAG = stringPreferencesKey("dismissed_update_tag")
+        val SPAM_FILTER_ENABLED = booleanPreferencesKey("spam_filter_enabled")
+        val SPAM_BLOCK_DUPLICATES = booleanPreferencesKey("spam_block_duplicates")
+        val SPAM_BLOCK_LINKS = booleanPreferencesKey("spam_block_links")
+        val SPAM_BLOCKED_KEYWORDS = stringPreferencesKey("spam_blocked_keywords")
     }
 
     val preferences: Flow<AppPreferences> = context.dataStore.data.map { p ->
@@ -153,6 +169,7 @@ class SettingsDataStore(private val context: Context) {
             autoReconnect = p[Keys.AUTO_RECONNECT] ?: true,
             autoRetryEnabled = p[Keys.AUTO_RETRY] ?: false,
             backgroundServiceEnabled = p[Keys.BG_SERVICE] ?: true,
+            keepScreenOn = p[Keys.KEEP_SCREEN_ON] ?: false,
             lastTransportType = p[Keys.LAST_TRANSPORT] ?: "",
             lastBleAddress = p[Keys.LAST_BLE_ADDR] ?: "",
             lastBleName = p[Keys.LAST_BLE_NAME] ?: "",
@@ -169,6 +186,9 @@ class SettingsDataStore(private val context: Context) {
             autoSyncClock = p[Keys.AUTO_SYNC_CLOCK] ?: true,
             autoAdvertOnConnect = p[Keys.AUTO_ADVERT_ON_CONNECT] ?: true,
             lastAutoAdvertMs = p[Keys.LAST_AUTO_ADVERT_MS] ?: 0L,
+            usePhoneLocationForAdvert = p[Keys.USE_PHONE_LOC_FOR_ADV] ?: false,
+            advertIntervalMinutes = (p[Keys.ADVERT_INTERVAL_MIN] ?: 0).coerceIn(0, 360),
+            advertLocationFuzzMeters = (p[Keys.ADVERT_LOC_FUZZ_METERS] ?: 0).coerceIn(0, 3000),
             savedRegionsRaw = p[Keys.SAVED_REGIONS] ?: "",
             activeProfileId = p[Keys.ACTIVE_PROFILE_ID] ?: "",
             activeProfileName = p[Keys.ACTIVE_PROFILE_NAME] ?: "",
@@ -201,6 +221,11 @@ class SettingsDataStore(private val context: Context) {
             autoUpdateIntervalHours = (p[Keys.AUTO_UPDATE_INTERVAL_HOURS] ?: 5).coerceIn(1, 24),
             lastUpdateCheckMs = p[Keys.LAST_UPDATE_CHECK_MS] ?: 0L,
             dismissedUpdateTag = p[Keys.DISMISSED_UPDATE_TAG] ?: ""
+            ,
+            spamFilterEnabled = p[Keys.SPAM_FILTER_ENABLED] ?: false,
+            spamBlockDuplicates = p[Keys.SPAM_BLOCK_DUPLICATES] ?: true,
+            spamBlockLinks = p[Keys.SPAM_BLOCK_LINKS] ?: false,
+            spamBlockedKeywordsRaw = p[Keys.SPAM_BLOCKED_KEYWORDS] ?: ""
         )
     }
 
@@ -226,6 +251,10 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setBackgroundService(enabled: Boolean) {
         context.dataStore.edit { it[Keys.BG_SERVICE] = enabled }
+    }
+
+    suspend fun setKeepScreenOn(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.KEEP_SCREEN_ON] = enabled }
     }
 
     suspend fun setQuickReplies(replies: List<String>) {
@@ -293,6 +322,26 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
+    suspend fun setAdvertLocationAndInterval(
+        usePhoneLoc: Boolean,
+        intervalMinutes: Int,
+        fuzzMeters: Int
+    ) {
+        val cleanInterval = intervalMinutes.coerceIn(0, 360)
+        val cleanFuzz = fuzzMeters.coerceIn(0, 3000)
+        context.dataStore.edit {
+            it[Keys.USE_PHONE_LOC_FOR_ADV] = usePhoneLoc
+            it[Keys.ADVERT_INTERVAL_MIN] = cleanInterval
+            it[Keys.ADVERT_LOC_FUZZ_METERS] = cleanFuzz
+            val pid = it[Keys.ACTIVE_PROFILE_ID] ?: ""
+            if (pid.isNotEmpty()) {
+                it[booleanPreferencesKey("prof_${pid}_use_phone_loc_adv")] = usePhoneLoc
+                it[intPreferencesKey("prof_${pid}_adv_interval_min")] = cleanInterval
+                it[intPreferencesKey("prof_${pid}_adv_fuzz_m")] = cleanFuzz
+            }
+        }
+    }
+
     suspend fun setNotifyDm(enabled: Boolean) {
         context.dataStore.edit { it[Keys.NOTIFY_DM] = enabled }
     }
@@ -352,6 +401,9 @@ class SettingsDataStore(private val context: Context) {
                 p[Keys.AUTO_SYNC_CLOCK] = p[booleanPreferencesKey("prof_${profileId}_auto_sync")] ?: true
                 p[Keys.AUTO_ADVERT_ON_CONNECT] = p[booleanPreferencesKey("prof_${profileId}_auto_advert_on_connect")] ?: true
                 p[Keys.LAST_AUTO_ADVERT_MS] = p[longPreferencesKey("prof_${profileId}_last_auto_advert_ms")] ?: 0L
+                p[Keys.USE_PHONE_LOC_FOR_ADV] = p[booleanPreferencesKey("prof_${profileId}_use_phone_loc_adv")] ?: false
+                p[Keys.ADVERT_INTERVAL_MIN] = (p[intPreferencesKey("prof_${profileId}_adv_interval_min")] ?: 0).coerceIn(0, 360)
+                p[Keys.ADVERT_LOC_FUZZ_METERS] = (p[intPreferencesKey("prof_${profileId}_adv_fuzz_m")] ?: 0).coerceIn(0, 3000)
                 p[Keys.AUTO_RETRY] = p[booleanPreferencesKey("prof_${profileId}_auto_retry")] ?: false
                 p[Keys.BATTERY_TYPE] = p[stringPreferencesKey("prof_${profileId}_batt_type")] ?: "LION"
                 p[Keys.BATTERY_CAPACITY] = p[intPreferencesKey("prof_${profileId}_batt_cap")] ?: 2000
@@ -363,6 +415,9 @@ class SettingsDataStore(private val context: Context) {
                 p[booleanPreferencesKey("prof_${profileId}_auto_sync")] = true
                 p[booleanPreferencesKey("prof_${profileId}_auto_advert_on_connect")] = true
                 p[longPreferencesKey("prof_${profileId}_last_auto_advert_ms")] = 0L
+                p[booleanPreferencesKey("prof_${profileId}_use_phone_loc_adv")] = false
+                p[intPreferencesKey("prof_${profileId}_adv_interval_min")] = 0
+                p[intPreferencesKey("prof_${profileId}_adv_fuzz_m")] = 0
                 p[booleanPreferencesKey("prof_${profileId}_auto_retry")] = false
                 p[Keys.PATH_HASH_MODE] = 0
                 p[Keys.DEFAULT_SCOPE] = ""
@@ -370,6 +425,9 @@ class SettingsDataStore(private val context: Context) {
                 p[Keys.AUTO_SYNC_CLOCK] = true
                 p[Keys.AUTO_ADVERT_ON_CONNECT] = true
                 p[Keys.LAST_AUTO_ADVERT_MS] = 0L
+                p[Keys.USE_PHONE_LOC_FOR_ADV] = false
+                p[Keys.ADVERT_INTERVAL_MIN] = 0
+                p[Keys.ADVERT_LOC_FUZZ_METERS] = 0
                 p[Keys.AUTO_RETRY] = false
             }
         }
@@ -521,5 +579,19 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setDismissedUpdateTag(tag: String) {
         context.dataStore.edit { it[Keys.DISMISSED_UPDATE_TAG] = tag.trim() }
+    }
+
+    suspend fun setSpamFilterConfig(
+        enabled: Boolean,
+        blockDuplicates: Boolean,
+        blockLinks: Boolean,
+        blockedKeywordsRaw: String
+    ) {
+        context.dataStore.edit {
+            it[Keys.SPAM_FILTER_ENABLED] = enabled
+            it[Keys.SPAM_BLOCK_DUPLICATES] = blockDuplicates
+            it[Keys.SPAM_BLOCK_LINKS] = blockLinks
+            it[Keys.SPAM_BLOCKED_KEYWORDS] = blockedKeywordsRaw
+        }
     }
 }

@@ -107,6 +107,12 @@ interface ContactDao {
     @Query("UPDATE contacts SET flags = :flags WHERE profileId = :profileId AND publicKeyHex = :pubKeyHex")
     suspend fun setFlags(profileId: String, pubKeyHex: String, flags: Int)
 
+    @Query("UPDATE contacts SET isBlocked = :blocked WHERE profileId = :profileId AND publicKeyHex = :pubKeyHex")
+    suspend fun setBlocked(profileId: String, pubKeyHex: String, blocked: Boolean)
+
+    @Query("SELECT publicKeyHex FROM contacts WHERE profileId = :profileId AND isBlocked = 1")
+    suspend fun getBlockedPubKeys(profileId: String): List<String>
+
     @Query("UPDATE contacts SET outPathLen = :outPathLen, outPathHex = :outPathHex WHERE profileId = :profileId AND publicKeyHex = :pubKeyHex")
     suspend fun setPath(profileId: String, pubKeyHex: String, outPathLen: Int, outPathHex: String)
 

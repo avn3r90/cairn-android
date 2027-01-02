@@ -97,6 +97,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cairn.meshcore.data.chat.ChatHelpers
+import com.cairn.meshcore.data.chat.SpamFilter
+import com.cairn.meshcore.data.chat.SpamFilterConfig
 import com.cairn.meshcore.data.geo.ChannelQrCodec
 import com.cairn.meshcore.data.geo.GeoHelpers
 import com.cairn.meshcore.data.local.ContactEntity
@@ -126,6 +128,7 @@ fun ChatThreadScreen(
     contacts: List<ContactEntity> = emptyList(),
     pathHashBytes: Int = 1,
     defaultScopeRegion: String? = null,
+    spamConfig: SpamFilterConfig = SpamFilterConfig(),
     isPolish: Boolean,
     onMarkRead: () -> Unit,
     onSendText: (text: String, replyToText: String?) -> Unit,
@@ -166,6 +169,7 @@ fun ChatThreadScreen(
     var observerLoading by remember { mutableStateOf(false) }
     var observerResult by remember { mutableStateOf<ObserverLookupResult?>(null) }
     var heardByMessage by remember { mutableStateOf<MessageEntity?>(null) }
+    var revealedSpamIds by remember(conversation.key) { mutableStateOf<Set<String>>(emptySet()) }
 
     fun setDraftAtEnd(newText: String) {
         draft = TextFieldValue(text = newText, selection = TextRange(newText.length))
@@ -207,37 +211,58 @@ fun ChatThreadScreen(
         messages.any { it.isOutgoing && it.deliveryStatus == 0 }
     }
 
-    val firstUnreadIdx = remember(visibleMessages) {
-        visibleMessages.indexOfFirst { !it.isRead && !it.isOutgoing }
-    }
-
-    var jumpedToInitialUnread by remember(conversation.key) { mutableStateOf(false) }
+    var unreadMarkerMessageId by remember(conversation.key) { mutableStateOf<String?>(null) }
+    var hasScrolledSinceMarker by remember(conversation.key) { mutableStateOf(false) }
+    var initialScrollSettled by remember(conversation.key) { mutableStateOf(false) }
+    var prevMessagesCount by remember(conversation.key) { mutableIntStateOf(visibleMessages.size) }
 
     LaunchedEffect(conversation.key, targetMessageId) {
         if (targetMessageId != null) {
             val idx = visibleMessages.indexOfFirst { it.id == targetMessageId }
             if (idx >= 0) {
-                jumpedToInitialUnread = true
                 listState.scrollToItem(idx)
             }
+            initialScrollSettled = true
             onConsumedTargetMessage()
         } else {
             val unreadIdx = visibleMessages.indexOfFirst { !it.isRead && !it.isOutgoing }
-            if (visibleMessages.isNotEmpty()) {
-                val target = if (unreadIdx >= 0) unreadIdx else visibleMessages.lastIndex
-                jumpedToInitialUnread = unreadIdx >= 0
-                listState.scrollToItem(target)
+            if (unreadIdx >= 0) {
+                unreadMarkerMessageId = visibleMessages[unreadIdx].id
+                hasScrolledSinceMarker = false
+                listState.scrollToItem(unreadIdx)
+            } else if (visibleMessages.isNotEmpty()) {
+                listState.scrollToItem(visibleMessages.lastIndex)
             }
+            initialScrollSettled = true
         }
         onMarkRead()
     }
 
     LaunchedEffect(visibleMessages.size) {
         onMarkRead()
-        if (visibleMessages.isNotEmpty() && !jumpedToInitialUnread) {
-            listState.scrollToItem(visibleMessages.lastIndex)
+        val grew = visibleMessages.size > prevMessagesCount
+        prevMessagesCount = visibleMessages.size
+        if (initialScrollSettled && grew && visibleMessages.isNotEmpty()) {
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            val nearBottom = lastVisible >= visibleMessages.lastIndex - 3
+            val newestIsOutgoing = visibleMessages.last().isOutgoing
+            if (nearBottom || newestIsOutgoing) {
+                listState.scrollToItem(visibleMessages.lastIndex)
+            }
         }
-        jumpedToInitialUnread = false
+    }
+
+    LaunchedEffect(listState.isScrollInProgress, unreadMarkerMessageId) {
+        if (unreadMarkerMessageId != null && listState.isScrollInProgress) {
+            hasScrolledSinceMarker = true
+        }
+    }
+
+    LaunchedEffect(hasScrolledSinceMarker, unreadMarkerMessageId) {
+        if (hasScrolledSinceMarker && unreadMarkerMessageId != null) {
+            kotlinx.coroutines.delay(5_000L)
+            unreadMarkerMessageId = null
+        }
     }
 
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -252,7 +277,7 @@ fun ChatThreadScreen(
     val showScrollDown by remember {
         derivedStateOf {
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            visibleMessages.isNotEmpty() && lastVisible < visibleMessages.lastIndex - 1
+            visibleMessages.size > 10 && lastVisible <= visibleMessages.lastIndex - 10
         }
     }
 
@@ -448,7 +473,7 @@ fun ChatThreadScreen(
                         }
                     }
 
-                    if (idx == firstUnreadIdx && firstUnreadIdx >= 0) {
+                    if (msg.id == unreadMarkerMessageId) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -489,6 +514,53 @@ fun ChatThreadScreen(
                     }
                     val reactions = ChatHelpers.parseReactions(msg.reactionsJson)
                     val swipeOffset = remember(msg.id) { Animatable(0f) }
+                    val isSpamMsg = remember(msg.id, spamConfig, visibleMessages.size) {
+                        SpamFilter.isSpam(
+                            msg = msg,
+                            previousMessages = visibleMessages.subList(0, idx),
+                            config = spamConfig
+                        )
+                    }
+                    val isSpamRevealed = msg.id in revealedSpamIds
+
+                    if (isSpamMsg && !isSpamRevealed) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(CairnRadii.sm))
+                                .background(c.surfaceAlt.copy(alpha = 0.55f))
+                                .border(1.dp, c.border.copy(alpha = 0.6f), RoundedCornerShape(CairnRadii.sm))
+                                .clickable { revealedSpamIds = revealedSpamIds + msg.id }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (isPolish) {
+                                    "Wiadomość ukryta jako spam · dotknij, aby pokazać"
+                                } else {
+                                    "Message hidden as spam · tap to show"
+                                },
+                                style = t.monoData.copy(fontSize = 11.sp),
+                                color = c.textDim
+                            )
+                            Text(
+                                text = "▾",
+                                style = t.monoData,
+                                color = c.textDim
+                            )
+                        }
+                    } else {
+                    if (isSpamMsg && isSpamRevealed) {
+                        Text(
+                            text = if (isPolish) "Ukryj spam ▴" else "Hide spam ▴",
+                            style = t.monoData.copy(fontSize = 10.sp),
+                            color = c.warn,
+                            modifier = Modifier
+                                .clickable { revealedSpamIds = revealedSpamIds - msg.id }
+                                .padding(bottom = 2.dp)
+                        )
+                    }
 
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -793,6 +865,7 @@ fun ChatThreadScreen(
                             }
                         }
                     }
+                    }
                 }
             }
 
@@ -807,7 +880,13 @@ fun ChatThreadScreen(
                         .border(1.5.dp, c.accent, CircleShape)
                         .clickable {
                             scope.launch {
-                                if (visibleMessages.isNotEmpty()) listState.animateScrollToItem(visibleMessages.lastIndex)
+                                if (visibleMessages.isNotEmpty()) {
+                                    val target = visibleMessages.lastIndex
+                                    if (target - listState.firstVisibleItemIndex > 30) {
+                                        listState.scrollToItem((target - 15).coerceAtLeast(0))
+                                    }
+                                    listState.animateScrollToItem(target)
+                                }
                             }
                         },
                     contentAlignment = Alignment.Center

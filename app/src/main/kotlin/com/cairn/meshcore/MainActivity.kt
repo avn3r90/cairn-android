@@ -159,6 +159,14 @@ class MainActivity : ComponentActivity() {
             val themeId = CairnThemeId.fromId(prefs.themeId)
             val strings = stringsForTag(prefs.languageTag)
 
+            LaunchedEffect(prefs.keepScreenOn) {
+                if (prefs.keepScreenOn) {
+                    window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
+
             LaunchedEffect(prefs.backgroundServiceEnabled, session.isConnected) {
                 if (prefs.backgroundServiceEnabled && session.isConnected) {
                     MeshForegroundService.start(this@MainActivity)
@@ -173,12 +181,12 @@ class MainActivity : ComponentActivity() {
                 if (p.autoReconnect && !app.sessionManager.state.value.isConnected) {
                     when (p.lastTransportType) {
                         "BLE" -> if (p.lastBleAddress.isNotBlank()) {
-                            app.sessionManager.connectWith {
+                            app.sessionManager.connectWith(isReconnect = true) {
                                 BleRadioTransport(app, p.lastBleAddress, p.lastBleName.ifBlank { p.lastBleAddress })
                             }
                         }
                         "TCP" -> if (p.lastTcpHost.isNotBlank()) {
-                            app.sessionManager.connectWith {
+                            app.sessionManager.connectWith(isReconnect = true) {
                                 TcpRadioTransport(p.lastTcpHost, p.lastTcpPort)
                             }
                         }
@@ -341,6 +349,7 @@ private fun CairnRootContent(
     var pendingConversation by remember { mutableStateOf<ConversationSummary?>(null) }
     var focusedMapContactKey by remember { mutableStateOf<String?>(null) }
     var highlightedMapRoute by remember { mutableStateOf<MessageRoutePreview?>(null) }
+    var mapReturnTab by remember { mutableStateOf<CairnTab?>(null) }
     var adminTargetContact by remember { mutableStateOf<com.cairn.meshcore.data.local.ContactEntity?>(null) }
     var inspectedMentionContact by remember { mutableStateOf<com.cairn.meshcore.data.local.ContactEntity?>(null) }
     var targetScrollMessageId by remember { mutableStateOf<String?>(null) }
@@ -442,6 +451,10 @@ private fun CairnRootContent(
     BackHandler(enabled = subRoute != SubRoute.NONE || activeConversation != null || selectedTab != CairnTab.HOME) {
         when {
             subRoute != SubRoute.NONE -> subRoute = SubRoute.NONE
+            selectedTab == CairnTab.MAP && mapReturnTab != null -> {
+                selectedTab = mapReturnTab!!
+                mapReturnTab = null
+            }
             activeConversation != null -> activeConversationKey = null
             else -> selectedTab = CairnTab.HOME
         }
@@ -458,7 +471,7 @@ private fun CairnRootContent(
         SubRoute.NOTIFICATIONS -> if (isPolish) "Powiadomienia" else "Notifications"
         SubRoute.NONE -> when {
             selectedTab == CairnTab.CHATS && activeConversation != null -> activeConversation.title
-            selectedTab == CairnTab.HOME -> session.selfInfo?.nodeName ?: "CAIRN"
+            selectedTab == CairnTab.HOME -> session.selfInfo?.nodeName ?: "CoreField"
             else -> tabLabelFor(selectedTab)
         }
     }
@@ -476,14 +489,19 @@ private fun CairnRootContent(
             tabColor = tabColor,
             session = session,
             rfPulseFlow = app.sessionManager.rfPulse,
-            canNavigateBack = subRoute != SubRoute.NONE || (selectedTab == CairnTab.CHATS && activeConversation != null),
+            canNavigateBack = subRoute != SubRoute.NONE ||
+                (selectedTab == CairnTab.CHATS && activeConversation != null) ||
+                (selectedTab == CairnTab.MAP && mapReturnTab != null),
             showAntenna = subRoute == SubRoute.NONE && selectedTab == CairnTab.HOME,
             onAntennaClick = { showZeroHopSheet = true },
             onBackClick = {
-                if (subRoute != SubRoute.NONE) {
-                    subRoute = SubRoute.NONE
-                } else {
-                    activeConversationKey = null
+                when {
+                    subRoute != SubRoute.NONE -> subRoute = SubRoute.NONE
+                    selectedTab == CairnTab.MAP && mapReturnTab != null -> {
+                        selectedTab = mapReturnTab!!
+                        mapReturnTab = null
+                    }
+                    else -> activeConversationKey = null
                 }
             },
             onBarClick = { showQuickPanel = true }
@@ -721,6 +739,14 @@ private fun CairnRootContent(
                         lastAutoAdvertMs = prefs.lastAutoAdvertMs,
                         onSetAutoAdvertOnConnect = { enabled ->
                             scope.launch { app.settingsDataStore.setAutoAdvertOnConnect(enabled) }
+                        },
+                        usePhoneLocationForAdvert = prefs.usePhoneLocationForAdvert,
+                        advertIntervalMinutes = prefs.advertIntervalMinutes,
+                        advertLocationFuzzMeters = prefs.advertLocationFuzzMeters,
+                        onSetAdvertLocationAndInterval = { usePhone, intervalMin, fuzzM ->
+                            scope.launch {
+                                app.settingsDataStore.setAdvertLocationAndInterval(usePhone, intervalMin, fuzzM)
+                            }
                         }
                     )
 
@@ -822,7 +848,10 @@ private fun CairnRootContent(
                                 activeConversationKey = msg.conversationKey
                                 selectedTab = CairnTab.CHATS
                             },
-                            onOpenBatterySettings = { showBatterySettingsDialog = true }
+                            onOpenBatterySettings = { showBatterySettingsDialog = true },
+                            onSaveGpsLocation = { lat, lon ->
+                                scope.launch { app.sessionManager.setSelfLocation(lat, lon) }
+                            }
                         )
                         CairnTab.CHATS -> {
                             val currentConv = activeConversation
@@ -893,6 +922,12 @@ private fun CairnRootContent(
                                     contacts = contacts,
                                     pathHashBytes = (prefs.pathHashMode + 1).coerceIn(1, 3),
                                     defaultScopeRegion = prefs.defaultFloodScope.ifBlank { null },
+                                    spamConfig = com.cairn.meshcore.data.chat.SpamFilterConfig(
+                                        enabled = prefs.spamFilterEnabled,
+                                        blockDuplicates = prefs.spamBlockDuplicates,
+                                        blockLinks = prefs.spamBlockLinks,
+                                        blockedKeywordsRaw = prefs.spamBlockedKeywordsRaw
+                                    ),
                                     isPolish = isPolish,
                                     onMarkRead = {
                                         app.sessionManager.cancelNotificationForConversation(currentConv.key)
@@ -1014,6 +1049,7 @@ private fun CairnRootContent(
                                             readableRoute = readable,
                                             altPaths = msg.altPathsJson.split("|").filter { it.isNotEmpty() }
                                         )
+                                        mapReturnTab = CairnTab.CHATS
                                         selectedTab = CairnTab.MAP
                                     },
                                     onResetPath = {
@@ -1106,6 +1142,9 @@ private fun CairnRootContent(
                             onRemoveContact = { contact ->
                                 scope.launch { app.sessionManager.removeContact(contact) }
                             },
+                            onToggleBlock = { contact ->
+                                scope.launch { app.sessionManager.setContactBlocked(contact, !contact.isBlocked) }
+                            },
                             onExportUri = { contact ->
                                 app.sessionManager.exportContactUri(contact)
                             },
@@ -1189,6 +1228,9 @@ private fun CairnRootContent(
                             onToggleBackgroundService = { en ->
                                 scope.launch { app.settingsDataStore.setBackgroundService(en) }
                             },
+                            onToggleKeepScreenOn = { en ->
+                                scope.launch { app.settingsDataStore.setKeepScreenOn(en) }
+                            },
                             onToggleAutoRetry = { en ->
                                 scope.launch { app.settingsDataStore.setAutoRetry(en) }
                             },
@@ -1214,6 +1256,13 @@ private fun CairnRootContent(
                             },
                             onOpenNotifications = {
                                 subRoute = SubRoute.NOTIFICATIONS
+                            },
+                            blockedContacts = contacts.filter { it.isBlocked },
+                            onUnblockContact = { contact ->
+                                scope.launch { app.sessionManager.setContactBlocked(contact, false) }
+                            },
+                            onSaveSpamFilterConfig = { en, dup, links, kw ->
+                                scope.launch { app.settingsDataStore.setSpamFilterConfig(en, dup, links, kw) }
                             },
                             onSaveBatteryConfig = { bType, capMah, notifyLow, threshPct ->
                                 scope.launch {
@@ -1253,6 +1302,7 @@ private fun CairnRootContent(
                 newAdvertsCount = session.newAdvertCount,
                 onSelect = { tab ->
                     subRoute = SubRoute.NONE
+                    mapReturnTab = null
                     activeConversationKey = null
                     selectedTab = tab
                     if (tab == CairnTab.NODES) app.sessionManager.clearNewAdverts()
@@ -1494,6 +1544,9 @@ private fun CairnRootContent(
             onRemove = {
                 inspectedMentionContact = null
                 scope.launch { app.sessionManager.removeContact(latest) }
+            },
+            onToggleBlock = {
+                scope.launch { app.sessionManager.setContactBlocked(latest, !latest.isBlocked) }
             }
         )
     }

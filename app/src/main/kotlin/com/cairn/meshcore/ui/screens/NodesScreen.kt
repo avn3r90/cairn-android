@@ -160,6 +160,7 @@ fun NodesScreen(
     onTracePath: (ContactEntity?) -> Unit,
     onShareZeroHop: (ContactEntity) -> Unit,
     onRemoveContact: (ContactEntity) -> Unit,
+    onToggleBlock: (ContactEntity) -> Unit = {},
     onExportUri: suspend (ContactEntity?) -> String?,
     onImportUri: suspend (String, String?) -> Boolean
 ) {
@@ -609,7 +610,8 @@ fun NodesScreen(
             onRemove = {
                 selectedNode = null
                 onRemoveContact(latest)
-            }
+            },
+            onToggleBlock = { onToggleBlock(latest) }
         )
     }
 
@@ -753,7 +755,8 @@ fun NodeDetailSheet(
     onTracePath: () -> Unit,
     onShareZeroHop: () -> Unit,
     onShowQr: () -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    onToggleBlock: () -> Unit = {}
 ) {
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
@@ -857,6 +860,15 @@ fun NodeDetailSheet(
                 ActionChip("Trace", c.warn, onTracePath)
                 ActionChip(if (isPolish) "Udostępnij 0-hop" else "Share 0-hop", c.tabNodes, onShareZeroHop)
                 ActionChip(if (isPolish) "Kod QR" else "QR Code", c.accent, onShowQr)
+                ActionChip(
+                    label = if (node.isBlocked) {
+                        if (isPolish) "Odblokuj" else "Unblock"
+                    } else {
+                        if (isPolish) "Zablokuj" else "Block"
+                    },
+                    color = if (node.isBlocked) c.ok else c.warn,
+                    onClick = onToggleBlock
+                )
                 ActionChip(if (isPolish) "Usuń" else "Remove", c.danger, onRemove)
             }
         }

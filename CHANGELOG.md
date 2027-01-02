@@ -1,6 +1,20 @@
 # Changelog
 
-Wszystkie istotne zmiany w projekcie **cairn-android** są dokumentowane w tym pliku.
+Wszystkie istotne zmiany w projekcie **CoreField** (wcześniej `cairn-android`) są dokumentowane w tym pliku.
+
+## [0.0.56] - 2027-01-02
+### Dodano
+- **Rebrand na CoreField** (`applicationId = "com.corefield.meshcore"`, nazwa pakietu APK `CoreField-v0.0.56.apk` bez sufiksu `debug`).
+- **GPS FIX**: ręczne wpisywanie współrzędnych (`Lat`/`Lon`), geokodowanie adresu (`Geocoder` + OSM Nominatim), pobieranie lokalizacji z GPS telefonu oraz podgląd na mapie.
+- **Lokalizacja telefonu i fuzzing advertów** w *Ustawienia radia*: użycie GPS telefonu przy `Advert`, interwał okresowego rozgłaszania (`0`–`360 min`) oraz przybliżanie pozycji w zakresie `50 m` – `3 km`.
+- **Filtr spamu i blokowanie kontaktów**: konfiguracja w *Ustawieniach*, blokowanie/odblokowywanie kontaktów w zakładce *Węzły* oraz zwijane wiersze odfiltrowanych wiadomości spamowych w czacie (*dotknij, aby pokazać/ukryć*).
+- **Skan 0-hop**: obsługa wszystkich typów węzłów (`Companion`, `Repeater`, `Room Server`, `Sensor`) oraz filtr okna czasowego (`15 min`, `1 h`, `Wszystkie`).
+- **Nawigacja czatu i mapy**: wznawianie wątku od ostatniej nieprzeczytanej wiadomości z linią podziału znikającą po 5 s od przewinięcia, strzałka powrotu do najnowszej wiadomości (po przewinięciu o >= 10 wiadomości), **Legenda** na mapie oraz powrót z mapy bezpośrednio do rozmowy po podglądzie trasy pakietu.
+- **Ekran i powiadomienia**: opcja *Nie wygaszaj ekranu*, powiadomienia zbiorcze o wiadomościach zsynchronizowanych po ponownym połączeniu (z przełącznikiem w *Ustawieniach powiadomień*) oraz dedykowana ikona powiadomień `CoreField`.
+
+### Zmieniono
+- Kafelek **WZMIANKI** na ekranie głównym wyświetla do **4** ostatnich wzmianek z usuniętym prefiksem własnego nicka i poprawioną czytelnością.
+- Sekcja **Licencje i źródła** przeniesiona na dół *Ustawień* i uzupełniona o klikalne odnośniki do wszystkich zewnętrznych bibliotek oraz `THIRD_PARTY_NOTICES.md`.
 
 ## [0.0.55] - 2026-12-30
 ### Dodano

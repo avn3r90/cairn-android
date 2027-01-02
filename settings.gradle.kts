@@ -20,6 +20,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "cairn-android"
+rootProject.name = "corefield-android"
 include(":protocol")
 include(":app")

@@ -22,7 +22,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -132,6 +136,7 @@ fun MapScreen(
     var focusSelfBadge by remember { mutableStateOf(false) }
     var showSourceSheet by remember { mutableStateOf(false) }
     var showLabels by remember { mutableStateOf(false) }
+    var showLegend by remember { mutableStateOf(false) }
     var animSteps by remember { mutableStateOf<List<Pair<GeoPoint, String>>>(emptyList()) }
     var selectedRouteIdx by remember(highlightedRoute) { mutableIntStateOf(0) }
     var isAnimPlaying by remember(highlightedRoute) { mutableStateOf(highlightedRoute != null) }
@@ -157,7 +162,7 @@ fun MapScreen(
     }
 
     LaunchedEffect(Unit) {
-        Configuration.getInstance().userAgentValue = "CairnMeshCoreAndroid/0.0.2"
+        Configuration.getInstance().userAgentValue = "CoreFieldAndroid/1.0"
         Configuration.getInstance().load(context, context.getSharedPreferences("osmdroid", Context.MODE_PRIVATE))
     }
 
@@ -767,6 +772,56 @@ fun MapScreen(
                     }
                 }
             )
+            MapFloatingButton(
+                label = if (isPolish) "Legenda" else "Legend",
+                active = showLegend,
+                activeColor = c.accent,
+                onClick = { showLegend = !showLegend }
+            )
+        }
+
+        if (showLegend) {
+            Surface(
+                shape = RoundedCornerShape(CairnRadii.md),
+                color = c.surface.copy(alpha = 0.94f),
+                border = BorderStroke(1.dp, c.border),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 12.dp, top = 78.dp)
+                    .widthIn(max = 220.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isPolish) "LEGENDA MAPY" else "MAP LEGEND",
+                            style = t.labelCaps,
+                            color = c.accent
+                        )
+                        Text(
+                            text = "✕",
+                            style = t.bodySmall,
+                            color = c.textSecondary,
+                            modifier = Modifier
+                                .clickable { showLegend = false }
+                                .padding(horizontal = 4.dp)
+                        )
+                    }
+                    LegendDotRow(c.accent, if (isPolish) "Twój companion" else "Your companion")
+                    LegendDotRow(c.warn, "Repeater (RPT)")
+                    LegendDotRow(c.tabNodes, "Companion (Chat)")
+                    LegendDotRow(c.tabChats, "Room Server")
+                    LegendDotRow(c.ok, "Sensor")
+                    LegendLineRow(c.warn, if (isPolish) "Trasa główna" else "Primary route")
+                    LegendLineRow(c.textDim, if (isPolish) "Trasa alternatywna" else "Alternative route")
+                }
+            }
         }
 
         if (highlightedRoute != null) {
@@ -1371,4 +1426,40 @@ private fun createNumberedCircleDrawable(
     val textOffset = (textPaint.descent() + textPaint.ascent()) / 2f
     canvas.drawText(label, cx, cy - textOffset, textPaint)
     return BitmapDrawable(context.resources, bmp)
+}
+
+@Composable
+private fun LegendDotRow(color: Color, label: String) {
+    val c = LocalCairnColors.current
+    val t = LocalCairnTypography.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
+        Text(text = label, style = t.bodySmall, color = c.textPrimary)
+    }
+}
+
+@Composable
+private fun LegendLineRow(color: Color, label: String) {
+    val c = LocalCairnColors.current
+    val t = LocalCairnTypography.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .width(14.dp)
+                .height(3.dp)
+                .background(color)
+        )
+        Text(text = label, style = t.bodySmall, color = c.textPrimary)
+    }
 }

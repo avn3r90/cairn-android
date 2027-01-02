@@ -26,7 +26,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -363,6 +365,12 @@ private fun RfAntennaBadge(
     }
 }
 
+private enum class ZeroHopWindow(val minutes: Int?) {
+    FIFTEEN_MIN(15),
+    ONE_HOUR(60),
+    ALL(null)
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ZeroHopRepeatersSheet(
@@ -375,11 +383,30 @@ fun ZeroHopRepeatersSheet(
 ) {
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
+    var window by remember { mutableStateOf(ZeroHopWindow.FIFTEEN_MIN) }
+    val nowMs = remember(session.zeroHopDiscovered, contacts, window) { System.currentTimeMillis() }
+    val nowSec = nowMs / 1000L
 
-    val directRepeaters = remember(contacts) {
+    val filteredScan = remember(session.zeroHopDiscovered, window, nowMs) {
+        val mins = window.minutes
+        if (mins == null) {
+            session.zeroHopDiscovered
+        } else {
+            val cutoffMs = nowMs - mins * 60_000L
+            session.zeroHopDiscovered.filter { it.seenAtMs >= cutoffMs }
+        }
+    }
+
+    val directNodes = remember(contacts, window, nowSec) {
+        val mins = window.minutes
+        val cutoffSec = mins?.let { nowSec - it * 60L }
         contacts
-            .filter { it.typeCode == 2 && it.outPathLen == 0 }
-            .sortedByDescending { it.lastAdvertTimestamp }
+            .filter { node ->
+                node.outPathLen == 0 && !node.isBlocked && (
+                    cutoffSec == null || GeoHelpers.resolveContactLastSeen(node, nowSec) >= cutoffSec
+                )
+            }
+            .sortedByDescending { GeoHelpers.resolveContactLastSeen(it, nowSec) }
     }
 
     ModalBottomSheet(
@@ -401,15 +428,15 @@ fun ZeroHopRepeatersSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (isPolish) "Bezpośrednie repeatery (0-hop)" else "Direct repeaters (0-hop)",
+                        text = if (isPolish) "Węzły w zasięgu 0-hop" else "Direct nodes (0-hop)",
                         style = t.titleCard,
                         color = c.textPrimary
                     )
                     Text(
                         text = buildString {
                             append(
-                                if (isPolish) "Węzły RPT słyszane bezpośrednio przez Companiona"
-                                else "RPT nodes heard directly by Companion"
+                                if (isPolish) "Repeaters, companiony i inne węzły słyszane bezpośrednio"
+                                else "Repeaters, companions & nodes heard directly"
                             )
                             val lastScan = session.lastZeroHopScanMs
                             if (lastScan != null) {
@@ -458,21 +485,50 @@ fun ZeroHopRepeatersSheet(
                 }
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ZeroHopWindow.entries.forEach { w ->
+                    val active = window == w
+                    val label = when (w) {
+                        ZeroHopWindow.FIFTEEN_MIN -> "15 min"
+                        ZeroHopWindow.ONE_HOUR -> "1 h"
+                        ZeroHopWindow.ALL -> if (isPolish) "Wszystkie" else "All"
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(CairnRadii.xs),
+                        color = if (active) c.accentSoft else c.surfaceAlt,
+                        border = BorderStroke(1.dp, if (active) c.accent else c.border),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(CairnRadii.xs))
+                            .clickable { window = w }
+                    ) {
+                        Text(
+                            text = label,
+                            style = t.monoData,
+                            color = if (active) c.accent else c.textSecondary,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(340.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (session.zeroHopDiscovered.isNotEmpty()) {
+                if (filteredScan.isNotEmpty()) {
                     item {
                         Text(
-                            text = if (isPolish) "WYNIKI SKANU 0-HOP (${session.zeroHopDiscovered.size})" else "0-HOP SCAN RESULTS (${session.zeroHopDiscovered.size})",
+                            text = if (isPolish) "WYNIKI SKANU 0-HOP (${filteredScan.size})" else "0-HOP SCAN RESULTS (${filteredScan.size})",
                             style = t.labelCaps,
                             color = c.accent
                         )
                     }
-                    items(session.zeroHopDiscovered, key = { "scan_${it.publicKeyHex}" }) { entry ->
+                    items(filteredScan, key = { "scan_${it.publicKeyHex}" }) { entry ->
                         val matched = contacts.firstOrNull {
                             it.publicKeyHex.equals(entry.publicKeyHex, ignoreCase = true) ||
                                 it.publicKeyHex.startsWith(entry.publicKeyHex.take(12), ignoreCase = true)
@@ -487,19 +543,19 @@ fun ZeroHopRepeatersSheet(
 
                 item {
                     Text(
-                        text = if (isPolish) "BEZPOŚREDNIE Z KONTAKTÓW (${directRepeaters.size})" else "DIRECT FROM CONTACTS (${directRepeaters.size})",
+                        text = if (isPolish) "BEZPOŚREDNIE Z KONTAKTÓW (${directNodes.size})" else "DIRECT FROM CONTACTS (${directNodes.size})",
                         style = t.labelCaps,
                         color = c.textSecondary
                     )
                 }
 
-                if (directRepeaters.isEmpty()) {
+                if (directNodes.isEmpty()) {
                     item {
                         Text(
                             text = if (isPolish) {
-                                "Brak zapisanych repeaterów 0-hop. Użyj „Skanuj 0-hop”, aby wyszukać repeatery w bezpośrednim zasięgu."
+                                "Brak węzłów 0-hop w wybranym oknie czasu. Użyj „Skanuj 0-hop” lub przełącz na „1 h” / „Wszystkie”."
                             } else {
-                                "No saved 0-hop repeaters. Tap \"Scan 0-hop\" to discover repeaters in direct range."
+                                "No 0-hop nodes in the selected time window. Tap \"Scan 0-hop\" or switch to \"1 h\" / \"All\"."
                             },
                             style = t.bodySmall,
                             color = c.textSecondary,
@@ -507,32 +563,50 @@ fun ZeroHopRepeatersSheet(
                         )
                     }
                 } else {
-                    items(directRepeaters, key = { "dir_${it.publicKeyHex}" }) { rpt ->
+                    items(directNodes, key = { "dir_${it.publicKeyHex}" }) { node ->
+                        val nodeType = com.cairn.meshcore.protocol.ContactType.fromCode(node.typeCode)
+                        val typeColor = when (nodeType) {
+                            com.cairn.meshcore.protocol.ContactType.REPEATER -> c.warn
+                            com.cairn.meshcore.protocol.ContactType.ROOM -> c.tabChats
+                            com.cairn.meshcore.protocol.ContactType.SENSOR -> c.ok
+                            else -> c.tabNodes
+                        }
+                        val lastSeen = GeoHelpers.resolveContactLastSeen(node, nowSec)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(CairnRadii.sm))
                                 .background(c.surfaceAlt)
                                 .border(1.dp, c.border, RoundedCornerShape(CairnRadii.sm))
-                                .clickable { onSelectContact(rpt) }
+                                .clickable { onSelectContact(node) }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = rpt.name,
-                                    style = t.body.copy(fontWeight = FontWeight.SemiBold),
-                                    color = c.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = nodeType.shortLabel(),
+                                        style = t.monoData.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                        color = typeColor
+                                    )
+                                    Text(
+                                        text = node.name,
+                                        style = t.body.copy(fontWeight = FontWeight.SemiBold),
+                                        color = c.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 Text(
                                     text = buildString {
-                                        append(rpt.prefixHex.uppercase())
-                                        if (rpt.lastAdvertTimestamp > 0L) {
+                                        append(node.prefixHex.uppercase())
+                                        if (lastSeen > 0L) {
                                             append(" • ")
-                                            append(GeoHelpers.formatRelativeTime(rpt.lastAdvertTimestamp, isPolish))
+                                            append(GeoHelpers.formatContactLastSeen(lastSeen, isPolish, nowSec))
                                         }
                                     },
                                     style = t.monoData.copy(fontSize = 10.sp),
@@ -578,13 +652,23 @@ private fun ZeroHopScanRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = entry.name,
-                style = t.body.copy(fontWeight = FontWeight.SemiBold),
-                color = c.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = entry.nodeType.shortLabel(),
+                    style = t.monoData.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                    color = c.accent
+                )
+                Text(
+                    text = entry.name,
+                    style = t.body.copy(fontWeight = FontWeight.SemiBold),
+                    color = c.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Text(
                 text = "${entry.publicKeyHex.take(12).uppercase()} • RSSI ${entry.rssiDbm} dBm • $seenAgo",
                 style = t.monoData.copy(fontSize = 10.sp),

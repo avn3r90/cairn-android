@@ -76,7 +76,11 @@ fun RadioSettingsScreen(
     onResyncContacts: () -> Unit = {},
     autoAdvertOnConnect: Boolean = true,
     lastAutoAdvertMs: Long = 0L,
-    onSetAutoAdvertOnConnect: (Boolean) -> Unit = {}
+    onSetAutoAdvertOnConnect: (Boolean) -> Unit = {},
+    usePhoneLocationForAdvert: Boolean = false,
+    advertIntervalMinutes: Int = 0,
+    advertLocationFuzzMeters: Int = 0,
+    onSetAdvertLocationAndInterval: (usePhoneLoc: Boolean, intervalMinutes: Int, fuzzMeters: Int) -> Unit = { _, _, _ -> }
 ) {
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
@@ -319,6 +323,109 @@ fun RadioSettingsScreen(
                         onCheckedChange = onSetAutoAdvertOnConnect,
                         colors = SwitchDefaults.colors(checkedThumbColor = c.onAccent, checkedTrackColor = c.accent)
                     )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = if (isPolish) "Lokalizacja telefonu przy advertach" else "Use phone GPS for adverts",
+                            style = t.body,
+                            color = c.textPrimary
+                        )
+                        Text(
+                            text = if (isPolish) {
+                                "Aktualizuje pozycję w radiu przed wysłaniem advertu"
+                            } else {
+                                "Updates radio position from phone GPS before advertising"
+                            },
+                            style = t.bodySmall,
+                            color = c.textDim
+                        )
+                    }
+                    Switch(
+                        checked = usePhoneLocationForAdvert,
+                        onCheckedChange = { onSetAdvertLocationAndInterval(it, advertIntervalMinutes, advertLocationFuzzMeters) },
+                        colors = SwitchDefaults.colors(checkedThumbColor = c.onAccent, checkedTrackColor = c.accent)
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = if (isPolish) "Częstotliwość cyklicznego advertu" else "Periodic advert interval",
+                    style = t.bodySmall,
+                    color = c.textSecondary
+                )
+                Spacer(Modifier.height(4.dp))
+                val intervalOptions = listOf(0, 15, 30, 60, 120, 240, 360)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    intervalOptions.forEach { mins ->
+                        val active = advertIntervalMinutes == mins
+                        val lbl = when {
+                            mins == 0 -> if (isPolish) "Wył." else "Off"
+                            mins < 60 -> "${mins}m"
+                            else -> "${mins / 60}h"
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(CairnRadii.xs),
+                            color = if (active) c.accentSoft else c.surfaceAlt,
+                            border = BorderStroke(1.dp, if (active) c.accent else c.border),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(CairnRadii.xs))
+                                .clickable { onSetAdvertLocationAndInterval(usePhoneLocationForAdvert, mins, advertLocationFuzzMeters) }
+                        ) {
+                            Text(
+                                text = lbl,
+                                style = t.monoData,
+                                color = if (active) c.accent else c.textPrimary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = if (isPolish) {
+                        "Przybliżona lokalizacja advertu (GPS telefonu)"
+                    } else {
+                        "Approximate advert location (phone GPS)"
+                    },
+                    style = t.bodySmall,
+                    color = c.textSecondary
+                )
+                Spacer(Modifier.height(4.dp))
+                val fuzzOptions = listOf(0, 50, 100, 250, 500, 1000, 2000, 3000)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    fuzzOptions.forEach { meters ->
+                        val active = advertLocationFuzzMeters == meters
+                        val lbl = when {
+                            meters == 0 -> if (isPolish) "Dokładna" else "Exact"
+                            meters < 1000 -> "$meters m"
+                            else -> "${meters / 1000} km"
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(CairnRadii.xs),
+                            color = if (active) c.accentSoft else c.surfaceAlt,
+                            border = BorderStroke(1.dp, if (active) c.accent else c.border),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(CairnRadii.xs))
+                                .clickable { onSetAdvertLocationAndInterval(usePhoneLocationForAdvert, advertIntervalMinutes, meters) }
+                        ) {
+                            Text(
+                                text = lbl,
+                                style = t.monoData,
+                                color = if (active) c.accent else c.textPrimary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
                 }
                 Spacer(Modifier.height(6.dp))
                 Button(

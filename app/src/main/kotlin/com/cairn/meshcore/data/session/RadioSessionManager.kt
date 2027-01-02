@@ -7,10 +7,14 @@ import android.content.Intent
 import android.media.RingtoneManager
 import androidx.core.app.NotificationCompat
 import com.cairn.meshcore.MainActivity
+import com.cairn.meshcore.R
 import com.cairn.meshcore.data.backup.BackupCodec
 import com.cairn.meshcore.data.backup.BackupItemKind
 import com.cairn.meshcore.data.backup.ParsedBackup
 import com.cairn.meshcore.data.chat.ChatHelpers
+import com.cairn.meshcore.data.chat.SpamFilter
+import com.cairn.meshcore.data.chat.SpamFilterConfig
+import com.cairn.meshcore.data.geo.GeoHelpers
 import com.cairn.meshcore.data.local.AppDatabase
 import com.cairn.meshcore.data.local.BatterySampleEntity
 import com.cairn.meshcore.data.local.ChannelEntity
@@ -181,6 +185,7 @@ class RadioSessionManager(
     private val retryJobs = ConcurrentHashMap<String, Job>()
     private val pendingChannelAcks = ConcurrentHashMap<String, PendingChannelAck>()
     private val pendingDmAcks = ConcurrentHashMap<Long, String>()
+    private val pendingNotificationLines = ConcurrentHashMap<String, MutableList<String>>()
     private var lastOutgoingMessageId: String? = null
     private var lastOutgoingTimeMs: Long = 0L
     private data class CachedRxPacket(
@@ -381,11 +386,11 @@ class RadioSessionManager(
     private fun activeProfileId(): String =
         _state.value.selfInfo?.publicKey?.toHex()?.take(16).orEmpty()
 
-    suspend fun connectWith(factory: () -> RadioTransport) {
+    suspend fun connectWith(isReconnect: Boolean = false, factory: () -> RadioTransport) {
         manualDisconnect = false
         reconnectJob?.cancel()
         transportFactory = factory
-        startConnection(factory)
+        startConnection(factory, isReconnect = isReconnect)
     }
 
     suspend fun disconnect() {
@@ -508,7 +513,7 @@ class RadioSessionManager(
         var syncedMessagesCount = 0
         _state.update { it.copy(isSyncing = true, syncProgress = 0.05f, syncStageLabel = "Urządzenie…") }
         try {
-            sendCommandExpecting(MeshCoreCommandBuilder.appStart("CairnAndroid", 1)) {
+            sendCommandExpecting(MeshCoreCommandBuilder.appStart("CoreField", 1)) {
                 it is MeshCoreFrame.SelfInfoFrame
             }
             _state.update { it.copy(syncProgress = 0.12f, syncStageLabel = "Informacje o urządzeniu…") }
@@ -582,22 +587,22 @@ class RadioSessionManager(
             refreshTelemetrySnapshot()
             val latestPrefs = settings.preferences.first()
             val nowMs = System.currentTimeMillis()
+            val connectCooldownMs = if (latestPrefs.advertIntervalMinutes > 0) {
+                latestPrefs.advertIntervalMinutes * 60_000L
+            } else {
+                AUTO_ADVERT_COOLDOWN_MS
+            }
             if (_state.value.transportType != TransportType.DEMO &&
                 shouldSendAutoAdvert(
                     enabled = latestPrefs.autoAdvertOnConnect,
                     lastAdvertMs = latestPrefs.lastAutoAdvertMs,
-                    nowMs = nowMs
+                    nowMs = nowMs,
+                    cooldownMs = connectCooldownMs
                 )
             ) {
                 _state.update { it.copy(syncProgress = 0.97f, syncStageLabel = "Rozgłoszenie…") }
-                val advReply = sendCommandExpecting(
-                    MeshCoreCommandBuilder.sendSelfAdvert(flood = true),
-                    timeoutMs = 3_000L
-                ) {
-                    it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
-                }
-                if (advReply is MeshCoreFrame.Ok) {
-                    settings.setLastAutoAdvertMs(nowMs)
+                val ok = prepareAndSendSelfAdvert(flood = true, isAuto = true)
+                if (ok) {
                     showNotice("Wysłano automatyczny advert (Flood)")
                 }
             }
@@ -659,6 +664,20 @@ class RadioSessionManager(
                     }
                     drainOfflineMessages()
                     refreshTelemetrySnapshot()
+                    val pollPrefs = settings.preferences.first()
+                    if (_state.value.transportType != TransportType.DEMO && pollPrefs.advertIntervalMinutes > 0) {
+                        val nowMs = System.currentTimeMillis()
+                        val intervalMs = pollPrefs.advertIntervalMinutes * 60_000L
+                        if (shouldSendAutoAdvert(
+                                enabled = true,
+                                lastAdvertMs = pollPrefs.lastAutoAdvertMs,
+                                nowMs = nowMs,
+                                cooldownMs = intervalMs
+                            )
+                        ) {
+                            prepareAndSendSelfAdvert(flood = true, isAuto = true)
+                        }
+                    }
                 }
             }
         }
@@ -1067,6 +1086,11 @@ class RadioSessionManager(
         )
     }
 
+    suspend fun setContactBlocked(contact: ContactEntity, blocked: Boolean) {
+        db.contactDao().setBlocked(activeProfileId(), contact.publicKeyHex, blocked)
+        showNotice(if (blocked) "Zablokowano ${contact.name}" else "Odblokowano ${contact.name}")
+    }
+
     suspend fun removeContact(contact: ContactEntity) {
         val res = sendCommandExpecting(MeshCoreCommandBuilder.removeContact(contact.publicKeyHex.hexToBytes())) {
             it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
@@ -1181,7 +1205,10 @@ class RadioSessionManager(
                 MeshCoreCommandBuilder.sendControlDiscoverReq(
                     tag = tag,
                     prefixOnly = false,
-                    typeMask = (1 shl MeshCoreConstants.ADV_TYPE_REPEATER)
+                    typeMask = (1 shl MeshCoreConstants.ADV_TYPE_CHAT) or
+                        (1 shl MeshCoreConstants.ADV_TYPE_REPEATER) or
+                        (1 shl MeshCoreConstants.ADV_TYPE_ROOM) or
+                        (1 shl MeshCoreConstants.ADV_TYPE_SENSOR)
                 ),
                 timeoutMs = 3_000L
             ) {
@@ -1318,6 +1345,22 @@ class RadioSessionManager(
             showNotice("Zapisano parametry LoRa (${"%.3f".format(java.util.Locale.US, freqHz / 1_000_000.0)} MHz)")
         } else {
             showNotice("Błąd zapisu parametrów LoRa", isError = true)
+        }
+        return ok
+    }
+
+    suspend fun setSelfLocation(lat: Double, lon: Double): Boolean {
+        val res = sendCommandExpecting(MeshCoreCommandBuilder.setAdvertLatLon(lat, lon)) {
+            it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+        }
+        val ok = res is MeshCoreFrame.Ok
+        if (ok) {
+            _state.update { cur ->
+                cur.copy(selfInfo = cur.selfInfo?.copy(latitude = lat, longitude = lon))
+            }
+            showNotice("Zapisano lokalizację (${"%.4f".format(java.util.Locale.US, lat)}, ${"%.4f".format(java.util.Locale.US, lon)})")
+        } else {
+            showNotice("Nie udało się zapisać lokalizacji", isError = true)
         }
         return ok
     }
@@ -1461,16 +1504,44 @@ class RadioSessionManager(
         showNotice("Wysłano reset fabryczny radia", isError = true)
     }
 
-    suspend fun sendSelfAdvert(flood: Boolean) {
-        val res = sendCommandExpecting(MeshCoreCommandBuilder.sendSelfAdvert(flood)) {
+    private suspend fun prepareAndSendSelfAdvert(flood: Boolean, isAuto: Boolean): Boolean {
+        val prefs = settings.preferences.first()
+        if (prefs.usePhoneLocationForAdvert) {
+            val phonePos = GeoHelpers.readLastKnownPhoneGps(appContext)
+            if (phonePos != null) {
+                val (lat, lon) = GeoHelpers.fuzzLocationMeters(
+                    lat = phonePos.first,
+                    lon = phonePos.second,
+                    radiusMeters = prefs.advertLocationFuzzMeters
+                )
+                val locRes = sendCommandExpecting(MeshCoreCommandBuilder.setAdvertLatLon(lat, lon), timeoutMs = 3_000L) {
+                    it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+                }
+                if (locRes is MeshCoreFrame.Ok) {
+                    _state.update { cur ->
+                        cur.copy(selfInfo = cur.selfInfo?.copy(latitude = lat, longitude = lon))
+                    }
+                }
+            }
+        }
+        val res = sendCommandExpecting(MeshCoreCommandBuilder.sendSelfAdvert(flood), timeoutMs = 3_000L) {
             it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
         }
-        val msg = if (res is MeshCoreFrame.Ok) {
+        val ok = res is MeshCoreFrame.Ok
+        if (ok && isAuto) {
+            settings.setLastAutoAdvertMs(System.currentTimeMillis())
+        }
+        return ok
+    }
+
+    suspend fun sendSelfAdvert(flood: Boolean) {
+        val ok = prepareAndSendSelfAdvert(flood = flood, isAuto = false)
+        val msg = if (ok) {
             if (flood) "Wysłano rozgłoszenie (Flood)" else "Wysłano rozgłoszenie (Zero-hop)"
         } else {
             "Błąd wysyłania rozgłoszenia"
         }
-        showNotice(msg, isError = res !is MeshCoreFrame.Ok)
+        showNotice(msg, isError = !ok)
     }
 
     fun showNotice(text: String, isError: Boolean = false) {
@@ -1593,7 +1664,12 @@ class RadioSessionManager(
                 }
                 val pid = activeProfileId()
                 val nowSec = System.currentTimeMillis() / 1000L
-                val entities = snapshot.map { c -> contactToEntity(c, nowSec) }
+                val blockedKeys = db.contactDao().getBlockedPubKeys(pid).toSet()
+                val entities = snapshot.map { c ->
+                    contactToEntity(c, nowSec).let { entity ->
+                        if (entity.publicKeyHex in blockedKeys) entity.copy(isBlocked = true) else entity
+                    }
+                }
                 val isManualAdd = (_state.value.selfInfo?.manualAddContacts ?: 0) != 0
                 // Avoid wiping existing contacts on partial burst sync, missing ContactsStart, or manual-add mode
                 val syncStatus = when {
@@ -1689,34 +1765,45 @@ class RadioSessionManager(
                 val senderName = contact?.name ?: prefixHex.take(8)
                 val existingDup = db.messageDao().findIncomingDuplicate(pid, prefixHex, m.timestampSeconds, body)
                 val resolvedScope = senderScope ?: existingDup?.scopeRegion
+                val spamConfig = SpamFilterConfig(
+                    enabled = prefs.spamFilterEnabled,
+                    blockDuplicates = prefs.spamBlockDuplicates,
+                    blockLinks = prefs.spamBlockLinks,
+                    blockedKeywordsRaw = prefs.spamBlockedKeywordsRaw
+                )
+                val recentConvMsgs = if (spamConfig.enabled) {
+                    db.messageDao().observeConversation(pid, prefixHex).first().takeLast(20)
+                } else emptyList()
+                val candidateMsg = MessageEntity(
+                    id = existingDup?.id ?: UUID.randomUUID().toString(),
+                    conversationKey = prefixHex,
+                    isChannel = false,
+                    senderName = senderName,
+                    text = body,
+                    replyToText = replyQuote,
+                    reactionsJson = existingDup?.reactionsJson ?: "",
+                    timestampSeconds = m.timestampSeconds,
+                    isOutgoing = false,
+                    deliveryStatus = 2,
+                    expectedAckHash = null,
+                    packetHashHex = rxPkt?.packetHashHex ?: existingDup?.packetHashHex,
+                    pathHex = rxPkt?.pathBytes?.toHex() ?: existingDup?.pathHex ?: "",
+                    scopeRegion = resolvedScope,
+                    pathHashBytes = hashWidth,
+                    heardCount = rxPkt?.hopCount ?: hopCnt,
+                    altPathsCount = existingDup?.altPathsCount ?: 0,
+                    altPathsJson = existingDup?.altPathsJson ?: "",
+                    snrDb = m.snrDb,
+                    hopCount = hopCnt,
+                    isRead = false,
+                    profileId = pid
+                )
+                val isSpam = SpamFilter.isSpam(candidateMsg, recentConvMsgs, spamConfig)
                 val inSameChat = isAppInForeground && activeConversationKey == prefixHex
                 db.messageDao().upsert(
-                    MessageEntity(
-                        id = existingDup?.id ?: UUID.randomUUID().toString(),
-                        conversationKey = prefixHex,
-                        isChannel = false,
-                        senderName = senderName,
-                        text = body,
-                        replyToText = replyQuote,
-                        reactionsJson = existingDup?.reactionsJson ?: "",
-                        timestampSeconds = m.timestampSeconds,
-                        isOutgoing = false,
-                        deliveryStatus = 2,
-                        expectedAckHash = null,
-                        packetHashHex = rxPkt?.packetHashHex ?: existingDup?.packetHashHex,
-                        pathHex = rxPkt?.pathBytes?.toHex() ?: existingDup?.pathHex ?: "",
-                        scopeRegion = resolvedScope,
-                        pathHashBytes = hashWidth,
-                        heardCount = rxPkt?.hopCount ?: hopCnt,
-                        altPathsCount = existingDup?.altPathsCount ?: 0,
-                        altPathsJson = existingDup?.altPathsJson ?: "",
-                        snrDb = m.snrDb,
-                        hopCount = hopCnt,
-                        isRead = (existingDup?.isRead == true) || inSameChat,
-                        profileId = pid
-                    )
+                    candidateMsg.copy(isRead = (existingDup?.isRead == true) || inSameChat || isSpam)
                 )
-                if (existingDup != null) return
+                if (existingDup != null || isSpam) return
                 val senderLabel = senderName
                 if (!inSameChat) {
                     showNotice("Nowa wiadomość od $senderLabel")
@@ -1729,6 +1816,13 @@ class RadioSessionManager(
                 val m = frame.message
                 val convKey = "ch:${m.channelIndex}"
                 val (sender, rawAfterSender) = ChatHelpers.splitChannelSender(m.text)
+                val pid = activeProfileId()
+                if (!sender.isNullOrBlank()) {
+                    val isSenderBlocked = db.contactDao().observeAll(pid).first().any {
+                        it.isBlocked && it.name.equals(sender, ignoreCase = true)
+                    }
+                    if (isSenderBlocked) return
+                }
 
                 val reaction = ChatHelpers.parseReactionWireText(rawAfterSender)
                 if (reaction != null) {
@@ -1739,7 +1833,6 @@ class RadioSessionManager(
                 val (replyQuote, body) = ChatHelpers.splitReplyAndBody(rawAfterSender)
                 val hopCnt = if (m.pathLen == 0xFF) 0 else m.pathLen and 63
                 val prefs = settings.preferences.first()
-                val pid = activeProfileId()
                 val channelsForPid = db.channelDao().observeAll(pid).first()
                 val channel = channelsForPid.firstOrNull { it.index == m.channelIndex }
                 val rxPkt = findMatchingRxChannelPacket(channel?.secretHex, m.timestampSeconds)
@@ -1753,34 +1846,45 @@ class RadioSessionManager(
                 val hashWidth = rxPkt?.pathHashWidth ?: (prefs.pathHashMode + 1).coerceIn(1, 3)
                 val existingDup = db.messageDao().findIncomingDuplicate(pid, convKey, m.timestampSeconds, body)
                 val resolvedScope = senderScope ?: existingDup?.scopeRegion
+                val spamConfig = SpamFilterConfig(
+                    enabled = prefs.spamFilterEnabled,
+                    blockDuplicates = prefs.spamBlockDuplicates,
+                    blockLinks = prefs.spamBlockLinks,
+                    blockedKeywordsRaw = prefs.spamBlockedKeywordsRaw
+                )
+                val recentConvMsgs = if (spamConfig.enabled) {
+                    db.messageDao().observeConversation(pid, convKey).first().takeLast(20)
+                } else emptyList()
+                val candidateMsg = MessageEntity(
+                    id = existingDup?.id ?: UUID.randomUUID().toString(),
+                    conversationKey = convKey,
+                    isChannel = true,
+                    senderName = sender,
+                    text = body,
+                    replyToText = replyQuote,
+                    reactionsJson = existingDup?.reactionsJson ?: "",
+                    timestampSeconds = m.timestampSeconds,
+                    isOutgoing = false,
+                    deliveryStatus = 2,
+                    expectedAckHash = null,
+                    packetHashHex = rxPkt?.packetHashHex ?: existingDup?.packetHashHex,
+                    pathHex = rxPkt?.pathBytes?.toHex() ?: existingDup?.pathHex ?: "",
+                    scopeRegion = resolvedScope,
+                    pathHashBytes = hashWidth,
+                    heardCount = rxPkt?.hopCount ?: hopCnt,
+                    altPathsCount = existingDup?.altPathsCount ?: 0,
+                    altPathsJson = existingDup?.altPathsJson ?: "",
+                    snrDb = m.snrDb,
+                    hopCount = hopCnt,
+                    isRead = false,
+                    profileId = pid
+                )
+                val isSpam = SpamFilter.isSpam(candidateMsg, recentConvMsgs, spamConfig)
                 val inSameChat = isAppInForeground && activeConversationKey == convKey
                 db.messageDao().upsert(
-                    MessageEntity(
-                        id = existingDup?.id ?: UUID.randomUUID().toString(),
-                        conversationKey = convKey,
-                        isChannel = true,
-                        senderName = sender,
-                        text = body,
-                        replyToText = replyQuote,
-                        reactionsJson = existingDup?.reactionsJson ?: "",
-                        timestampSeconds = m.timestampSeconds,
-                        isOutgoing = false,
-                        deliveryStatus = 2,
-                        expectedAckHash = null,
-                        packetHashHex = rxPkt?.packetHashHex ?: existingDup?.packetHashHex,
-                        pathHex = rxPkt?.pathBytes?.toHex() ?: existingDup?.pathHex ?: "",
-                        scopeRegion = resolvedScope,
-                        pathHashBytes = hashWidth,
-                        heardCount = rxPkt?.hopCount ?: hopCnt,
-                        altPathsCount = existingDup?.altPathsCount ?: 0,
-                        altPathsJson = existingDup?.altPathsJson ?: "",
-                        snrDb = m.snrDb,
-                        hopCount = hopCnt,
-                        isRead = (existingDup?.isRead == true) || inSameChat,
-                        profileId = pid
-                    )
+                    candidateMsg.copy(isRead = (existingDup?.isRead == true) || inSameChat || isSpam)
                 )
-                if (existingDup != null) return
+                if (existingDup != null || isSpam) return
                 val ch = db.channelDao().observeAll(pid).first().firstOrNull { it.index == m.channelIndex }
                 val selfNick = _state.value.selfInfo?.nodeName?.trim().orEmpty()
                 val isMention = selfNick.isNotEmpty() && (
@@ -2084,22 +2188,37 @@ class RadioSessionManager(
             intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val notif = NotificationCompat.Builder(appContext, MeshForegroundService.CHANNEL_MESSAGES)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
+        val builder = NotificationCompat.Builder(appContext, MeshForegroundService.CHANNEL_MESSAGES)
+            .setSmallIcon(R.drawable.ic_stat_corefield)
             .setContentTitle(title)
             .setContentText(body)
             .setAutoCancel(true)
             .setContentIntent(pi)
-            .build()
-        nm.notify(tag, notifId, notif)
+
+        if (conversationKey != null) {
+            val lines = pendingNotificationLines.computeIfAbsent(tag) { java.util.Collections.synchronizedList(mutableListOf()) }
+            synchronized(lines) {
+                lines.add(body)
+                if (lines.size > 6) lines.removeAt(0)
+                if (lines.size > 1) {
+                    val inbox = NotificationCompat.InboxStyle().setBigContentTitle("$title (${lines.size})")
+                    lines.forEach { line -> inbox.addLine(line) }
+                    builder.setStyle(inbox).setNumber(lines.size)
+                }
+            }
+        }
+
+        nm.notify(tag, notifId, builder.build())
     }
 
     fun cancelNotificationForConversation(conversationKey: String) {
+        pendingNotificationLines.remove(notificationTagFor(conversationKey))
         val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         nm.cancel(notificationTagFor(conversationKey), notificationIdFor(conversationKey))
     }
 
     fun cancelAllMessageNotifications() {
+        pendingNotificationLines.clear()
         val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         runCatching {
             nm.activeNotifications
@@ -2137,7 +2256,7 @@ class RadioSessionManager(
         val title = if (isPolish) "Połączono ponownie z companionem" else "Reconnected to companion"
         val body = if (isPolish) "Odebrano $count $noun." else "Received $count $noun."
         val notif = NotificationCompat.Builder(appContext, MeshForegroundService.CHANNEL_MESSAGES)
-            .setSmallIcon(android.R.drawable.stat_notify_chat)
+            .setSmallIcon(R.drawable.ic_stat_corefield)
             .setContentTitle(title)
             .setContentText(body)
             .setAutoCancel(true)

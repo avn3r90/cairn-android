@@ -67,13 +67,13 @@ class UpdateCheckWorker(
             "Update available: ${release.tagName}"
         }
         val text = if (isPolish) {
-            "Dotknij, aby pobrać i zainstalować nową wersję cairn-android."
+            "Dotknij, aby pobrać i zainstalować nową wersję CoreField."
         } else {
-            "Tap to download and install the new version of cairn-android."
+            "Tap to download and install the new version of CoreField."
         }
 
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_corefield)
             .setContentTitle(title)
             .setContentText(text)
             .setAutoCancel(true)

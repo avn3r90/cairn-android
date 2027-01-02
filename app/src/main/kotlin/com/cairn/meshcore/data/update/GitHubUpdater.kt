@@ -105,11 +105,11 @@ object GitHubUpdater {
                 AppReleaseInfo(
                     tagName = tagName,
                     versionName = remoteVersion,
-                    title = root.optString("name").trim().ifBlank { "cairn-android $tagName" },
+                    title = root.optString("name").trim().ifBlank { "CoreField $tagName" },
                     notes = root.optString("body").trim(),
                     htmlUrl = root.optString("html_url").trim(),
                     apkUrl = apkUrl,
-                    apkName = apkName.ifBlank { "cairn-android-$remoteVersion.apk" },
+                    apkName = apkName.ifBlank { "corefield-android-$remoteVersion.apk" },
                     apkSizeBytes = apkSize
                 )
             )
@@ -130,7 +130,7 @@ object GitHubUpdater {
                 connectTimeout = timeoutMs
                 readTimeout = timeoutMs
                 setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "cairn-android/$currentVersion")
+                setRequestProperty("User-Agent", "CoreField/$currentVersion")
             }
             val code = conn.responseCode
             if (code == HttpURLConnection.HTTP_OK) {
@@ -169,7 +169,7 @@ object GitHubUpdater {
                 instanceFollowRedirects = true
                 connectTimeout = 15_000
                 readTimeout = 30_000
-                setRequestProperty("User-Agent", "cairn-android")
+                setRequestProperty("User-Agent", "CoreField")
             }
             val code = conn.responseCode
             if (code != HttpURLConnection.HTTP_OK) {

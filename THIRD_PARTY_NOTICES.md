@@ -44,5 +44,8 @@ This project includes or adapts components and assets from the following third-p
 11. **ZXing & zxing-android-embedded** (https://github.com/journeyapps/zxing-android-embedded)
     - License: Apache License 2.0
 
-12. **AndroidX WorkManager** (https://developer.android.com/topic/libraries/architecture/workmanager)
+12. **AndroidX (Jetpack Compose, Room, DataStore, WorkManager)** (https://developer.android.com/jetpack)
+    - License: Apache License 2.0
+
+13. **Kotlin & kotlinx.coroutines** (https://github.com/Kotlin/kotlinx.coroutines)
     - License: Apache License 2.0

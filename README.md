@@ -1,6 +1,6 @@
-# cairn-android
+# CoreField
 
-**cairn-android** to natywna aplikacja towarzysząca (**MeshCore Companion App**) dla systemu Android, napisana w Kotlinie i Jetpack Compose. Projekt stanowi **stylistyczne nawiązanie do firmware’u CAIRN** — przenosi jego charakterystyczną estetykę (ciemne tło, wyraźne akcenty kolorystyczne, typografię `Montserrat` + `JetBrains Mono` oraz czytelny, kafelkowy ekran główny) na smartfony i tablety z Androidem, zachowując pełną zgodność z protokołem **MeshCore Companion Protocol**.
+**CoreField** to natywna aplikacja towarzysząca (**MeshCore Companion App**) dla systemu Android, napisana w Kotlinie i Jetpack Compose. Projekt stanowi **stylistyczne nawiązanie do firmware’u CAIRN** — przenosi jego charakterystyczną estetykę (ciemne tło, wyraźne akcenty kolorystyczne, typografię `Montserrat` + `JetBrains Mono` oraz czytelny, kafelkowy ekran główny) na smartfony i tablety z Androidem, zachowując pełną zgodność z protokołem **MeshCore Companion Protocol**.
 
 ---
 

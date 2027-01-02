@@ -1,11 +1,23 @@
 package com.cairn.meshcore.data.geo
 
+import android.annotation.SuppressLint
+import android.content.Context
+import android.location.Geocoder
+import android.location.LocationManager
 import com.cairn.meshcore.data.local.ContactEntity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.Locale
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.random.Random
 
 object GeoHelpers {
     fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
@@ -166,6 +178,80 @@ object GeoHelpers {
         return clean.chunked(hexCharsPerHop)
             .filter { it.length == hexCharsPerHop }
             .joinToString(" > ")
+    }
+
+    @SuppressLint("MissingPermission")
+    fun readLastKnownPhoneGps(context: Context): Pair<Double, Double>? {
+        val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+        val providers = listOf(
+            LocationManager.GPS_PROVIDER,
+            LocationManager.NETWORK_PROVIDER,
+            LocationManager.PASSIVE_PROVIDER
+        )
+        for (p in providers) {
+            val loc = runCatching { lm.getLastKnownLocation(p) }.getOrNull()
+            if (loc != null) return loc.latitude to loc.longitude
+        }
+        return null
+    }
+
+    /**
+     * Offsets [lat]/[lon] randomly within a circle of [radiusMeters] (0 = exact).
+     */
+    fun fuzzLocationMeters(
+        lat: Double,
+        lon: Double,
+        radiusMeters: Int,
+        angleRad: Double = Random.nextDouble(0.0, 2.0 * Math.PI),
+        radialFraction: Double = sqrt(Random.nextDouble())
+    ): Pair<Double, Double> {
+        if (radiusMeters <= 0) return lat to lon
+        val dist = radiusMeters.toDouble() * radialFraction.coerceIn(0.0, 1.0)
+        val metersPerDegLat = 111_320.0
+        val cosLat = cos(Math.toRadians(lat)).coerceAtLeast(0.01)
+        val dLat = (dist * cos(angleRad)) / metersPerDegLat
+        val dLon = (dist * sin(angleRad)) / (metersPerDegLat * cosLat)
+        val fuzzedLat = (lat + dLat).coerceIn(-90.0, 90.0)
+        var fuzzedLon = lon + dLon
+        while (fuzzedLon > 180.0) fuzzedLon -= 360.0
+        while (fuzzedLon < -180.0) fuzzedLon += 360.0
+        return fuzzedLat to fuzzedLon
+    }
+
+    @Suppress("DEPRECATION")
+    suspend fun geocodeAddress(context: Context, query: String): Pair<Double, Double>? = withContext(Dispatchers.IO) {
+        val clean = query.trim()
+        if (clean.isEmpty()) return@withContext null
+
+        val fromAndroid = runCatching {
+            if (!Geocoder.isPresent()) return@runCatching null
+            val list = Geocoder(context, Locale.getDefault()).getFromLocationName(clean, 1)
+            list?.firstOrNull()?.let { it.latitude to it.longitude }
+        }.getOrNull()
+        if (fromAndroid != null) return@withContext fromAndroid
+
+        // Fallback to OpenStreetMap Nominatim when platform Geocoder is unavailable
+        runCatching {
+            val encoded = URLEncoder.encode(clean, "UTF-8")
+            val url = URL("https://nominatim.openstreetmap.org/search?q=$encoded&format=json&limit=1")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 6_000
+                readTimeout = 6_000
+                setRequestProperty("User-Agent", "CoreField-Android")
+            }
+            try {
+                if (conn.responseCode != HttpURLConnection.HTTP_OK) return@runCatching null
+                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val arr = JSONArray(body)
+                if (arr.length() == 0) return@runCatching null
+                val first = arr.getJSONObject(0)
+                val lat = first.optString("lat").toDoubleOrNull() ?: return@runCatching null
+                val lon = first.optString("lon").toDoubleOrNull() ?: return@runCatching null
+                lat to lon
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrNull()
     }
 }
 

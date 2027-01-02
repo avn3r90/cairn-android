@@ -101,12 +101,10 @@ fun CairnBottomBar(
             CairnTab.entries.forEach { tab ->
                 val selected = tab == selectedTab
                 val activeColor = tabColorFor(tab)
-                val badgeText = when {
-                    tab == CairnTab.CHATS && unreadCount > 0 -> if (unreadCount > 99) "99+" else unreadCount.toString()
-                    tab == CairnTab.NODES && newAdvertsCount > 0 -> if (newAdvertsCount > 99) "+99" else "+$newAdvertsCount"
-                    else -> null
-                }
-                val badgeBg = if (tab == CairnTab.NODES) c.magenta else c.danger
+                val badgeText = if (tab == CairnTab.CHATS && unreadCount > 0) {
+                    if (unreadCount > 99) "99+" else unreadCount.toString()
+                } else null
+                val showNodesDot = tab == CairnTab.NODES && newAdvertsCount > 0
 
                 Box(
                     modifier = Modifier
@@ -151,7 +149,7 @@ fun CairnBottomBar(
                                 .align(Alignment.TopEnd)
                                 .padding(top = 4.dp, end = 8.dp)
                                 .clip(RoundedCornerShape(CairnRadii.pill))
-                                .background(badgeBg)
+                                .background(c.danger)
                                 .padding(horizontal = 5.dp, vertical = 1.dp)
                         ) {
                             Text(
@@ -160,6 +158,15 @@ fun CairnBottomBar(
                                 color = Color.White
                             )
                         }
+                    } else if (showNodesDot) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 6.dp, end = 12.dp)
+                                .size(9.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(c.magenta)
+                        )
                     }
                 }
             }
@@ -191,12 +198,10 @@ fun CairnNavigationRail(
             CairnTab.entries.forEach { tab ->
                 val selected = tab == selectedTab
                 val activeColor = tabColorFor(tab)
-                val badgeText = when {
-                    tab == CairnTab.CHATS && unreadCount > 0 -> if (unreadCount > 99) "99+" else unreadCount.toString()
-                    tab == CairnTab.NODES && newAdvertsCount > 0 -> if (newAdvertsCount > 99) "+99" else "+$newAdvertsCount"
-                    else -> null
-                }
-                val badgeBg = if (tab == CairnTab.NODES) c.magenta else c.danger
+                val badgeText = if (tab == CairnTab.CHATS && unreadCount > 0) {
+                    if (unreadCount > 99) "99+" else unreadCount.toString()
+                } else null
+                val showNodesDot = tab == CairnTab.NODES && newAdvertsCount > 0
 
                 Box(
                     modifier = Modifier
@@ -228,7 +233,7 @@ fun CairnNavigationRail(
                                 .align(Alignment.TopEnd)
                                 .padding(2.dp)
                                 .clip(RoundedCornerShape(CairnRadii.pill))
-                                .background(badgeBg)
+                                .background(c.danger)
                                 .padding(horizontal = 4.dp, vertical = 1.dp)
                         ) {
                             Text(
@@ -237,6 +242,15 @@ fun CairnNavigationRail(
                                 color = Color.White
                             )
                         }
+                    } else if (showNodesDot) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 6.dp, end = 8.dp)
+                                .size(9.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(c.magenta)
+                        )
                     }
                 }
             }

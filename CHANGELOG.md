@@ -2,6 +2,10 @@
 
 Wszystkie istotne zmiany w projekcie **CoreField** (wcześniej `cairn-android`) są dokumentowane w tym pliku.
 
+## [0.0.62] - 2027-01-02
+### Zmieniono
+- Na zakładce **Węzły** w dolnym pasku nawigacji (oraz bocznym panelu tabletowym) zamiast liczby nowych węzłów (`+N`) wyświetlana jest dyskretna kropka sygnalizująca nowe adverty.
+
 ## [0.0.61] - 2027-01-02
 ### Dodano
 - **Własne powiadomienia po frazach** w *Ustawienia → Powiadomienia*: śledzenie fraz z obsługą symbolu wieloznacznego `*` (np. `avn3r90*`) w treści wiadomości i nazwie nadawcy.

@@ -4,8 +4,11 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -247,6 +250,21 @@ private fun CairnRootContent(
     val s = LocalCairnStrings.current
     val isPolish = prefs.languageTag.startsWith("pl")
     val activeProfileId = prefs.activeProfileId
+    val rootContext = LocalContext.current
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+    LaunchedEffect(Unit) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+                rootContext,
+                android.Manifest.permission.POST_NOTIFICATIONS
+            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
 
     var selectedTab by remember { mutableStateOf(CairnTab.HOME) }
     var subRoute by remember { mutableStateOf(SubRoute.NONE) }
@@ -454,9 +472,13 @@ private fun CairnRootContent(
             selectedTab == CairnTab.MAP && mapReturnTab != null -> {
                 selectedTab = mapReturnTab!!
                 mapReturnTab = null
+                highlightedMapRoute = null
             }
             activeConversation != null -> activeConversationKey = null
-            else -> selectedTab = CairnTab.HOME
+            else -> {
+                if (selectedTab == CairnTab.MAP) highlightedMapRoute = null
+                selectedTab = CairnTab.HOME
+            }
         }
     }
 
@@ -500,6 +522,7 @@ private fun CairnRootContent(
                     selectedTab == CairnTab.MAP && mapReturnTab != null -> {
                         selectedTab = mapReturnTab!!
                         mapReturnTab = null
+                        highlightedMapRoute = null
                     }
                     else -> activeConversationKey = null
                 }
@@ -1231,6 +1254,9 @@ private fun CairnRootContent(
                             onToggleKeepScreenOn = { en ->
                                 scope.launch { app.settingsDataStore.setKeepScreenOn(en) }
                             },
+                            onToggleLocalContactArchive = { en ->
+                                scope.launch { app.settingsDataStore.setLocalContactArchiveEnabled(en) }
+                            },
                             onToggleAutoRetry = { en ->
                                 scope.launch { app.settingsDataStore.setAutoRetry(en) }
                             },
@@ -1302,7 +1328,10 @@ private fun CairnRootContent(
                 newAdvertsCount = session.newAdvertCount,
                 onSelect = { tab ->
                     subRoute = SubRoute.NONE
-                    mapReturnTab = null
+                    if (tab != CairnTab.MAP) {
+                        mapReturnTab = null
+                        highlightedMapRoute = null
+                    }
                     activeConversationKey = null
                     selectedTab = tab
                     if (tab == CairnTab.NODES) app.sessionManager.clearNewAdverts()

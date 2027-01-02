@@ -316,7 +316,7 @@ fun ChatThreadScreen(
                 conversation.contact?.outPathLen == 0xFF -> if (isPolish) "Ścieżka: Flood" else "Path: Flood"
                 conversation.contact != null -> {
                     val hops = conversation.contact.outPathLen and 63
-                    if (hops == 0) if (isPolish) "Bezpośrednio (0 skoków)" else "Direct (0 hops)"
+                    if (hops == 0) if (isPolish) "Direct (0 skoków)" else "Direct (0 hops)"
                     else "$hops ${if (isPolish) "skoków" else "hops"}"
                 }
                 else -> ""
@@ -759,7 +759,7 @@ fun ChatThreadScreen(
                             if (!msg.isOutgoing) {
                                 if (hopsVal == 0) {
                                     Text(
-                                        text = if (isPolish) "bezpośrednio" else "direct",
+                                        text = "direct",
                                         style = t.monoData.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
                                         color = c.ok
                                     )

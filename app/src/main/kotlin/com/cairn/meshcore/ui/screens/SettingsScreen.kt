@@ -81,6 +81,7 @@ fun SettingsScreen(
     onToggleAutoReconnect: (Boolean) -> Unit,
     onToggleBackgroundService: (Boolean) -> Unit,
     onToggleKeepScreenOn: (Boolean) -> Unit = {},
+    onToggleLocalContactArchive: (Boolean) -> Unit = {},
     onToggleAutoRetry: (Boolean) -> Unit,
     onToggleAutoSyncClock: (Boolean) -> Unit = {},
     onToggleNotifyDm: (Boolean) -> Unit = {},
@@ -108,6 +109,7 @@ fun SettingsScreen(
     var showMessageFontDialog by remember { mutableStateOf(false) }
     var showBackupDialog by remember { mutableStateOf(false) }
     var showSpamDialog by remember { mutableStateOf(false) }
+    var showLicensesDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -189,7 +191,7 @@ fun SettingsScreen(
 
         item {
             SettingsMenuRow(
-                icon = CairnIcons.Info,
+                icon = CairnIcons.Globe,
                 iconTint = c.textPrimary,
                 title = s.languageTitle,
                 subtitle = if (isPolish) "Polski (PL)" else "English (EN)",
@@ -213,7 +215,7 @@ fun SettingsScreen(
         item {
             Spacer(Modifier.height(4.dp))
             Text(
-                text = if (isPolish) "ZACHOWANIE" else "BEHAVIOR",
+                text = if (isPolish) "ZACHOWANIE I POWIADOMIENIA" else "BEHAVIOR & NOTIFICATIONS",
                 style = t.labelCaps,
                 color = c.textSecondary,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
@@ -222,6 +224,8 @@ fun SettingsScreen(
 
         item {
             SettingsToggleRow(
+                icon = CairnIcons.Refresh,
+                iconTint = c.tabChats,
                 title = s.autoReconnectTitle,
                 checked = prefs.autoReconnect,
                 onCheckedChange = onToggleAutoReconnect
@@ -230,6 +234,8 @@ fun SettingsScreen(
 
         item {
             SettingsToggleRow(
+                icon = CairnIcons.Radio,
+                iconTint = c.ok,
                 title = s.backgroundServiceTitle,
                 checked = prefs.backgroundServiceEnabled,
                 onCheckedChange = onToggleBackgroundService
@@ -238,6 +244,8 @@ fun SettingsScreen(
 
         item {
             SettingsToggleRow(
+                icon = CairnIcons.Screen,
+                iconTint = c.accent,
                 title = if (isPolish) "Nie wygaszaj ekranu" else "Keep screen on",
                 checked = prefs.keepScreenOn,
                 onCheckedChange = onToggleKeepScreenOn
@@ -246,6 +254,8 @@ fun SettingsScreen(
 
         item {
             SettingsToggleRow(
+                icon = CairnIcons.Refresh,
+                iconTint = c.warn,
                 title = if (isPolish) "Auto-ponawianie (3× trasa · 2× flood)" else "Auto-retry (3× path · 2× flood)",
                 checked = prefs.autoRetryEnabled,
                 onCheckedChange = onToggleAutoRetry
@@ -254,6 +264,8 @@ fun SettingsScreen(
 
         item {
             SettingsToggleRow(
+                icon = CairnIcons.Clock,
+                iconTint = c.tabNodes,
                 title = if (isPolish) "Auto-synchronizacja zegara radia" else "Auto-sync radio clock",
                 checked = prefs.autoSyncClock,
                 onCheckedChange = onToggleAutoSyncClock
@@ -271,7 +283,7 @@ fun SettingsScreen(
                 prefs.autoUpdateEnabled
             ).count { it }
             SettingsMenuRow(
-                icon = CairnIcons.Info,
+                icon = CairnIcons.Bell,
                 iconTint = c.accent,
                 title = if (isPolish) "Powiadomienia" else "Notifications",
                 subtitle = if (isPolish) {
@@ -291,7 +303,7 @@ fun SettingsScreen(
                 if (isPolish) "Wył." else "Off"
             }
             SettingsMenuRow(
-                icon = CairnIcons.Info,
+                icon = CairnIcons.Shield,
                 iconTint = c.warn,
                 title = if (isPolish) "Filtr spamu i blokady" else "Spam filter & blocked",
                 subtitle = if (isPolish) {
@@ -301,6 +313,16 @@ fun SettingsScreen(
                 },
                 subtitleColor = if (prefs.spamFilterEnabled || blockedContacts.isNotEmpty()) c.warn else c.textSecondary,
                 onClick = { showSpamDialog = true }
+            )
+        }
+
+        item {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (isPolish) "ZASILANIE, DANE I SIEĆ" else "POWER, DATA & NETWORK",
+                style = t.labelCaps,
+                color = c.textSecondary,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
             )
         }
 
@@ -323,7 +345,7 @@ fun SettingsScreen(
 
         item {
             SettingsMenuRow(
-                icon = CairnIcons.Radio,
+                icon = CairnIcons.Backup,
                 iconTint = c.accent,
                 title = if (isPolish) "Kopia zapasowa (Backup)" else "Backup & Restore",
                 subtitle = if (isPolish) {
@@ -333,6 +355,16 @@ fun SettingsScreen(
                 },
                 subtitleColor = c.accent,
                 onClick = { showBackupDialog = true }
+            )
+        }
+
+        item {
+            SettingsToggleRow(
+                icon = CairnIcons.Nodes,
+                iconTint = c.tabNodes,
+                title = if (isPolish) "Lokalne archiwum kontaktów (30 dni)" else "Local contact archive (30 days)",
+                checked = prefs.localContactArchiveEnabled,
+                onCheckedChange = onToggleLocalContactArchive
             )
         }
 
@@ -358,6 +390,16 @@ fun SettingsScreen(
         }
 
         item {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (isPolish) "O APLIKACJI" else "ABOUT",
+                style = t.labelCaps,
+                color = c.textSecondary,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+            )
+        }
+
+        item {
             val updSub = if (prefs.autoUpdateEnabled) {
                 if (isPolish) {
                     "v${com.cairn.meshcore.BuildConfig.VERSION_NAME} · auto co ${prefs.autoUpdateIntervalHours}h"
@@ -372,7 +414,7 @@ fun SettingsScreen(
                 }
             }
             SettingsMenuRow(
-                icon = CairnIcons.Info,
+                icon = CairnIcons.Refresh,
                 iconTint = c.ok,
                 title = if (isPolish) "Aktualizacje (GitHub)" else "Updates (GitHub)",
                 subtitle = updSub,
@@ -384,7 +426,7 @@ fun SettingsScreen(
         item {
             val ctx = androidx.compose.ui.platform.LocalContext.current
             SettingsMenuRow(
-                icon = CairnIcons.Chat,
+                icon = CairnIcons.Mail,
                 iconTint = c.accent,
                 title = if (isPolish) "Kontakt" else "Contact",
                 subtitle = "fi9o@duck.com",
@@ -400,54 +442,23 @@ fun SettingsScreen(
         }
 
         item {
-            val ctx = androidx.compose.ui.platform.LocalContext.current
-            val sources = remember {
-                listOf(
-                    Triple("MeshCore", "MIT", "https://github.com/meshcore-dev/MeshCore"),
-                    Triple("CAIRN UI Design", "MIT", "https://github.com/cvhviz/CAIRN"),
-                    Triple("Jetpack Compose, Room, DataStore, WorkManager", "Apache 2.0", "https://developer.android.com/jetpack"),
-                    Triple("Kotlin & Coroutines", "Apache 2.0", "https://github.com/Kotlin/kotlinx.coroutines"),
-                    Triple("osmdroid", "Apache 2.0", "https://github.com/osmdroid/osmdroid"),
-                    Triple("usb-serial-for-android", "MIT", "https://github.com/mik3y/usb-serial-for-android"),
-                    Triple("ZXing & zxing-android-embedded", "Apache 2.0", "https://github.com/journeyapps/zxing-android-embedded"),
-                    Triple("Montserrat", "SIL OFL 1.1", "https://github.com/JulietaUla/Montserrat"),
-                    Triple("JetBrains Mono", "SIL OFL 1.1", "https://github.com/JetBrains/JetBrainsMono"),
-                    Triple("Inter", "SIL OFL 1.1", "https://github.com/rsms/inter"),
-                    Triple("Atkinson Hyperlegible", "SIL OFL 1.1", "https://brailleinstitute.org/freefont"),
-                    Triple("Fira Sans", "SIL OFL 1.1", "https://github.com/bBoxType/FiraSans"),
-                    Triple("IBM Plex Sans & Mono", "SIL OFL 1.1", "https://github.com/IBM/plex")
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-            CairnCard(modifier = Modifier.fillMaxWidth()) {
-                Text(text = s.licensesTitle, style = t.titleCard, color = c.textPrimary)
-                Spacer(Modifier.height(6.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    sources.forEach { (name, license, url) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    val intent = android.content.Intent(
-                                        android.content.Intent.ACTION_VIEW,
-                                        android.net.Uri.parse(url)
-                                    )
-                                    runCatching { ctx.startActivity(intent) }
-                                }
-                                .padding(vertical = 2.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                Text(text = name, style = t.bodySmall, color = c.accent)
-                                Text(text = url, style = t.monoData, color = c.textDim)
-                            }
-                            Text(text = license, style = t.monoData, color = c.textSecondary)
-                        }
-                    }
-                }
-            }
+            SettingsMenuRow(
+                icon = CairnIcons.Document,
+                iconTint = c.textSecondary,
+                title = s.licensesTitle,
+                subtitle = if (isPolish) "13 bibliotek i czcionek · kliknij, aby zobaczyć" else "13 libraries & fonts · tap to view",
+                subtitleColor = c.textSecondary,
+                onClick = { showLicensesDialog = true }
+            )
         }
+    }
+
+    if (showLicensesDialog) {
+        LicensesAndSourcesDialog(
+            title = s.licensesTitle,
+            isPolish = isPolish,
+            onDismiss = { showLicensesDialog = false }
+        )
     }
 
     if (showBatteryDialog) {
@@ -836,6 +847,8 @@ private fun SettingsMenuRow(
 
 @Composable
 private fun SettingsToggleRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    iconTint: androidx.compose.ui.graphics.Color,
     title: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
@@ -848,7 +861,14 @@ private fun SettingsToggleRow(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = title, style = t.titleCard, color = c.textPrimary, modifier = Modifier.weight(1f))
+            Row(
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Icon(icon, null, tint = iconTint, modifier = Modifier.size(20.dp))
+                Text(text = title, style = t.titleCard, color = c.textPrimary)
+            }
             Switch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
@@ -856,6 +876,76 @@ private fun SettingsToggleRow(
             )
         }
     }
+}
+
+@Composable
+private fun LicensesAndSourcesDialog(
+    title: String,
+    isPolish: Boolean,
+    onDismiss: () -> Unit
+) {
+    val c = LocalCairnColors.current
+    val t = LocalCairnTypography.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val sources = remember {
+        listOf(
+            Triple("MeshCore", "MIT", "https://github.com/meshcore-dev/MeshCore"),
+            Triple("CAIRN UI Design", "MIT", "https://github.com/cvhviz/CAIRN"),
+            Triple("Jetpack Compose, Room, DataStore, WorkManager", "Apache 2.0", "https://developer.android.com/jetpack"),
+            Triple("Kotlin & Coroutines", "Apache 2.0", "https://github.com/Kotlin/kotlinx.coroutines"),
+            Triple("osmdroid", "Apache 2.0", "https://github.com/osmdroid/osmdroid"),
+            Triple("usb-serial-for-android", "MIT", "https://github.com/mik3y/usb-serial-for-android"),
+            Triple("ZXing & zxing-android-embedded", "Apache 2.0", "https://github.com/journeyapps/zxing-android-embedded"),
+            Triple("Montserrat", "SIL OFL 1.1", "https://github.com/JulietaUla/Montserrat"),
+            Triple("JetBrains Mono", "SIL OFL 1.1", "https://github.com/JetBrains/JetBrainsMono"),
+            Triple("Inter", "SIL OFL 1.1", "https://github.com/rsms/inter"),
+            Triple("Atkinson Hyperlegible", "SIL OFL 1.1", "https://brailleinstitute.org/freefont"),
+            Triple("Fira Sans", "SIL OFL 1.1", "https://github.com/bBoxType/FiraSans"),
+            Triple("IBM Plex Sans & Mono", "SIL OFL 1.1", "https://github.com/IBM/plex")
+        )
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.surface,
+        title = { Text(text = title, style = t.titlePage, color = c.accent) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                sources.forEach { (name, license, url) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                val intent = android.content.Intent(
+                                    android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse(url)
+                                )
+                                runCatching { ctx.startActivity(intent) }
+                            }
+                            .padding(vertical = 3.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(text = name, style = t.bodySmall, color = c.accent)
+                            Text(text = url, style = t.monoData, color = c.textDim)
+                        }
+                        Text(text = license, style = t.monoData, color = c.textSecondary)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(if (isPolish) "Zamknij" else "Close", color = c.accent)
+            }
+        }
+    )
 }
 
 @Composable
@@ -1582,16 +1672,22 @@ private fun SpamFilterSettingsDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 SettingsToggleRow(
+                    icon = CairnIcons.Shield,
+                    iconTint = c.warn,
                     title = if (isPolish) "Włącz filtr antyspamowy" else "Enable spam filter",
                     checked = enabled,
                     onCheckedChange = { enabled = it }
                 )
                 SettingsToggleRow(
+                    icon = CairnIcons.Refresh,
+                    iconTint = c.accent,
                     title = if (isPolish) "Ukrywaj powtórzenia (flood ≤ 60 s)" else "Hide duplicate flood (≤ 60 s)",
                     checked = blockDuplicates,
                     onCheckedChange = { blockDuplicates = it }
                 )
                 SettingsToggleRow(
+                    icon = CairnIcons.Globe,
+                    iconTint = c.tabChats,
                     title = if (isPolish) "Ukrywaj wiadomości z linkami" else "Hide messages with links",
                     checked = blockLinks,
                     onCheckedChange = { blockLinks = it }

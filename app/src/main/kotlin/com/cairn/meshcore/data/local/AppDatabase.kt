@@ -26,6 +26,7 @@ data class ContactEntity(
     val longitude: Double?,
     val lastModified: Long,
     val isBlocked: Boolean = false,
+    val isLocalOnly: Boolean = false,
     val profileId: String = ""
 )
 
@@ -121,6 +122,15 @@ interface ContactDao {
 
     @Query("DELETE FROM contacts WHERE profileId = :profileId")
     suspend fun clearAll(profileId: String)
+
+    @Query("UPDATE contacts SET isLocalOnly = 1 WHERE profileId = :profileId")
+    suspend fun markAllLocalOnly(profileId: String)
+
+    @Query(
+        "DELETE FROM contacts WHERE profileId = :profileId AND isLocalOnly = 1 " +
+            "AND (flags & :favFlag) = 0 AND lastAdvertTimestamp < :cutoffEpochSec AND lastModified < :cutoffEpochSec"
+    )
+    suspend fun pruneExpiredLocalContacts(profileId: String, cutoffEpochSec: Long, favFlag: Int = 1)
 }
 
 @Dao
@@ -221,7 +231,7 @@ interface BatteryDao {
         PacketLogEntity::class,
         BatterySampleEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -284,6 +294,12 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_6_7 = object : androidx.room.migration.Migration(6, 7) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE contacts ADD COLUMN isLocalOnly INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -291,7 +307,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "cairn_meshcore.db"
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .fallbackToDestructiveMigrationFrom(1)
                     .build()
                     .also { instance = it }

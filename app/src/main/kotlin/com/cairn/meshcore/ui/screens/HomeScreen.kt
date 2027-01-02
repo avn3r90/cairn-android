@@ -161,46 +161,25 @@ fun HomeScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-        // Telemetry strip & connect prompt
-        item(span = { GridItemSpan(columns) }) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Telemetry strip
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(CairnRadii.sm))
-                        .background(c.surface)
-                        .border(c.borderWidth, c.border, RoundedCornerShape(CairnRadii.sm))
-                        .clickable { onOpenQuickPanel() }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
+        // Connect prompt (telemetry strip removed as redundant with Radio LoRa card)
+        if (!session.isConnected) {
+            item(span = { GridItemSpan(columns) }) {
+                CairnCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    isActive = true,
+                    accentOverride = c.accent,
+                    onClick = onOpenConnect
                 ) {
-                    val freqTxt = session.selfInfo?.let { "${"%.3f".format(it.freqMHz)} MHz" } ?: "--- MHz"
-                    val sfTxt = session.selfInfo?.let { "SF${it.sf} BW${it.bwKHz.toInt()}" } ?: "SF-- BW--"
-                    val nfTxt = session.radioStats?.let { "NF ${it.noiseFloorDbm} dBm" } ?: "NF --"
-                    Text(text = freqTxt, style = t.monoData, color = c.warn)
-                    Text(text = sfTxt, style = t.monoData, color = c.textSecondary)
-                    Text(text = nfTxt, style = t.monoData, color = c.accent)
-                }
-
-                if (!session.isConnected) {
-                    CairnCard(
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        isActive = true,
-                        accentOverride = c.accent,
-                        onClick = onOpenConnect
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(text = s.connectAction, style = t.titleCard, color = c.accent)
-                                Text(text = s.connectRadioPrompt, style = t.bodySmall, color = c.textSecondary)
-                            }
-                            Text(text = "›", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = c.accent)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(text = s.connectAction, style = t.titleCard, color = c.accent)
+                            Text(text = s.connectRadioPrompt, style = t.bodySmall, color = c.textSecondary)
                         }
+                        Text(text = "›", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = c.accent)
                     }
                 }
             }
@@ -357,16 +336,26 @@ fun HomeScreen(
                 }
                 Spacer(Modifier.height(4.dp))
                 val maxContacts = session.deviceInfo?.maxContacts?.takeIf { it > 0 }
+                val inRadioCount = remember(contacts) { contacts.count { !it.isLocalOnly } }
+                val localOnlyCount = remember(contacts) { contacts.count { it.isLocalOnly } }
                 Row(
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(text = contacts.size.toString(), style = t.metricLarge, color = c.textPrimary)
+                    Text(text = inRadioCount.toString(), style = t.metricLarge, color = c.textPrimary)
                     if (maxContacts != null) {
                         Text(
                             text = "/$maxContacts",
                             style = t.monoData.copy(fontSize = 11.sp),
                             color = c.textDim,
+                            modifier = Modifier.padding(bottom = 4.dp)
+                        )
+                    }
+                    if (localOnlyCount > 0) {
+                        Text(
+                            text = if (isPolish) "+$localOnlyCount lok." else "+$localOnlyCount loc.",
+                            style = t.monoData.copy(fontSize = 10.sp),
+                            color = c.accent,
                             modifier = Modifier.padding(bottom = 4.dp)
                         )
                     }
@@ -429,7 +418,7 @@ fun HomeScreen(
                 Spacer(Modifier.height(4.dp))
                 val freq = session.selfInfo?.let { "${"%.3f".format(it.freqMHz)}" } ?: "---.---"
                 Text(text = freq, style = t.metricLarge, color = c.textPrimary)
-                val radioLine = session.selfInfo?.let { "${it.txPowerDbm} dBm · SF${it.sf}" } ?: s.noData
+                val radioLine = session.selfInfo?.let { "${it.txPowerDbm} dBm · SF${it.sf} · CR${it.cr}" } ?: s.noData
                 val snrLine = session.radioStats?.let { "RSSI ${it.lastRssiDbm} · SNR ${"%.1f".format(it.lastSnrDb)}" } ?: ""
                 Text(text = radioLine, style = t.monoData, color = c.textSecondary)
                 if (snrLine.isNotEmpty()) {

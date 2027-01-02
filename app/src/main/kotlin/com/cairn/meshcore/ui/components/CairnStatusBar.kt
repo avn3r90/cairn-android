@@ -388,12 +388,15 @@ fun ZeroHopRepeatersSheet(
     val nowSec = nowMs / 1000L
 
     val filteredScan = remember(session.zeroHopDiscovered, window, nowMs) {
+        val rptOnly = session.zeroHopDiscovered.filter {
+            it.nodeType == com.cairn.meshcore.protocol.ContactType.REPEATER
+        }
         val mins = window.minutes
         if (mins == null) {
-            session.zeroHopDiscovered
+            rptOnly
         } else {
             val cutoffMs = nowMs - mins * 60_000L
-            session.zeroHopDiscovered.filter { it.seenAtMs >= cutoffMs }
+            rptOnly.filter { it.seenAtMs >= cutoffMs }
         }
     }
 
@@ -402,7 +405,9 @@ fun ZeroHopRepeatersSheet(
         val cutoffSec = mins?.let { nowSec - it * 60L }
         contacts
             .filter { node ->
-                node.outPathLen == 0 && !node.isBlocked && (
+                node.typeCode == com.cairn.meshcore.protocol.MeshCoreConstants.ADV_TYPE_REPEATER &&
+                    node.outPathLen == 0 &&
+                    !node.isBlocked && (
                     cutoffSec == null || GeoHelpers.resolveContactLastSeen(node, nowSec) >= cutoffSec
                 )
             }
@@ -428,15 +433,15 @@ fun ZeroHopRepeatersSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (isPolish) "Węzły w zasięgu 0-hop" else "Direct nodes (0-hop)",
+                        text = if (isPolish) "Repeatery w zasięgu 0-hop" else "Direct repeaters (0-hop)",
                         style = t.titleCard,
                         color = c.textPrimary
                     )
                     Text(
                         text = buildString {
                             append(
-                                if (isPolish) "Repeaters, companiony i inne węzły słyszane bezpośrednio"
-                                else "Repeaters, companions & nodes heard directly"
+                                if (isPolish) "Repeatery słyszane bezpośrednio"
+                                else "Repeaters heard directly"
                             )
                             val lastScan = session.lastZeroHopScanMs
                             if (lastScan != null) {
@@ -553,9 +558,9 @@ fun ZeroHopRepeatersSheet(
                     item {
                         Text(
                             text = if (isPolish) {
-                                "Brak węzłów 0-hop w wybranym oknie czasu. Użyj „Skanuj 0-hop” lub przełącz na „1 h” / „Wszystkie”."
+                                "Brak repeaterów 0-hop w wybranym oknie czasu. Użyj „Skanuj 0-hop” lub przełącz na „1 h” / „Wszystkie”."
                             } else {
-                                "No 0-hop nodes in the selected time window. Tap \"Scan 0-hop\" or switch to \"1 h\" / \"All\"."
+                                "No 0-hop repeaters in the selected time window. Tap \"Scan 0-hop\" or switch to \"1 h\" / \"All\"."
                             },
                             style = t.bodySmall,
                             color = c.textSecondary,

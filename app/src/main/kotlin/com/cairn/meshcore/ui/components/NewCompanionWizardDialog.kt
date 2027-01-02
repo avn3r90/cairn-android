@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.LocationManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -113,6 +114,42 @@ fun NewCompanionWizardDialog(
     var gpsStatus by remember { mutableStateOf<String?>(null) }
     var isSaving by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var permTick by remember { mutableIntStateOf(0) }
+
+    val hasNotificationsPerm = remember(permTick) {
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    }
+    val hasBluetoothPerm = remember(permTick) {
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S || (
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+            )
+    }
+    val hasLocationPerm = remember(permTick) {
+        ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    }
+    val missingPermissions = remember(hasNotificationsPerm, hasBluetoothPerm, hasLocationPerm) {
+        buildList {
+            if (!hasNotificationsPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            if (!hasBluetoothPerm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(Manifest.permission.BLUETOOTH_SCAN)
+                add(Manifest.permission.BLUETOOTH_CONNECT)
+            }
+            if (!hasLocationPerm) {
+                add(Manifest.permission.ACCESS_FINE_LOCATION)
+                add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            }
+        }
+    }
+    val appPermissionsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        permTick++
+    }
 
     val locPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -177,6 +214,7 @@ fun NewCompanionWizardDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -189,6 +227,58 @@ fun NewCompanionWizardDialog(
                             style = t.body,
                             color = c.textSecondary
                         )
+
+                        Surface(
+                            shape = RoundedCornerShape(CairnRadii.sm),
+                            color = c.surfaceAlt,
+                            border = BorderStroke(
+                                1.dp,
+                                if (missingPermissions.isEmpty()) c.ok.copy(alpha = 0.55f) else c.warn.copy(alpha = 0.75f)
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = if (isPolish) "UPRAWNIENIA APLIKACJI" else "APP PERMISSIONS",
+                                    style = t.labelCaps,
+                                    color = if (missingPermissions.isEmpty()) c.ok else c.warn
+                                )
+                                WizardPermissionRow(
+                                    label = if (isPolish) "Powiadomienia (wiadomości, reconnect)" else "Notifications (messages, reconnect)",
+                                    granted = hasNotificationsPerm,
+                                    isPolish = isPolish
+                                )
+                                WizardPermissionRow(
+                                    label = "Bluetooth (BLE)",
+                                    granted = hasBluetoothPerm,
+                                    isPolish = isPolish
+                                )
+                                WizardPermissionRow(
+                                    label = if (isPolish) "Lokalizacja (skan BLE / GPS)" else "Location (BLE scan / GPS)",
+                                    granted = hasLocationPerm,
+                                    isPolish = isPolish
+                                )
+                                if (missingPermissions.isNotEmpty()) {
+                                    Button(
+                                        onClick = { appPermissionsLauncher.launch(missingPermissions.toTypedArray()) },
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = c.warn,
+                                            contentColor = c.onAccent
+                                        ),
+                                        shape = RoundedCornerShape(CairnRadii.sm),
+                                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isPolish) "Nadaj brakujące uprawnienia" else "Grant missing permissions",
+                                            style = t.titleCard
+                                        )
+                                    }
+                                }
+                            }
+                        }
 
                         CairnCard(
                             modifier = Modifier.fillMaxWidth(),
@@ -515,5 +605,33 @@ fun NewCompanionWizardDialog(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun WizardPermissionRow(
+    label: String,
+    granted: Boolean,
+    isPolish: Boolean
+) {
+    val c = LocalCairnColors.current
+    val t = LocalCairnTypography.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = t.bodySmall,
+            color = c.textPrimary,
+            modifier = Modifier.weight(1f).padding(end = 8.dp)
+        )
+        Text(
+            text = if (granted) "OK" else if (isPolish) "Brak" else "Missing",
+            style = t.monoData,
+            color = if (granted) c.ok else c.warn,
+            fontWeight = FontWeight.Bold
+        )
     }
 }

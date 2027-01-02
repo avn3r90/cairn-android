@@ -182,9 +182,20 @@ class RadioSessionManager(
         val timestampSeconds: Long
     )
 
+    private data class QueuedDirectMessage(
+        val messageId: String,
+        val contactPrefixHex: String,
+        val wireText: String
+    )
+
     private val retryJobs = ConcurrentHashMap<String, Job>()
     private val pendingChannelAcks = ConcurrentHashMap<String, PendingChannelAck>()
     private val pendingDmAcks = ConcurrentHashMap<Long, String>()
+    private val dmQueuesLock = Any()
+    private val dmQueues = HashMap<String, ArrayDeque<QueuedDirectMessage>>()
+    private val dmQueueJobs = ConcurrentHashMap<String, Job>()
+    private val dmCompletionSignals = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
+    private val channelSendMutex = Mutex()
     private val pendingNotificationLines = ConcurrentHashMap<String, MutableList<String>>()
     private var lastOutgoingMessageId: String? = null
     private var lastOutgoingTimeMs: Long = 0L
@@ -402,6 +413,7 @@ class RadioSessionManager(
         stateCollectJob?.cancel()
         retryJobs.values.forEach { it.cancel() }
         retryJobs.clear()
+        clearDmQueues()
         pendingChannelAcks.clear()
         pendingDmAcks.clear()
         clearRxPacketCache()
@@ -710,6 +722,77 @@ class RadioSessionManager(
 
     // ---- Stage 2: Messaging, Channels, Rooms, Path & Scope ----
 
+    private fun completeDmSignal(messageId: String) {
+        dmCompletionSignals.remove(messageId)?.complete(Unit)
+    }
+
+    private fun clearDmQueues() {
+        synchronized(dmQueuesLock) {
+            dmQueues.clear()
+        }
+        dmQueueJobs.values.forEach { it.cancel() }
+        dmQueueJobs.clear()
+        dmCompletionSignals.values.forEach { it.complete(Unit) }
+        dmCompletionSignals.clear()
+    }
+
+    private fun enqueueDirectMessage(
+        conversationKey: String,
+        messageId: String,
+        contactPrefixHex: String,
+        wireText: String
+    ): Boolean {
+        val isQueuedBehindActive: Boolean
+        synchronized(dmQueuesLock) {
+            val q = dmQueues.getOrPut(conversationKey) { ArrayDeque() }
+            if (q.none { it.messageId == messageId }) {
+                q.addLast(QueuedDirectMessage(messageId, contactPrefixHex, wireText))
+            }
+            isQueuedBehindActive = dmQueueJobs[conversationKey]?.isActive == true
+        }
+        if (!isQueuedBehindActive) {
+            dmQueueJobs[conversationKey] = scope.launch {
+                try {
+                    while (isActive) {
+                        val next = synchronized(dmQueuesLock) {
+                            dmQueues[conversationKey]?.removeFirstOrNull()
+                        } ?: break
+                        val pid = activeProfileId()
+                        val latestMsg = db.messageDao().getById(pid, next.messageId) ?: continue
+                        if (latestMsg.deliveryStatus == 2) continue
+                        val latestContact = db.contactDao().findByKeyOrPrefix(pid, next.contactPrefixHex)
+                        if (latestContact == null) {
+                            db.messageDao().upsert(latestMsg.copy(deliveryStatus = 3, retryLabel = null))
+                            continue
+                        }
+                        val preparedMsg = latestMsg.copy(
+                            deliveryStatus = 0,
+                            retryLabel = null,
+                            timestampSeconds = maxOf(latestMsg.timestampSeconds, System.currentTimeMillis() / 1000L)
+                        )
+                        db.messageDao().upsert(preparedMsg)
+                        val done = CompletableDeferred<Unit>()
+                        dmCompletionSignals[next.messageId] = done
+                        try {
+                            dispatchDirectAttempt(preparedMsg, latestContact, next.wireText, attempt = 0)
+                            done.await()
+                        } finally {
+                            dmCompletionSignals.remove(next.messageId)
+                        }
+                    }
+                } finally {
+                    synchronized(dmQueuesLock) {
+                        if (dmQueues[conversationKey]?.isEmpty() == true) {
+                            dmQueues.remove(conversationKey)
+                        }
+                    }
+                    dmQueueJobs.remove(conversationKey)
+                }
+            }
+        }
+        return isQueuedBehindActive
+    }
+
     suspend fun sendDirectMessage(
         contact: ContactEntity,
         rawBody: String,
@@ -720,6 +803,7 @@ class RadioSessionManager(
         val msgId = UUID.randomUUID().toString()
         val prefs = settings.preferences.first()
         val pid = activeProfileId()
+        val hasActiveQueue = dmQueueJobs[contact.prefixHex]?.isActive == true
         val msg = MessageEntity(
             id = msgId,
             conversationKey = contact.prefixHex,
@@ -729,7 +813,8 @@ class RadioSessionManager(
             replyToText = replyToText,
             timestampSeconds = ts,
             isOutgoing = true,
-            deliveryStatus = 0, // sending
+            deliveryStatus = 0, // sending / queued
+            retryLabel = if (hasActiveQueue) "w kolejce" else null,
             expectedAckHash = null,
             pathHex = if (contact.outPathLen != 0xFF) contact.outPathHex else "",
             scopeRegion = prefs.defaultFloodScope.ifBlank { null },
@@ -738,7 +823,7 @@ class RadioSessionManager(
             profileId = pid
         )
         db.messageDao().upsert(msg)
-        dispatchDirectAttempt(msg, contact, wireText, attempt = 0)
+        enqueueDirectMessage(contact.prefixHex, msgId, contact.prefixHex, wireText)
     }
 
     suspend fun resendMessage(message: MessageEntity) {
@@ -750,15 +835,17 @@ class RadioSessionManager(
         val pid = activeProfileId()
         val contact = db.contactDao().findByKeyOrPrefix(pid, message.conversationKey) ?: return
         retryJobs[message.id]?.cancel()
+        completeDmSignal(message.id)
+        val hasActiveQueue = dmQueueJobs[message.conversationKey]?.isActive == true
         val freshTs = System.currentTimeMillis() / 1000L
         val updated = message.copy(
             deliveryStatus = 0,
-            retryLabel = null,
+            retryLabel = if (hasActiveQueue) "w kolejce" else null,
             timestampSeconds = freshTs
         )
         db.messageDao().upsert(updated)
         val wireText = ChatHelpers.formatReplyPayload(message.replyToText, message.text)
-        dispatchDirectAttempt(updated, contact, wireText, attempt = 0)
+        enqueueDirectMessage(message.conversationKey, updated.id, contact.prefixHex, wireText)
     }
 
     private suspend fun dispatchDirectAttempt(
@@ -790,6 +877,7 @@ class RadioSessionManager(
         } else {
             db.messageDao().upsert(msg.copy(deliveryStatus = 3, retryLabel = null))
             showNotice("Nie udało się wysłać wiadomości", isError = true)
+            completeDmSignal(msg.id)
         }
     }
 
@@ -805,12 +893,16 @@ class RadioSessionManager(
             val waitMs = estTimeoutMs.coerceIn(6_000L, 45_000L)
             delay(waitMs)
             val pid = msg.profileId
-            val current = db.messageDao().getById(pid, msg.id) ?: return@launch
-            if (current.deliveryStatus == 2) return@launch // ACK already received
+            val current = db.messageDao().getById(pid, msg.id)
+            if (current == null || current.deliveryStatus == 2) {
+                completeDmSignal(msg.id)
+                return@launch // ACK already received
+            }
 
             val prefs = settings.preferences.first()
             if (!prefs.autoRetryEnabled) {
                 db.messageDao().upsert(current.copy(deliveryStatus = 3, retryLabel = null))
+                completeDmSignal(msg.id)
                 return@launch
             }
 
@@ -826,8 +918,11 @@ class RadioSessionManager(
                 val label = if (nextAttempt < 3) "retry ${nextAttempt + 1}/3" else "flood ${nextAttempt - 2}/2"
                 db.messageDao().upsert(current.copy(deliveryStatus = 0, retryLabel = label))
                 delay(backoff)
-                val checkAgain = db.messageDao().getById(pid, msg.id) ?: return@launch
-                if (checkAgain.deliveryStatus == 2) return@launch
+                val checkAgain = db.messageDao().getById(pid, msg.id)
+                if (checkAgain == null || checkAgain.deliveryStatus == 2) {
+                    completeDmSignal(msg.id)
+                    return@launch
+                }
 
                 if (nextAttempt == 3) {
                     // Reset path before flood attempts
@@ -838,6 +933,7 @@ class RadioSessionManager(
                 dispatchDirectAttempt(checkAgain, contact, wireText, nextAttempt)
             } else {
                 db.messageDao().upsert(current.copy(deliveryStatus = 3, retryLabel = null))
+                completeDmSignal(msg.id)
             }
         }
     }
@@ -896,23 +992,27 @@ class RadioSessionManager(
             timestampSeconds = ts
         )
 
-        // Apply per-channel scope if configured
-        if (!channel?.scopeRegion.isNullOrBlank()) {
-            sendCommandExpecting(MeshCoreCommandBuilder.setFloodScope(channel!!.scopeRegion!!)) {
+        val res = channelSendMutex.withLock {
+            // Apply per-channel scope if configured
+            if (!channel?.scopeRegion.isNullOrBlank()) {
+                sendCommandExpecting(MeshCoreCommandBuilder.setFloodScope(channel!!.scopeRegion!!)) {
+                    it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+                }
+            }
+
+            val sendRes = sendCommandExpecting(
+                MeshCoreCommandBuilder.sendChannelTextMsg(channelIndex, wireText, ts)
+            ) {
                 it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
             }
-        }
 
-        val res = sendCommandExpecting(
-            MeshCoreCommandBuilder.sendChannelTextMsg(channelIndex, wireText, ts)
-        ) {
-            it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
-        }
-
-        if (!scopeRegion.isNullOrBlank()) {
-            sendCommandExpecting(MeshCoreCommandBuilder.setFloodScope("")) {
-                it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+            if (!scopeRegion.isNullOrBlank()) {
+                sendCommandExpecting(MeshCoreCommandBuilder.setFloodScope("")) {
+                    it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error
+                }
             }
+            delay(800L)
+            sendRes
         }
 
         if (res !is MeshCoreFrame.Ok) {
@@ -1205,10 +1305,7 @@ class RadioSessionManager(
                 MeshCoreCommandBuilder.sendControlDiscoverReq(
                     tag = tag,
                     prefixOnly = false,
-                    typeMask = (1 shl MeshCoreConstants.ADV_TYPE_CHAT) or
-                        (1 shl MeshCoreConstants.ADV_TYPE_REPEATER) or
-                        (1 shl MeshCoreConstants.ADV_TYPE_ROOM) or
-                        (1 shl MeshCoreConstants.ADV_TYPE_SENSOR)
+                    typeMask = (1 shl MeshCoreConstants.ADV_TYPE_REPEATER)
                 ),
                 timeoutMs = 3_000L
             ) {
@@ -1587,6 +1684,7 @@ class RadioSessionManager(
                 if (prevProfileId.isNotEmpty() && prevProfileId != profileId) {
                     retryJobs.values.forEach { it.cancel() }
                     retryJobs.clear()
+                    clearDmQueues()
                     pendingChannelAcks.clear()
                     pendingDmAcks.clear()
                     clearRepeaterAdminState()
@@ -1671,17 +1769,31 @@ class RadioSessionManager(
                     }
                 }
                 val isManualAdd = (_state.value.selfInfo?.manualAddContacts ?: 0) != 0
+                val archiveEnabled = settings.preferences.first().localContactArchiveEnabled
                 // Avoid wiping existing contacts on partial burst sync, missing ContactsStart, or manual-add mode
                 val syncStatus = when {
                     expected < 0L -> "missing start (${entities.size})"
                     expected > 0L && entities.size < expected -> "partial (${entities.size}/$expected)"
                     else -> "OK"
                 }
-                if (!isManualAdd && (expected == 0L || (expected > 0L && entities.size >= expected))) {
-                    db.contactDao().clearAll(pid)
+                val isFullSync = !isManualAdd && (expected == 0L || (expected > 0L && entities.size >= expected))
+                if (isFullSync) {
+                    if (archiveEnabled) {
+                        db.contactDao().markAllLocalOnly(pid)
+                    } else {
+                        db.contactDao().clearAll(pid)
+                    }
                 }
                 if (entities.isNotEmpty()) {
                     db.contactDao().upsertAll(entities)
+                }
+                if (archiveEnabled && isFullSync) {
+                    val cutoffSec = (nowSec - 30L * 24L * 3600L).coerceAtLeast(0L)
+                    db.contactDao().pruneExpiredLocalContacts(
+                        profileId = pid,
+                        cutoffEpochSec = cutoffSec,
+                        favFlag = MeshCoreConstants.CONTACT_FLAG_FAVORITE
+                    )
                 }
                 _state.update {
                     it.copy(
@@ -1716,6 +1828,7 @@ class RadioSessionManager(
                 if (existing != null) {
                     retryJobs[existing.id]?.cancel()
                     db.messageDao().upsert(existing.copy(deliveryStatus = 2, retryLabel = null))
+                    completeDmSignal(existing.id)
                 }
             }
             is MeshCoreFrame.ContactMsgRecv -> {
@@ -2283,17 +2396,63 @@ class RadioSessionManager(
             if (nowMs < lastAdvertMs) return true
             return (nowMs - lastAdvertMs) >= cooldownMs
         }
-    }
 
-    private fun estimateBatteryPercent(mv: Int, batteryType: String): Int {
-        if (mv < 2000) return 0
-        val (minMv, maxMv) = when (batteryType) {
-            "LIFEPO4" -> 2800 to 3650
-            "LION_HV" -> 3350 to 4350
-            else -> 3300 to 4200
+        private val LION_CURVE = listOf(
+            3300 to 0,
+            3500 to 5,
+            3620 to 13,
+            3700 to 25,
+            3750 to 38,
+            3800 to 50,
+            3870 to 62,
+            3950 to 73,
+            4020 to 82,
+            4100 to 90,
+            4150 to 95,
+            4200 to 100
+        )
+        private val LION_HV_CURVE = listOf(
+            3350 to 0,
+            3500 to 4,
+            3650 to 12,
+            3750 to 28,
+            3850 to 46,
+            3980 to 62,
+            4100 to 76,
+            4200 to 86,
+            4280 to 94,
+            4350 to 100
+        )
+        private val LIFEPO4_CURVE = listOf(
+            2800 to 0,
+            3000 to 3,
+            3150 to 10,
+            3240 to 25,
+            3280 to 50,
+            3310 to 75,
+            3340 to 90,
+            3400 to 98,
+            3600 to 100
+        )
+
+        internal fun estimateBatteryPercent(mv: Int, batteryType: String): Int {
+            if (mv < 2000) return 0
+            val curve = when (batteryType) {
+                "LIFEPO4" -> LIFEPO4_CURVE
+                "LION_HV" -> LION_HV_CURVE
+                else -> LION_CURVE
+            }
+            if (mv <= curve.first().first) return curve.first().second
+            if (mv >= curve.last().first) return curve.last().second
+            for (i in 0 until curve.lastIndex) {
+                val (v0, p0) = curve[i]
+                val (v1, p1) = curve[i + 1]
+                if (mv in v0..v1) {
+                    return p0 + ((mv - v0) * (p1 - p0)) / (v1 - v0)
+                }
+            }
+            return 100
         }
-        val clamped = mv.coerceIn(minMv, maxMv)
-        return ((clamped - minMv) * 100) / (maxMv - minMv)
     }
 
     private fun contactToEntity(

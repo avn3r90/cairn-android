@@ -2,6 +2,22 @@
 
 Wszystkie istotne zmiany w projekcie **CoreField** (wcześniej `cairn-android`) są dokumentowane w tym pliku.
 
+## [0.0.57] - 2027-01-02
+### Dodano
+- **Lokalne archiwum kontaktów (30 dni)** w *Ustawienia → Zasilanie, dane i sieć* (domyślnie włączone): kontakty wypadające z pamięci radia pozostają w bazie telefonu, na mapie i w rozwiązywaniu tras przez 30 dni (ulubione `★` są chronione).
+- **Kolejkowanie wiadomości FIFO**: sekwencyjne wysyłanie i ponawianie wiadomości prywatnych per rozmowa (status `w kolejce`) oraz serializacja transmisji na kanałach, aby kolejna wiadomość nie wyprzedziła poprzedniej.
+- **Tryb ciemny mapy (`OSM Ciemna`)** oparty o kafelki CartoDB Dark w oknie wyboru źródła mapy.
+- **Sprawdzanie uprawnień aplikacji** w kreatorze pierwszej konfiguracji (`Powiadomienia`, `Bluetooth`, `Lokalizacja`) oraz prośba o `POST_NOTIFICATIONS` przy starcie na Androidzie 13+.
+
+### Zmieniono
+- **Ustawienia**: spójne ikony w każdym wierszu (w tym w przełącznikach), podział na sekcje (*Profil*, *Wygląd i język*, *Zachowanie i powiadomienia*, *Zasilanie, dane i sieć*, *O aplikacji*), kolejność na dole (*Aktualizacje* → *Kontakt* → *Licencje i źródła*) oraz zwinięcie *Licencji i źródeł* do 1 pozycji otwierającej szczegóły.
+- **Mapa**: domyślnie wyłączono rysowanie tras do wszystkich urządzeń (`mapShowRoutes = false`), dodano wyraźną linię po tapnięciu na RPT/węzeł oraz zmieniono kolor trasy pakietu na niebieski (`#38BDF8`).
+- **Ekran główny**: usunięto górny pasek telemetrii, dopisano `CR` w kafelku *RADIO LoRa*, a kafelek *WĘZŁY* rozdziela licznik w pamięci companiona (`N / max`) od węzłów zapisanych lokalnie (`+N lok.`).
+- **Bateria i czat**: zastąpiono liniowe przeliczanie `%` baterii krzywą rozładowania OCV (`Li-Ion/Li-Po`, `LiHV`, `LiFePO4`), zmieniono etykietę `bezpośrednio` na `direct`, a skan `0-hop` ograniczono z powrotem wyłącznie do repeaterów (`RPT`).
+
+### Naprawiono
+- Usunięto problem z ponownym pojawianiem się starej trasy pakietu po powrocie z mapy do rozmowy i ponownym otwarciu zakładki *Mapa*.
+
 ## [0.0.56] - 2027-01-02
 ### Dodano
 - **Rebrand na CoreField** (`applicationId = "com.corefield.meshcore"`, nazwa pakietu APK `CoreField-v0.0.56.apk` bez sufiksu `debug`).

@@ -24,7 +24,7 @@ Pod każdą chmurką wiadomości w oknie rozmowy wyświetlane są zwarte metadan
 ### Przykłady
 | Kierunek | Przykładowa stopka | Znaczenie |
 |---|---|---|
-| **Odebrana (bezpośrednio)** | `21:38 / bezpośrednio / 2B / pl-mz` | Odebrana bez pośrednictwa repeaterów (`0` hopów) |
+| **Odebrana (direct)** | `21:38 / direct / 2B / pl-mz` | Odebrana bez pośrednictwa repeaterów (`0` hopów) |
 | **Odebrana (multi-hop)** | `21:40 / 3h / 2B / pl-mz / ⑂ 2` | Godzina `21:40`, `3` skoki, hash ścieżki `2B`, region nadawcy `pl-mz`, dotarła `2` różnymi ścieżkami |
 | **Wysłana (kanał)** | `21:42 / 2B / pl-mz / 2 ack` | Godzina `21:42`, hash ścieżki `2B`, wysłana w regionie `pl-mz`, usłyszana i powtórzona przez `2` repeatery |
 | **Wysłana (PW)** | `21:45 / 2B / pl-mz ✓✓` | Godzina `21:45`, hash `2B`, potwierdzenie odbioru od adresata (`ACK`) |

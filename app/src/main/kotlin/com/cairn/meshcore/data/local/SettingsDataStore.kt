@@ -30,6 +30,7 @@ data class AppPreferences(
     val autoRetryEnabled: Boolean = false,
     val backgroundServiceEnabled: Boolean = true,
     val keepScreenOn: Boolean = false,
+    val localContactArchiveEnabled: Boolean = true,
     val lastTransportType: String = "",
     val lastBleAddress: String = "",
     val lastBleName: String = "",
@@ -40,7 +41,7 @@ data class AppPreferences(
     val defaultFloodScope: String = "",
     val mapTileSource: String = "OSM_ONLINE",
     val offlineTilesPath: String = "",
-    val mapShowRoutes: Boolean = true,
+    val mapShowRoutes: Boolean = false,
     val mapShowOnlyFavorites: Boolean = false,
     val pathHashMode: Int = 0,
     val autoSyncClock: Boolean = true,
@@ -111,6 +112,7 @@ class SettingsDataStore(private val context: Context) {
         val AUTO_RETRY = booleanPreferencesKey("auto_retry")
         val BG_SERVICE = booleanPreferencesKey("bg_service")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+        val LOCAL_CONTACT_ARCHIVE_ENABLED = booleanPreferencesKey("local_contact_archive_enabled")
         val LAST_TRANSPORT = stringPreferencesKey("last_transport")
         val LAST_BLE_ADDR = stringPreferencesKey("last_ble_addr")
         val LAST_BLE_NAME = stringPreferencesKey("last_ble_name")
@@ -170,6 +172,7 @@ class SettingsDataStore(private val context: Context) {
             autoRetryEnabled = p[Keys.AUTO_RETRY] ?: false,
             backgroundServiceEnabled = p[Keys.BG_SERVICE] ?: true,
             keepScreenOn = p[Keys.KEEP_SCREEN_ON] ?: false,
+            localContactArchiveEnabled = p[Keys.LOCAL_CONTACT_ARCHIVE_ENABLED] ?: true,
             lastTransportType = p[Keys.LAST_TRANSPORT] ?: "",
             lastBleAddress = p[Keys.LAST_BLE_ADDR] ?: "",
             lastBleName = p[Keys.LAST_BLE_NAME] ?: "",
@@ -180,7 +183,7 @@ class SettingsDataStore(private val context: Context) {
             defaultFloodScope = p[Keys.DEFAULT_SCOPE] ?: "",
             mapTileSource = p[Keys.MAP_TILE_SOURCE] ?: "OSM_ONLINE",
             offlineTilesPath = p[Keys.OFFLINE_TILES_PATH] ?: "",
-            mapShowRoutes = p[Keys.MAP_SHOW_ROUTES] ?: true,
+            mapShowRoutes = p[Keys.MAP_SHOW_ROUTES] ?: false,
             mapShowOnlyFavorites = p[Keys.MAP_SHOW_ONLY_FAVS] ?: false,
             pathHashMode = (p[Keys.PATH_HASH_MODE] ?: 0).coerceIn(0, 2),
             autoSyncClock = p[Keys.AUTO_SYNC_CLOCK] ?: true,
@@ -255,6 +258,10 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setKeepScreenOn(enabled: Boolean) {
         context.dataStore.edit { it[Keys.KEEP_SCREEN_ON] = enabled }
+    }
+
+    suspend fun setLocalContactArchiveEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.LOCAL_CONTACT_ARCHIVE_ENABLED] = enabled }
     }
 
     suspend fun setQuickReplies(replies: List<String>) {

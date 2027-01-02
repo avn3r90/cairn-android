@@ -159,4 +159,95 @@ object CairnIcons {
             }
         }
     }
+
+    val Bell: ImageVector by lazy {
+        strokeIcon("CairnBell") {
+            strokePath {
+                moveTo(18f, 16f); lineTo(18f, 11f)
+                arcTo(6f, 6f, 0f, false, false, 6f, 11f)
+                lineTo(6f, 16f); lineTo(4f, 18f); lineTo(20f, 18f); close()
+                moveTo(10f, 18f); arcTo(2f, 2f, 0f, false, false, 14f, 18f)
+            }
+        }
+    }
+
+    val Shield: ImageVector by lazy {
+        strokeIcon("CairnShield") {
+            strokePath {
+                moveTo(12f, 3f); lineTo(19f, 6f); lineTo(19f, 11.5f)
+                curveTo(19f, 16f, 15.8f, 19.5f, 12f, 21f)
+                curveTo(8.2f, 19.5f, 5f, 16f, 5f, 11.5f)
+                lineTo(5f, 6f); close()
+            }
+        }
+    }
+
+    val Clock: ImageVector by lazy {
+        strokeIcon("CairnClock") {
+            strokePath {
+                moveTo(12f, 3.5f); arcTo(8.5f, 8.5f, 0f, true, true, 11.99f, 3.5f)
+                moveTo(12f, 7.5f); lineTo(12f, 12f); lineTo(15.5f, 14f)
+            }
+        }
+    }
+
+    val Screen: ImageVector by lazy {
+        strokeIcon("CairnScreen") {
+            strokePath {
+                moveTo(4f, 5f); lineTo(20f, 5f); lineTo(20f, 16f); lineTo(4f, 16f); close()
+                moveTo(8f, 19.5f); lineTo(16f, 19.5f)
+                moveTo(12f, 16f); lineTo(12f, 19.5f)
+            }
+        }
+    }
+
+    val Refresh: ImageVector by lazy {
+        strokeIcon("CairnRefresh") {
+            strokePath {
+                moveTo(19.5f, 12f); arcTo(7.5f, 7.5f, 0f, true, true, 17.3f, 6.7f)
+                moveTo(19.5f, 4.5f); lineTo(19.5f, 8.5f); lineTo(15.5f, 8.5f)
+            }
+        }
+    }
+
+    val Backup: ImageVector by lazy {
+        strokeIcon("CairnBackup") {
+            strokePath {
+                moveTo(5f, 4f); lineTo(16f, 4f); lineTo(19f, 7f); lineTo(19f, 20f); lineTo(5f, 20f); close()
+                moveTo(8f, 4f); lineTo(8f, 9f); lineTo(15f, 9f); lineTo(15f, 4f)
+                moveTo(8f, 14f); lineTo(16f, 14f); lineTo(16f, 20f); lineTo(8f, 20f); close()
+            }
+        }
+    }
+
+    val Mail: ImageVector by lazy {
+        strokeIcon("CairnMail") {
+            strokePath {
+                moveTo(4f, 6f); lineTo(20f, 6f); lineTo(20f, 18f); lineTo(4f, 18f); close()
+                moveTo(4f, 7f); lineTo(12f, 13f); lineTo(20f, 7f)
+            }
+        }
+    }
+
+    val Globe: ImageVector by lazy {
+        strokeIcon("CairnGlobe") {
+            strokePath {
+                moveTo(12f, 3.5f); arcTo(8.5f, 8.5f, 0f, true, true, 11.99f, 3.5f)
+                moveTo(3.8f, 12f); lineTo(20.2f, 12f)
+                moveTo(12f, 3.5f); curveTo(15f, 7f, 15f, 17f, 12f, 20.5f)
+                moveTo(12f, 3.5f); curveTo(9f, 7f, 9f, 17f, 12f, 20.5f)
+            }
+        }
+    }
+
+    val Document: ImageVector by lazy {
+        strokeIcon("CairnDocument") {
+            strokePath {
+                moveTo(6f, 3.5f); lineTo(15f, 3.5f); lineTo(18.5f, 7f); lineTo(18.5f, 20.5f); lineTo(6f, 20.5f); close()
+                moveTo(9f, 11f); lineTo(15.5f, 11f)
+                moveTo(9f, 14.5f); lineTo(15.5f, 14.5f)
+                moveTo(9f, 18f); lineTo(13f, 18f)
+            }
+        }
+    }
 }

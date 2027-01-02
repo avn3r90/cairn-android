@@ -324,7 +324,7 @@ fun MapScreen(
             if (pts.size >= 2) {
                 val hl = Polyline().apply {
                     setPoints(pts)
-                    outlinePaint.color = c.warn.copy(alpha = 0.45f).toArgb()
+                    outlinePaint.color = Color(0xFF38BDF8).copy(alpha = 0.48f).toArgb()
                     outlinePaint.strokeWidth = 8f
                 }
                 mapView.overlays.add(hl)
@@ -354,8 +354,14 @@ fun MapScreen(
         }
         animSteps = nextAnimSteps
 
-        if (highlightedRoute == null && prefs.mapShowRoutes && selfPoint != null) {
-            geoContacts.forEach { node ->
+        if (highlightedRoute == null && selfPoint != null) {
+            val nodesToDraw = when {
+                prefs.mapShowRoutes -> geoContacts
+                selectedNode != null -> geoContacts.filter { it.publicKeyHex == selectedNode?.publicKeyHex }
+                else -> emptyList()
+            }
+            nodesToDraw.forEach { node ->
+                val isSelected = selectedNode?.publicKeyHex == node.publicKeyHex
                 val nodePt = GeoPoint(node.latitude!!, node.longitude!!)
                 val hops = GeoHelpers.resolvePathHops(node, contacts)
                 val polyPoints = mutableListOf(selfPoint)
@@ -366,14 +372,27 @@ fun MapScreen(
                 }
                 polyPoints.add(nodePt)
 
+                if (isSelected) {
+                    val casing = Polyline().apply {
+                        setPoints(polyPoints)
+                        outlinePaint.color = c.background.copy(alpha = 0.78f).toArgb()
+                        outlinePaint.strokeWidth = 13f
+                    }
+                    mapView.overlays.add(casing)
+                }
+
                 val line = Polyline().apply {
                     setPoints(polyPoints)
-                    outlinePaint.color = if (node.outPathLen == 0xFF) {
-                        c.textSecondary.copy(alpha = 0.45f).toArgb()
-                    } else {
-                        c.accent.copy(alpha = 0.85f).toArgb()
+                    outlinePaint.color = when {
+                        isSelected -> c.accent.copy(alpha = 0.96f).toArgb()
+                        node.outPathLen == 0xFF -> c.textSecondary.copy(alpha = 0.45f).toArgb()
+                        else -> c.accent.copy(alpha = 0.85f).toArgb()
                     }
-                    outlinePaint.strokeWidth = if (node.outPathLen == 0xFF) 3f else 5f
+                    outlinePaint.strokeWidth = when {
+                        isSelected -> 8.5f
+                        node.outPathLen == 0xFF -> 3f
+                        else -> 5f
+                    }
                 }
                 mapView.overlays.add(line)
             }
@@ -451,13 +470,14 @@ fun MapScreen(
         }
 
         if (highlightedRoute != null && animSteps.size >= 2) {
-            animTrailLine.outlinePaint.color = c.warn.toArgb()
+            val packetBlue = Color(0xFF38BDF8).toArgb()
+            animTrailLine.outlinePaint.color = packetBlue
             animTrailLine.outlinePaint.strokeWidth = 10f
             animPacketMarker.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
             animPacketMarker.isFlat = true
             animPacketMarker.icon = createPacketArrowDrawable(
                 context = context,
-                fillColor = c.warn.toArgb(),
+                fillColor = packetBlue,
                 borderColor = android.graphics.Color.WHITE,
                 sizeDp = 26f
             )
@@ -679,6 +699,7 @@ fun MapScreen(
 
         // Top-left floating status & tile source pill
         val sourceLabel = when (prefs.mapTileSource) {
+            "OSM_DARK" -> if (isPolish) "OSM Ciemna" else "OSM Dark"
             "OFFLINE_DIR" -> "Offline PNG"
             "OFFLINE_MBTILES" -> "MBTiles"
             else -> "OSM Online"
@@ -818,7 +839,7 @@ fun MapScreen(
                     LegendDotRow(c.tabNodes, "Companion (Chat)")
                     LegendDotRow(c.tabChats, "Room Server")
                     LegendDotRow(c.ok, "Sensor")
-                    LegendLineRow(c.warn, if (isPolish) "Trasa główna" else "Primary route")
+                    LegendLineRow(Color(0xFF38BDF8), if (isPolish) "Trasa pakietu" else "Packet route")
                     LegendLineRow(c.textDim, if (isPolish) "Trasa alternatywna" else "Alternative route")
                 }
             }
@@ -1100,9 +1121,10 @@ private fun MapTileSourceSheet(
                 color = c.tabMap
             )
             val modes = listOf(
-                "OSM_ONLINE" to "OSM Online (bez klucza API)",
-                "OFFLINE_DIR" to "Offline katalog {z}/{x}/{y}.png",
-                "OFFLINE_MBTILES" to "Offline plik .mbtiles"
+                "OSM_ONLINE" to if (isPolish) "OSM Online (jasna, bez klucza API)" else "OSM Online (light)",
+                "OSM_DARK" to if (isPolish) "OSM Ciemna (tryb nocny)" else "OSM Dark (night mode)",
+                "OFFLINE_DIR" to if (isPolish) "Offline katalog {z}/{x}/{y}.png" else "Offline folder {z}/{x}/{y}.png",
+                "OFFLINE_MBTILES" to if (isPolish) "Offline plik .mbtiles" else "Offline .mbtiles file"
             )
             modes.forEach { (id, label) ->
                 val active = source == id
@@ -1124,7 +1146,7 @@ private fun MapTileSourceSheet(
                 }
             }
 
-            if (source != "OSM_ONLINE") {
+            if (source == "OFFLINE_DIR" || source == "OFFLINE_MBTILES") {
                 OutlinedTextField(
                     value = path,
                     onValueChange = { path = it },
@@ -1255,6 +1277,25 @@ private fun applyTileSource(context: Context, mapView: MapView, source: String, 
                 mapView.setTileSource(tileSrc)
                 return
             }
+        }
+        "OSM_DARK" -> {
+            val darkTiles = XYTileSource(
+                "CartoDarkAll",
+                0,
+                19,
+                256,
+                ".png",
+                arrayOf(
+                    "https://a.basemaps.cartocdn.com/dark_all/",
+                    "https://b.basemaps.cartocdn.com/dark_all/",
+                    "https://c.basemaps.cartocdn.com/dark_all/"
+                ),
+                "© OpenStreetMap contributors, © CARTO"
+            )
+            mapView.setUseDataConnection(true)
+            mapView.tileProvider = MapTileProviderBasic(context)
+            mapView.setTileSource(darkTiles)
+            return
         }
     }
     mapView.setUseDataConnection(true)

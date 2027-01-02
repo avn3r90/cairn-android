@@ -5,7 +5,7 @@ import com.cairn.meshcore.data.local.AppDatabase
 import com.cairn.meshcore.data.local.SettingsDataStore
 import com.cairn.meshcore.data.session.RadioSessionManager
 
-class CairnApp : Application() {
+class CoreFieldApp : Application() {
     lateinit var database: AppDatabase
         private set
     lateinit var settingsDataStore: SettingsDataStore

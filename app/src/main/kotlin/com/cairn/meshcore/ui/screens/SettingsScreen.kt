@@ -46,6 +46,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -77,6 +78,7 @@ fun SettingsScreen(
     onOpenRadioSettings: () -> Unit,
     onOpenRegions: () -> Unit = {},
     onOpenThemes: () -> Unit,
+    onSelectHomeLayout: (String) -> Unit = {},
     onToggleLanguage: (String) -> Unit,
     onToggleAutoReconnect: (Boolean) -> Unit,
     onToggleBackgroundService: (Boolean) -> Unit,
@@ -110,6 +112,7 @@ fun SettingsScreen(
     var showBackupDialog by remember { mutableStateOf(false) }
     var showSpamDialog by remember { mutableStateOf(false) }
     var showLicensesDialog by remember { mutableStateOf(false) }
+    var showHomeLayoutDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -186,6 +189,18 @@ fun SettingsScreen(
                 subtitle = "${s.themeTitle}: ${c.themeId.displayName}",
                 subtitleColor = c.accent,
                 onClick = onOpenThemes
+            )
+        }
+
+        item {
+            val activeLayout = com.cairn.meshcore.ui.theme.HomeLayoutStyle.fromId(prefs.homeLayoutStyle)
+            SettingsMenuRow(
+                icon = CairnIcons.Home,
+                iconTint = c.tabHome,
+                title = if (isPolish) "Układ ekranu głównego" else "Home screen layout",
+                subtitle = if (isPolish) activeLayout.displayNamePl else activeLayout.displayNameEn,
+                subtitleColor = c.accent,
+                onClick = { showHomeLayoutDialog = true }
             )
         }
 
@@ -451,6 +466,58 @@ fun SettingsScreen(
                 onClick = { showLicensesDialog = true }
             )
         }
+    }
+
+    if (showHomeLayoutDialog) {
+        val activeLayout = com.cairn.meshcore.ui.theme.HomeLayoutStyle.fromId(prefs.homeLayoutStyle)
+        AlertDialog(
+            onDismissRequest = { showHomeLayoutDialog = false },
+            containerColor = c.surface,
+            title = {
+                Text(
+                    text = if (isPolish) "Układ ekranu głównego" else "Home screen layout",
+                    style = t.titlePage,
+                    color = c.accent
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.cairn.meshcore.ui.theme.HomeLayoutStyle.entries.forEach { layout ->
+                        val selected = layout == activeLayout
+                        Surface(
+                            shape = RoundedCornerShape(CairnRadii.sm),
+                            color = if (selected) c.accentSoft else c.surfaceAlt,
+                            border = BorderStroke(1.5.dp, if (selected) c.accent else c.border),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(CairnRadii.sm))
+                                .clickable {
+                                    onSelectHomeLayout(layout.id)
+                                    showHomeLayoutDialog = false
+                                }
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = if (isPolish) layout.displayNamePl else layout.displayNameEn,
+                                    style = t.titleCard,
+                                    color = if (selected) c.accent else c.textPrimary
+                                )
+                                Text(
+                                    text = if (isPolish) layout.descPl else layout.descEn,
+                                    style = t.bodySmall,
+                                    color = c.textSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showHomeLayoutDialog = false }) {
+                    Text(if (isPolish) "Zamknij" else "Close", color = c.accent)
+                }
+            }
+        )
     }
 
     if (showLicensesDialog) {

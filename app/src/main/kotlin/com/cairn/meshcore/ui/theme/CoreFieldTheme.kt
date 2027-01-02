@@ -14,7 +14,44 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cairn.meshcore.R
 
+enum class HomeLayoutStyle(
+    val id: String,
+    val displayNamePl: String,
+    val displayNameEn: String,
+    val descPl: String,
+    val descEn: String
+) {
+    HUD(
+        id = "hud",
+        displayNamePl = "Tactical Field HUD",
+        displayNameEn = "Tactical Field HUD",
+        descPl = "Karta radia + 3 pigułki + Wzmianki + szeroki log",
+        descEn = "Hero radio card + 3 pills + Mentions + wide feed"
+    ),
+    BENTO(
+        id = "bento",
+        displayNamePl = "Bento Command Deck",
+        displayNameEn = "Bento Command Deck",
+        descPl = "Asymetryczny układ Bento z pierścieniem węzłów i zakładkami",
+        descEn = "Asymmetric Bento grid with node gauge & feed tabs"
+    ),
+    FEED(
+        id = "feed",
+        displayNamePl = "Telemetry Feed First",
+        displayNameEn = "Telemetry Feed First",
+        descPl = "Kompaktowy pasek statusu i dominujący strumień sieci",
+        descEn = "Compact status chips & dominant live mesh feed"
+    );
+
+    companion object {
+        fun fromId(id: String): HomeLayoutStyle = entries.firstOrNull { it.id == id } ?: HUD
+    }
+}
+
 enum class CairnThemeId(val id: String, val displayName: String, val subtitleEn: String, val subtitlePl: String) {
+    COREFIELD_OBSIDIAN("corefield_obsidian", "CoreField Obsidian", "Tactical HUD", "Taktyczny HUD"),
+    COREFIELD_BENTO("corefield_bento", "CoreField Bento", "Slate & Amber", "Grafit i bursztyn"),
+    COREFIELD_COCKPIT("corefield_cockpit", "CoreField Cockpit", "High-contrast", "Wysoki kontrast"),
     DARK("dark", "Dark", "Standard", "Standardowy"),
     NEON("neon", "Neon", "Glowing", "Neonowy"),
     LIGHT("light", "Light", "On white", "Jasny"),
@@ -60,6 +97,81 @@ data class CairnColors(
 
 object CairnPalettes {
     fun forId(id: CairnThemeId): CairnColors = when (id) {
+        CairnThemeId.COREFIELD_OBSIDIAN -> CairnColors(
+            themeId = id, isLight = false,
+            background = Color(0xFF0B1018),
+            surface = Color(0xFF131B26),
+            surfaceAlt = Color(0xFF192332),
+            border = Color(0xFF263448),
+            borderWidth = 1.dp,
+            textPrimary = Color(0xFFF1F5F9),
+            textSecondary = Color(0xFF94A3B8),
+            textDim = Color(0xFF64748B),
+            accent = Color(0xFF38BDF8),
+            accentSoft = Color(0xFF0E344D),
+            onAccent = Color(0xFF041724),
+            tabHome = Color(0xFF38BDF8),
+            tabChats = Color(0xFF3B82F6),
+            tabNodes = Color(0xFFA78BFA),
+            tabRadio = Color(0xFFF59E0B),
+            tabMap = Color(0xFF22C55E),
+            tabSettings = Color(0xFF94A3B8),
+            ok = Color(0xFF22C55E),
+            warn = Color(0xFFF59E0B),
+            danger = Color(0xFFEF4444),
+            magenta = Color(0xFFF472B6),
+            navBarBg = Color(0xFF080C13)
+        )
+        CairnThemeId.COREFIELD_BENTO -> CairnColors(
+            themeId = id, isLight = false,
+            background = Color(0xFF0E1116),
+            surface = Color(0xFF161B22),
+            surfaceAlt = Color(0xFF1F2630),
+            border = Color(0xFF2D3643),
+            borderWidth = 1.dp,
+            textPrimary = Color(0xFFF3F4F6),
+            textSecondary = Color(0xFF9CA3AF),
+            textDim = Color(0xFF6B7280),
+            accent = Color(0xFF06B6D4),
+            accentSoft = Color(0xFF0D3842),
+            onAccent = Color(0xFF04181D),
+            tabHome = Color(0xFF06B6D4),
+            tabChats = Color(0xFF38BDF8),
+            tabNodes = Color(0xFF34D399),
+            tabRadio = Color(0xFFF59E0B),
+            tabMap = Color(0xFF22C55E),
+            tabSettings = Color(0xFF9CA3AF),
+            ok = Color(0xFF22C55E),
+            warn = Color(0xFFF59E0B),
+            danger = Color(0xFFEF4444),
+            magenta = Color(0xFFEC4899),
+            navBarBg = Color(0xFF0A0D12)
+        )
+        CairnThemeId.COREFIELD_COCKPIT -> CairnColors(
+            themeId = id, isLight = false,
+            background = Color(0xFF090D12),
+            surface = Color(0xFF11161E),
+            surfaceAlt = Color(0xFF18202B),
+            border = Color(0xFF253040),
+            borderWidth = 1.dp,
+            textPrimary = Color(0xFFF8FAFC),
+            textSecondary = Color(0xFF94A3B8),
+            textDim = Color(0xFF64748B),
+            accent = Color(0xFF38BDF8),
+            accentSoft = Color(0xFF0C2E47),
+            onAccent = Color(0xFF04131E),
+            tabHome = Color(0xFF38BDF8),
+            tabChats = Color(0xFF60A5FA),
+            tabNodes = Color(0xFFC084FC),
+            tabRadio = Color(0xFFFBBF24),
+            tabMap = Color(0xFF10B981),
+            tabSettings = Color(0xFF94A3B8),
+            ok = Color(0xFF10B981),
+            warn = Color(0xFFFBBF24),
+            danger = Color(0xFFF87171),
+            magenta = Color(0xFFF472B6),
+            navBarBg = Color(0xFF06090D)
+        )
         CairnThemeId.DARK -> CairnColors(
             themeId = id, isLight = false,
             background = Color(0xFF000000),

@@ -10,7 +10,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
-import com.cairn.meshcore.CairnApp
+import com.cairn.meshcore.CoreFieldApp
 import com.cairn.meshcore.MainActivity
 import com.cairn.meshcore.R
 import kotlinx.coroutines.CoroutineScope
@@ -36,7 +36,7 @@ class MeshForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(NOTIFICATION_ID, buildNotification(getString(R.string.fg_title_disconnected), ""))
 
-        val app = application as CairnApp
+        val app = application as CoreFieldApp
         stateJob?.cancel()
         stateJob = scope.launch {
             app.sessionManager.state.collect { state ->

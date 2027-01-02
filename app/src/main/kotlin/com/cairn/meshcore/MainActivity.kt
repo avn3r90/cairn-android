@@ -112,7 +112,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         intent.getStringExtra("open_conversation_key")?.let { key ->
             pendingOpenConversationKey.value = key
-            (application as? CairnApp)?.sessionManager?.cancelNotificationForConversation(key)
+            (application as? CoreFieldApp)?.sessionManager?.cancelNotificationForConversation(key)
         }
         if (intent.getBooleanExtra(UpdateCheckWorker.EXTRA_OPEN_UPDATE_CHECK, false)) {
             pendingUpdateCheck.value = true
@@ -125,13 +125,13 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         intent?.getStringExtra("open_conversation_key")?.let { key ->
             pendingOpenConversationKey.value = key
-            (application as? CairnApp)?.sessionManager?.cancelNotificationForConversation(key)
+            (application as? CoreFieldApp)?.sessionManager?.cancelNotificationForConversation(key)
         }
         if (intent?.getBooleanExtra(UpdateCheckWorker.EXTRA_OPEN_UPDATE_CHECK, false) == true) {
             pendingUpdateCheck.value = true
         }
 
-        val app = application as CairnApp
+        val app = application as CoreFieldApp
 
         setContent {
             val windowSize = calculateWindowSizeClass(this)
@@ -231,7 +231,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun CairnRootContent(
     isWide: Boolean,
-    app: CairnApp,
+    app: CoreFieldApp,
     prefs: AppPreferences,
     session: com.cairn.meshcore.data.session.RadioSessionState,
     contacts: List<com.cairn.meshcore.data.local.ContactEntity>,
@@ -847,6 +847,7 @@ private fun CairnRootContent(
                     SubRoute.NONE -> when (selectedTab) {
                         CairnTab.HOME -> HomeScreen(
                             isWideScreen = isWide,
+                            layoutStyle = com.cairn.meshcore.ui.theme.HomeLayoutStyle.fromId(prefs.homeLayoutStyle),
                             session = session,
                             contacts = contacts,
                             recentMessages = messages,
@@ -1242,6 +1243,9 @@ private fun CairnRootContent(
                             onOpenRadioSettings = { subRoute = SubRoute.RADIO_SETTINGS },
                             onOpenRegions = { subRoute = SubRoute.REGIONS },
                             onOpenThemes = { subRoute = SubRoute.THEMES },
+                            onSelectHomeLayout = { style ->
+                                scope.launch { app.settingsDataStore.setHomeLayoutStyle(style) }
+                            },
                             onToggleLanguage = { tag ->
                                 scope.launch { app.settingsDataStore.setLanguageTag(tag) }
                             },

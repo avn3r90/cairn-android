@@ -24,7 +24,8 @@ data class SavedCompanionEntry(
 )
 
 data class AppPreferences(
-    val themeId: String = "dark",
+    val themeId: String = "corefield_obsidian",
+    val homeLayoutStyle: String = "hud",
     val languageTag: String = "pl",
     val autoReconnect: Boolean = true,
     val autoRetryEnabled: Boolean = false,
@@ -107,6 +108,7 @@ data class AppPreferences(
 class SettingsDataStore(private val context: Context) {
     private object Keys {
         val THEME_ID = stringPreferencesKey("theme_id")
+        val HOME_LAYOUT_STYLE = stringPreferencesKey("home_layout_style")
         val LANGUAGE_TAG = stringPreferencesKey("language_tag")
         val AUTO_RECONNECT = booleanPreferencesKey("auto_reconnect")
         val AUTO_RETRY = booleanPreferencesKey("auto_retry")
@@ -166,7 +168,8 @@ class SettingsDataStore(private val context: Context) {
 
     val preferences: Flow<AppPreferences> = context.dataStore.data.map { p ->
         AppPreferences(
-            themeId = p[Keys.THEME_ID] ?: "dark",
+            themeId = p[Keys.THEME_ID] ?: "corefield_obsidian",
+            homeLayoutStyle = p[Keys.HOME_LAYOUT_STYLE] ?: "hud",
             languageTag = p[Keys.LANGUAGE_TAG] ?: "pl",
             autoReconnect = p[Keys.AUTO_RECONNECT] ?: true,
             autoRetryEnabled = p[Keys.AUTO_RETRY] ?: false,
@@ -234,6 +237,10 @@ class SettingsDataStore(private val context: Context) {
 
     suspend fun setThemeId(themeId: String) {
         context.dataStore.edit { it[Keys.THEME_ID] = themeId }
+    }
+
+    suspend fun setHomeLayoutStyle(style: String) {
+        context.dataStore.edit { it[Keys.HOME_LAYOUT_STYLE] = style }
     }
 
     suspend fun setLanguageTag(tag: String) {

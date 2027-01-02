@@ -23,10 +23,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -88,6 +84,7 @@ import java.util.Locale
 @Composable
 fun HomeScreen(
     isWideScreen: Boolean,
+    layoutStyle: com.cairn.meshcore.ui.theme.HomeLayoutStyle = com.cairn.meshcore.ui.theme.HomeLayoutStyle.HUD,
     session: RadioSessionState,
     contacts: List<ContactEntity>,
     recentMessages: List<MessageEntity>,
@@ -108,7 +105,6 @@ fun HomeScreen(
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
     val s = LocalCairnStrings.current
-    val columns = if (isWideScreen) 3 else 2
     val isPolish = s.cardChats == "CZATY"
     var showPin by remember { mutableStateOf(false) }
     var showMentionsDialog by remember { mutableStateOf(false) }
@@ -130,440 +126,139 @@ fun HomeScreen(
     }
     val mentionsUnreadCount = remember(mentionsToMe) { mentionsToMe.count { !it.isRead } }
 
-    val density = LocalDensity.current
-    val gridState = rememberLazyGridState()
-    var containerBottomPx by remember { mutableFloatStateOf(0f) }
-    var trafficBottomPx by remember { mutableFloatStateOf(0f) }
+    val inRadioCount = remember(contacts) { contacts.count { !it.isLocalOnly } }
+    val localOnlyCount = remember(contacts) { contacts.count { it.isLocalOnly } }
+    val maxContacts = session.deviceInfo?.maxContacts?.takeIf { it > 0 }
+    val compCount = remember(contacts) {
+        contacts.count {
+            val tp = ContactType.fromCode(it.typeCode)
+            tp != ContactType.REPEATER && tp != ContactType.ROOM && tp != ContactType.SENSOR
+        }
+    }
+    val rptCount = remember(contacts) { contacts.count { ContactType.fromCode(it.typeCode) == ContactType.REPEATER } }
+    val roomCount = remember(contacts) { contacts.count { ContactType.fromCode(it.typeCode) == ContactType.ROOM } }
+    val sensCount = remember(contacts) { contacts.count { ContactType.fromCode(it.typeCode) == ContactType.SENSOR } }
 
-    BoxWithConstraints(
+    val onCycleAdvertSort: () -> Unit = {
+        val values = NodeSort.entries
+        val next = values[(nodeFilterState.sort.ordinal + 1) % values.size]
+        onUpdateNodeFilter(nodeFilterState.copy(sort = next))
+    }
+
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(c.background)
-            .onGloballyPositioned { coords ->
-                val b = coords.positionInRoot().y + coords.size.height
-                if (abs(b - containerBottomPx) > 1f) containerBottomPx = b
-            }
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        val fallbackHeight = (maxHeight - if (isWideScreen) 370.dp else 486.dp).coerceAtLeast(136.dp)
-        val advertsHeight = if (containerBottomPx > 0f && trafficBottomPx > 0f) {
-            val spacingPx = with(density) { (8.dp + 10.dp).toPx() }
-            val remDp = with(density) { (containerBottomPx - trafficBottomPx - spacingPx).toDp() }
-            remDp.coerceAtLeast(136.dp)
-        } else {
-            fallbackHeight
-        }
-
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(columns),
-            state = gridState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-        // Connect prompt (telemetry strip removed as redundant with Radio LoRa card)
         if (!session.isConnected) {
-            item(span = { GridItemSpan(columns) }) {
-                CairnCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    isActive = true,
-                    accentOverride = c.accent,
-                    onClick = onOpenConnect
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(text = s.connectAction, style = t.titleCard, color = c.accent)
-                            Text(text = s.connectRadioPrompt, style = t.bodySmall, color = c.textSecondary)
-                        }
-                        Text(text = "›", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = c.accent)
-                    }
-                }
-            }
-        }
-
-        // 1. Battery
-        item {
             CairnCard(
-                modifier = Modifier.fillMaxWidth().height(108.dp),
-                onClick = onOpenBatterySettings
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(CairnIcons.Power, null, tint = c.ok, modifier = Modifier.size(16.dp))
-                    Text(text = s.cardBattery, style = t.labelCaps, color = c.textSecondary)
-                }
-                Spacer(Modifier.height(2.dp))
-                val pctStr = session.batteryPercent?.let { "$it%" } ?: "--%"
-                val mvStr = session.battery?.let { "${"%.2f".format(it.batteryVolts)} V" } ?: s.noData
-                Text(text = pctStr, style = t.metricLarge, color = c.textPrimary)
-                Text(text = mvStr, style = t.monoData, color = c.textSecondary)
-                Spacer(Modifier.weight(1f))
-                BatterySparkline(
-                    samples = batteryHistory,
-                    lineColor = c.ok,
-                    modifier = Modifier.fillMaxWidth().height(16.dp)
-                )
-            }
-        }
-
-        // 2. Mentions (up to 5 latest messages directed to me)
-        item {
-            CairnCard(
-                modifier = Modifier.fillMaxWidth().height(108.dp),
-                onClick = {
-                    if (mentionsToMe.isNotEmpty()) {
-                        showMentionsDialog = true
-                    } else {
-                        onNavigateTab(CairnTab.CHATS)
-                    }
-                }
+                modifier = Modifier.fillMaxWidth(),
+                isActive = true,
+                accentOverride = c.accent,
+                onClick = onOpenConnect
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(CairnIcons.Chat, null, tint = c.tabChats, modifier = Modifier.size(16.dp))
-                        Text(
-                            text = if (isPolish) "WZMIANKI" else "MENTIONS",
-                            style = t.labelCaps,
-                            color = c.textSecondary
-                        )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(text = s.connectAction, style = t.titleCard, color = c.accent)
+                        Text(text = s.connectRadioPrompt, style = t.bodySmall, color = c.textSecondary)
                     }
-                    if (mentionsUnreadCount > 0) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(CairnRadii.pill))
-                                .background(c.ok)
-                                .padding(horizontal = 6.dp, vertical = 1.dp)
-                        ) {
-                            Text(
-                                text = mentionsUnreadCount.toString(),
-                                style = t.monoData.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                                color = c.onAccent
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(3.dp))
-                if (mentionsToMe.isEmpty()) {
-                    Text(
-                        text = if (isPolish) "Brak wzmianek" else "No mentions",
-                        style = t.bodySmall,
-                        color = c.textDim
-                    )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        mentionsToMe.take(4).forEach { msg ->
-                            val rawSender = msg.senderName?.takeIf { it.isNotBlank() } ?: msg.conversationKey.take(6)
-                            val shortSender = if (rawSender.length > 9) rawSender.take(8) + "…" else rawSender
-                            val cleanedBody = remember(msg.text, selfNick) {
-                                var txt = msg.text.trim()
-                                if (selfNick.isNotEmpty()) {
-                                    txt = txt.replace("@[$selfNick]", "", ignoreCase = true)
-                                        .replace("@$selfNick", "", ignoreCase = true)
-                                        .trimStart(' ', ':', ',', '-', '>')
-                                }
-                                txt.ifEmpty { msg.text.trim() }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "$shortSender:",
-                                    style = t.bodySmall.copy(
-                                        fontSize = 10.5.sp,
-                                        lineHeight = 14.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    ),
-                                    color = if (!msg.isRead) c.accent else c.tabChats,
-                                    maxLines = 1
-                                )
-                                Text(
-                                    text = cleanedBody,
-                                    style = t.bodySmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
-                                    color = if (!msg.isRead) c.accent else c.textPrimary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-                    }
+                    Text(text = "›", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = c.accent)
                 }
             }
         }
 
-        // 3. Nodes
-        item {
-            val compCount = remember(contacts) {
-                contacts.count {
-                    val tp = ContactType.fromCode(it.typeCode)
-                    tp != ContactType.REPEATER && tp != ContactType.ROOM && tp != ContactType.SENSOR
-                }
-            }
-            val rptCount = remember(contacts) {
-                contacts.count { ContactType.fromCode(it.typeCode) == ContactType.REPEATER }
-            }
-            val roomCount = remember(contacts) {
-                contacts.count { ContactType.fromCode(it.typeCode) == ContactType.ROOM }
-            }
-            val sensCount = remember(contacts) {
-                contacts.count { ContactType.fromCode(it.typeCode) == ContactType.SENSOR }
-            }
-            CairnCard(
-                modifier = Modifier.fillMaxWidth().height(108.dp),
-                onClick = { onNavigateTab(CairnTab.NODES) }
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(CairnIcons.Nodes, null, tint = c.tabNodes, modifier = Modifier.size(16.dp))
-                        Text(text = s.cardNodes, style = t.labelCaps, color = c.textSecondary)
-                    }
-                    if (session.newAdvertCount > 0) {
-                        Text(text = "+${session.newAdvertCount}", style = t.monoData, color = c.magenta)
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-                val maxContacts = session.deviceInfo?.maxContacts?.takeIf { it > 0 }
-                val inRadioCount = remember(contacts) { contacts.count { !it.isLocalOnly } }
-                val localOnlyCount = remember(contacts) { contacts.count { it.isLocalOnly } }
-                Row(
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(text = inRadioCount.toString(), style = t.metricLarge, color = c.textPrimary)
-                    if (maxContacts != null) {
-                        Text(
-                            text = "/$maxContacts",
-                            style = t.monoData.copy(fontSize = 11.sp),
-                            color = c.textDim,
-                            modifier = Modifier.padding(bottom = 4.dp)
-                        )
-                    }
-                    if (localOnlyCount > 0) {
-                        Text(
-                            text = if (isPolish) "+$localOnlyCount lok." else "+$localOnlyCount loc.",
-                            style = t.monoData.copy(fontSize = 10.sp),
-                            color = c.accent,
-                            modifier = Modifier.padding(bottom = 4.dp)
-                        )
-                    }
-                }
-                Spacer(Modifier.height(2.dp))
-                val statStyle = t.monoData.copy(fontSize = 10.sp, lineHeight = 13.sp, fontWeight = FontWeight.Medium)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "COMP $compCount",
-                        style = statStyle,
-                        color = c.tabNodes,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "RPT $rptCount",
-                        style = statStyle,
-                        color = c.warn,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "ROOM $roomCount",
-                        style = statStyle,
-                        color = c.tabChats,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "SENS $sensCount",
-                        style = statStyle,
-                        color = c.ok,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-
-        // 4. Radio LoRa
-        item {
-            CairnCard(
-                modifier = Modifier.fillMaxWidth().height(108.dp),
-                onClick = onOpenQuickPanel
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(CairnIcons.Radio, null, tint = c.tabRadio, modifier = Modifier.size(16.dp))
-                    Text(text = s.cardRadio, style = t.labelCaps, color = c.textSecondary)
-                }
-                Spacer(Modifier.height(4.dp))
-                val freq = session.selfInfo?.let { "${"%.3f".format(it.freqMHz)}" } ?: "---.---"
-                Text(text = freq, style = t.metricLarge, color = c.textPrimary)
-                val radioLine = session.selfInfo?.let { "${it.txPowerDbm} dBm · SF${it.sf} · CR${it.cr}" } ?: s.noData
-                val snrLine = session.radioStats?.let { "RSSI ${it.lastRssiDbm} · SNR ${"%.1f".format(it.lastSnrDb)}" } ?: ""
-                Text(text = radioLine, style = t.monoData, color = c.textSecondary)
-                if (snrLine.isNotEmpty()) {
-                    Text(text = snrLine, style = t.monoData, color = c.accent)
-                }
-            }
-        }
-
-        // 5. GPS Fix
-        item {
-            CairnCard(
-                modifier = Modifier.fillMaxWidth().height(108.dp),
-                onClick = { showGpsFixDialog = true }
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(CairnIcons.MapGps, null, tint = c.tabMap, modifier = Modifier.size(16.dp))
-                    Text(text = s.cardGps, style = t.labelCaps, color = c.textSecondary)
-                }
-                Spacer(Modifier.height(4.dp))
-                val lat = session.selfInfo?.latitude
-                val lon = session.selfInfo?.longitude
-                val hasPos = lat != null && lon != null && (lat != 0.0 || lon != 0.0)
-                Text(
-                    text = if (hasPos) "GPS Fix" else "--",
-                    style = t.metricLarge,
-                    color = if (hasPos) c.ok else c.textDim
-                )
-                if (hasPos) {
-                    Text(text = "${"%.4f".format(lat)}° N", style = t.monoData, color = c.textSecondary)
-                    Text(text = "${"%.4f".format(lon)}° E", style = t.monoData, color = c.textSecondary)
-                } else {
-                    Text(text = s.noData, style = t.bodySmall, color = c.textDim)
-                }
-            }
-        }
-
-        // 6. Connection
-        item {
-            val pin = session.deviceInfo?.blePin?.takeIf { it > 0 }
-            CairnCard(
-                modifier = Modifier.fillMaxWidth().height(108.dp),
-                onClick = {
-                    if (pin != null) showPin = !showPin else onOpenConnect()
-                }
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(CairnIcons.Wifi, null, tint = c.accent, modifier = Modifier.size(16.dp))
-                        Text(text = s.cardConnection, style = t.labelCaps, color = c.textSecondary)
-                    }
-                    Text(
-                        text = "›",
-                        style = t.titleCard,
-                        color = c.accent,
-                        modifier = Modifier.clickable { onOpenConnect() }.padding(horizontal = 4.dp)
-                    )
-                }
-                Spacer(Modifier.height(2.dp))
-                val statusLabel = if (session.isConnected) s.connected else s.disconnected
-                Text(
-                    text = statusLabel,
-                    style = t.titleCard,
-                    color = if (session.isConnected) c.ok else c.textSecondary
-                )
-                Text(
-                    text = session.deviceInfo?.manufacturerName?.ifBlank { session.transportType?.name ?: "" }
-                        ?: (session.transportType?.name ?: "BLE / USB / TCP"),
-                    style = t.bodySmall,
-                    color = c.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (pin != null) {
-                    Text(
-                        text = if (showPin) "PIN: $pin" else "PIN: ******",
-                        style = t.monoData,
-                        color = c.accent
-                    )
-                }
-            }
-        }
-
-        // 7. Live Traffic Log
-        item(span = { GridItemSpan(columns) }) {
-            val latest = recentPackets.firstOrNull()
-            CairnCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onGloballyPositioned { coords ->
-                        if (gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0) {
-                            val b = coords.positionInRoot().y + coords.size.height
-                            if (abs(b - trafficBottomPx) > 1f) trafficBottomPx = b
-                        }
-                    },
-                onClick = { onNavigateTab(CairnTab.NODES) }
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(text = s.cardTraffic, style = t.labelCaps, color = c.warn)
-                    Text(
-                        text = "${recentPackets.size} pkt",
-                        style = t.monoData,
-                        color = c.accent
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                if (latest == null) {
-                    Text(text = s.noData, style = t.bodySmall, color = c.textDim)
-                } else {
-                    Text(
-                        text = "${latest.summary} · ${latest.hopCount} skoków · RSSI ${latest.rssiDbm} dBm · SNR ${"%.2f".format(latest.snrDb)} dB",
-                        style = t.monoData,
-                        color = c.textPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        }
-
-        // 8. Recent Adverts (ADV) adaptive bottom tile filling down to bottom nav bar
-        item(span = { GridItemSpan(columns) }) {
-            RecentAdvertsTile(
+        when (layoutStyle) {
+            com.cairn.meshcore.ui.theme.HomeLayoutStyle.HUD -> HomeHudLayout(
+                session = session,
                 contacts = contacts,
-                filterState = nodeFilterState,
-                onCycleSort = {
-                    val values = NodeSort.entries
-                    val next = values[(nodeFilterState.sort.ordinal + 1) % values.size]
-                    onUpdateNodeFilter(nodeFilterState.copy(sort = next))
+                recentPackets = recentPackets,
+                mentionsToMe = mentionsToMe,
+                mentionsUnreadCount = mentionsUnreadCount,
+                selfNick = selfNick,
+                inRadioCount = inRadioCount,
+                localOnlyCount = localOnlyCount,
+                maxContacts = maxContacts,
+                showPin = showPin,
+                onTogglePin = { showPin = !showPin },
+                nodeFilterState = nodeFilterState,
+                onCycleAdvertSort = onCycleAdvertSort,
+                isPolish = isPolish,
+                onOpenConnect = onOpenConnect,
+                onOpenQuickPanel = onOpenQuickPanel,
+                onOpenBatterySettings = onOpenBatterySettings,
+                onOpenGpsFix = { showGpsFixDialog = true },
+                onOpenMentions = {
+                    if (mentionsToMe.isNotEmpty()) showMentionsDialog = true else onNavigateTab(CairnTab.CHATS)
                 },
-                isPolish = s.cardChats == "CZATY",
-                modifier = Modifier.fillMaxWidth().height(advertsHeight),
-                onClick = { onNavigateTab(CairnTab.NODES) }
+                onOpenNodes = { onNavigateTab(CairnTab.NODES) },
+                onOpenSpectrum = onOpenSpectrum,
+                modifier = Modifier.weight(1f)
+            )
+            com.cairn.meshcore.ui.theme.HomeLayoutStyle.BENTO -> HomeBentoLayout(
+                session = session,
+                contacts = contacts,
+                recentPackets = recentPackets,
+                batteryHistory = batteryHistory,
+                mentionsToMe = mentionsToMe,
+                mentionsUnreadCount = mentionsUnreadCount,
+                selfNick = selfNick,
+                inRadioCount = inRadioCount,
+                localOnlyCount = localOnlyCount,
+                maxContacts = maxContacts,
+                compCount = compCount,
+                rptCount = rptCount,
+                roomCount = roomCount,
+                sensCount = sensCount,
+                showPin = showPin,
+                onTogglePin = { showPin = !showPin },
+                nodeFilterState = nodeFilterState,
+                onCycleAdvertSort = onCycleAdvertSort,
+                isPolish = isPolish,
+                onOpenConnect = onOpenConnect,
+                onOpenQuickPanel = onOpenQuickPanel,
+                onOpenBatterySettings = onOpenBatterySettings,
+                onOpenGpsFix = { showGpsFixDialog = true },
+                onOpenMentions = {
+                    if (mentionsToMe.isNotEmpty()) showMentionsDialog = true else onNavigateTab(CairnTab.CHATS)
+                },
+                onOpenNodes = { onNavigateTab(CairnTab.NODES) },
+                onOpenSpectrum = onOpenSpectrum,
+                modifier = Modifier.weight(1f)
+            )
+            com.cairn.meshcore.ui.theme.HomeLayoutStyle.FEED -> HomeFeedLayout(
+                session = session,
+                contacts = contacts,
+                recentPackets = recentPackets,
+                mentionsToMe = mentionsToMe,
+                mentionsUnreadCount = mentionsUnreadCount,
+                selfNick = selfNick,
+                inRadioCount = inRadioCount,
+                localOnlyCount = localOnlyCount,
+                maxContacts = maxContacts,
+                showPin = showPin,
+                onTogglePin = { showPin = !showPin },
+                nodeFilterState = nodeFilterState,
+                onCycleAdvertSort = onCycleAdvertSort,
+                isPolish = isPolish,
+                onOpenConnect = onOpenConnect,
+                onOpenQuickPanel = onOpenQuickPanel,
+                onOpenBatterySettings = onOpenBatterySettings,
+                onOpenGpsFix = { showGpsFixDialog = true },
+                onOpenMentions = {
+                    if (mentionsToMe.isNotEmpty()) showMentionsDialog = true else onNavigateTab(CairnTab.CHATS)
+                },
+                onOpenNodes = { onNavigateTab(CairnTab.NODES) },
+                onOpenSpectrum = onOpenSpectrum,
+                modifier = Modifier.weight(1f)
             )
         }
     }
-    }
-
     if (showMentionsDialog) {
         val timeFmt = remember { java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()) }
         androidx.compose.material3.AlertDialog(
@@ -861,7 +556,7 @@ private fun GpsFixDialog(
 }
 
 @Composable
-private fun RecentAdvertsTile(
+internal fun RecentAdvertsTile(
     contacts: List<ContactEntity>,
     filterState: NodeFilterState,
     onCycleSort: () -> Unit,
@@ -1068,7 +763,7 @@ private fun RecentAdvertsTile(
 }
 
 @Composable
-private fun BatterySparkline(
+internal fun BatterySparkline(
     samples: List<BatterySampleEntity>,
     lineColor: androidx.compose.ui.graphics.Color,
     modifier: Modifier = Modifier

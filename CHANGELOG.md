@@ -2,6 +2,17 @@
 
 Wszystkie istotne zmiany w projekcie **CoreField** (wcześniej `cairn-android`) są dokumentowane w tym pliku.
 
+## [0.0.58] - 2027-01-02
+### Dodano
+- **3 nowe układy ekranu głównego** (zastępujące dotychczasową siatkę 2×3, z wyborem w *Ustawienia → Wygląd i język → Układ ekranu głównego*):
+  - **Tactical Field HUD** *(domyślny)*: karta instrumentu **RADIO LoRa** z widmem i statusem połączenia/PIN, 3-kolumnowy pasek (*Bateria*, *Węzły*, *GPS FIX*), *Wzmianki*, *Log ruchu* i *Ostatnie adverty*.
+  - **Bento Command Deck**: asymetryczny układ Bento z pierścieniem zapełnienia pamięci węzłów (`inRadio/max` + `+N lok.`), *Baterią* ze sparklinem, *GPS FIX*, paskiem radia oraz przełącznikiem **`[ Ostatnie adverty | Log na żywo ]`**.
+  - **Telemetry Feed First**: kompaktowe pigułki statusu u góry, pasek połączenia, *Wzmianki* i dominujący **Strumień sieci (Adverty & Pakiety)** na dole ekranu.
+- **3 nowe motywy kolorystyczne CoreField**: *CoreField Obsidian*, *CoreField Bento* oraz *CoreField Cockpit* (obejmujące całą aplikację, w tym rozmowy, mapę, węzły i ustawienia).
+
+### Zmieniono
+- Przemianowano pliki źródłowe `Cairn*.kt` na `CoreField*.kt` (`CoreFieldApp.kt`, `CoreFieldCard.kt`, `CoreFieldIcons.kt`, `CoreFieldStatusBar.kt`, `CoreFieldStrings.kt`, `CoreFieldTheme.kt`) oraz klasę `CairnApp` na `CoreFieldApp`.
+
 ## [0.0.57] - 2027-01-02
 ### Dodano
 - **Lokalne archiwum kontaktów (30 dni)** w *Ustawienia → Zasilanie, dane i sieć* (domyślnie włączone): kontakty wypadające z pamięci radia pozostają w bazie telefonu, na mapie i w rozwiązywaniu tras przez 30 dni (ulubione `★` są chronione).

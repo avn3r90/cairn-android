@@ -67,11 +67,11 @@ class MainUiTest {
                 )
             }
         }
+        composeRule.onNodeWithText("CoreField Obsidian").assertIsDisplayed()
+        composeRule.onNodeWithText("CoreField Bento").assertIsDisplayed()
+        composeRule.onNodeWithText("CoreField Cockpit").assertIsDisplayed()
         composeRule.onNodeWithText("Dark").assertIsDisplayed()
         composeRule.onNodeWithText("Sunlight").assertIsDisplayed()
-        composeRule.onNodeWithText("Night").assertIsDisplayed()
-        composeRule.onNodeWithText("Neon").assertIsDisplayed()
-        composeRule.onNodeWithText("Cartoon").assertIsDisplayed()
     }
 
     @Test

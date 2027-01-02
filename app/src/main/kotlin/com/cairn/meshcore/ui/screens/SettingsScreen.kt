@@ -182,17 +182,6 @@ fun SettingsScreen(
         }
 
         item {
-            SettingsMenuRow(
-                icon = CairnIcons.Palette,
-                iconTint = c.tabNodes,
-                title = s.settingsAppearance,
-                subtitle = "${s.themeTitle}: ${c.themeId.displayName}",
-                subtitleColor = c.accent,
-                onClick = onOpenThemes
-            )
-        }
-
-        item {
             val activeLayout = com.cairn.meshcore.ui.theme.HomeLayoutStyle.fromId(prefs.homeLayoutStyle)
             SettingsMenuRow(
                 icon = CairnIcons.Home,
@@ -201,6 +190,17 @@ fun SettingsScreen(
                 subtitle = if (isPolish) activeLayout.displayNamePl else activeLayout.displayNameEn,
                 subtitleColor = c.accent,
                 onClick = { showHomeLayoutDialog = true }
+            )
+        }
+
+        item {
+            SettingsMenuRow(
+                icon = CairnIcons.Palette,
+                iconTint = c.tabNodes,
+                title = s.settingsAppearance,
+                subtitle = c.themeId.displayName,
+                subtitleColor = c.accent,
+                onClick = onOpenThemes
             )
         }
 

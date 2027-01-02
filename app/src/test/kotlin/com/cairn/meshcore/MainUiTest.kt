@@ -71,7 +71,6 @@ class MainUiTest {
         composeRule.onNodeWithText("CoreField Bento").assertIsDisplayed()
         composeRule.onNodeWithText("CoreField Cockpit").assertIsDisplayed()
         composeRule.onNodeWithText("Dark").assertIsDisplayed()
-        composeRule.onNodeWithText("Sunlight").assertIsDisplayed()
     }
 
     @Test

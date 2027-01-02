@@ -2,6 +2,11 @@
 
 Wszystkie istotne zmiany w projekcie **CoreField** (wcześniej `cairn-android`) są dokumentowane w tym pliku.
 
+## [0.0.59] - 2027-01-02
+### Zmieniono
+- Przeniesiono **Układ ekranu głównego** na pierwszą pozycję w sekcji *Ustawienia → Wygląd i język* (nad wyborem motywu).
+- Przemianowano pozycję *Wygląd* na **Motyw** (*Theme* w wersji EN), a napis *Motyw CAIRN* / *CAIRN Theme* na **Motyw CoreField** / **CoreField Theme**.
+
 ## [0.0.58] - 2027-01-02
 ### Dodano
 - **3 nowe układy ekranu głównego** (zastępujące dotychczasową siatkę 2×3, z wyborem w *Ustawienia → Wygląd i język → Układ ekranu głównego*):

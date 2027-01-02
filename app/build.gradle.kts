@@ -13,8 +13,8 @@ android {
         applicationId = "com.corefield.meshcore"
         minSdk = 26
         targetSdk = 34
-        versionCode = 59
-        versionName = "0.0.59"
+        versionCode = 60
+        versionName = "0.0.60"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

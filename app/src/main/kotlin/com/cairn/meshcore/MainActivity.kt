@@ -368,6 +368,7 @@ private fun CairnRootContent(
     var focusedMapContactKey by remember { mutableStateOf<String?>(null) }
     var highlightedMapRoute by remember { mutableStateOf<MessageRoutePreview?>(null) }
     var mapReturnTab by remember { mutableStateOf<CairnTab?>(null) }
+    var selectedRegionKey by remember { mutableStateOf<String?>(null) }
     var adminTargetContact by remember { mutableStateOf<com.cairn.meshcore.data.local.ContactEntity?>(null) }
     var inspectedMentionContact by remember { mutableStateOf<com.cairn.meshcore.data.local.ContactEntity?>(null) }
     var targetScrollMessageId by remember { mutableStateOf<String?>(null) }
@@ -468,6 +469,7 @@ private fun CairnRootContent(
 
     BackHandler(enabled = subRoute != SubRoute.NONE || activeConversation != null || selectedTab != CairnTab.HOME) {
         when {
+            subRoute == SubRoute.REGIONS && selectedRegionKey != null -> selectedRegionKey = null
             subRoute != SubRoute.NONE -> subRoute = SubRoute.NONE
             selectedTab == CairnTab.MAP && mapReturnTab != null -> {
                 selectedTab = mapReturnTab!!
@@ -489,7 +491,10 @@ private fun CairnRootContent(
         SubRoute.RADIO_SETTINGS -> if (isPolish) "Ustawienia radia" else "Radio settings"
         SubRoute.REPEATER_ADMIN -> adminTargetContact?.name ?: "Admin"
         SubRoute.SPECTRUM -> "Spectrum"
-        SubRoute.REGIONS -> if (isPolish) "Regiony" else "Regions"
+        SubRoute.REGIONS -> {
+            val base = if (isPolish) "Regiony" else "Regions"
+            if (selectedRegionKey != null) "$base · $selectedRegionKey" else base
+        }
         SubRoute.NOTIFICATIONS -> if (isPolish) "Powiadomienia" else "Notifications"
         SubRoute.NONE -> when {
             selectedTab == CairnTab.CHATS && activeConversation != null -> activeConversation.title
@@ -518,6 +523,7 @@ private fun CairnRootContent(
             onAntennaClick = { showZeroHopSheet = true },
             onBackClick = {
                 when {
+                    subRoute == SubRoute.REGIONS && selectedRegionKey != null -> selectedRegionKey = null
                     subRoute != SubRoute.NONE -> subRoute = SubRoute.NONE
                     selectedTab == CairnTab.MAP && mapReturnTab != null -> {
                         selectedTab = mapReturnTab!!
@@ -811,6 +817,8 @@ private fun CairnRootContent(
                             defaultRegion = prefs.defaultFloodScope,
                             channels = channels,
                             isPolish = isPolish,
+                            selectedRegion = selectedRegionKey,
+                            onSelectRegion = { selectedRegionKey = it },
                             onAddRegion = { region ->
                                 scope.launch {
                                     app.settingsDataStore.setSavedRegions(savedRegions + region)

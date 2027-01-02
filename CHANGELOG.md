@@ -2,6 +2,13 @@
 
 Wszystkie istotne zmiany w projekcie **CoreField** (wcześniej `cairn-android`) są dokumentowane w tym pliku.
 
+## [0.0.60] - 2027-01-02
+### Zmieniono
+- **Wskaźnik aktywności advertów (`MiniSpectrumBars`)** w karcie *RADIO LoRa* (układ HUD): pokazuje **20 ostatnich advertów** z kolorami według typu węzła (`REP`, `COMP`, `ROOM`, `SENS`) i wysokością słupka zależną od liczby skoków (`0h` najwyższy), wyrównany do górnej części karty.
+
+### Naprawiono
+- **Nawigacja wstecz w Regionach**: powrót z widoku przypisanych kanałów regionu cofa teraz najpierw do listy regionów, a dopiero kolejne cofnięcie wraca do *Ustawień*; usunięto także zdublowany przycisk `< Regiony` wewnątrz karty szczegółów.
+
 ## [0.0.59] - 2027-01-02
 ### Zmieniono
 - Przeniesiono **Układ ekranu głównego** na pierwszą pozycję w sekcji *Ustawienia → Wygląd i język* (nad wyborem motywu).

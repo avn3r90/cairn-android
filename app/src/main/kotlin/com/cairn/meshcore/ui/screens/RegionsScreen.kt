@@ -51,12 +51,13 @@ fun RegionsScreen(
     onAddRegion: (String) -> Unit,
     onRemoveRegion: (String) -> Unit,
     onSetDefaultRegion: (String) -> Unit,
-    onAssignChannelRegion: (channelIndex: Int, region: String?) -> Unit
+    onAssignChannelRegion: (channelIndex: Int, region: String?) -> Unit,
+    selectedRegion: String? = null,
+    onSelectRegion: (String?) -> Unit = {}
 ) {
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
     var newRegion by remember { mutableStateOf("") }
-    var selectedRegion by remember { mutableStateOf<String?>(null) }
 
     // Include any region currently assigned to a channel even if not yet in savedRegions
     val allRegions = remember(savedRegions, channels, defaultRegion) {
@@ -91,20 +92,19 @@ fun RegionsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(CairnRadii.sm))
-                                .clickable { selectedRegion = null }
-                                .padding(vertical = 4.dp, horizontal = 2.dp)
-                        ) {
-                            Text(text = "‹", style = t.titlePage, color = c.accent)
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(
-                                text = if (isPolish) "Regiony" else "Regions",
-                                style = t.bodySmall,
-                                color = c.textSecondary
+                                text = activeRegion,
+                                style = t.titlePage,
+                                color = if (isDefault) c.accent else c.textPrimary
                             )
+                            if (isDefault) {
+                                Text(
+                                    text = if (isPolish) "Domyślny region radia" else "Default radio region",
+                                    style = t.monoData,
+                                    color = c.accent
+                                )
+                            }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Surface(
@@ -132,7 +132,7 @@ fun RegionsScreen(
                                     .clip(RoundedCornerShape(CairnRadii.sm))
                                     .clickable {
                                         onRemoveRegion(activeRegion)
-                                        selectedRegion = null
+                                        onSelectRegion(null)
                                     }
                             ) {
                                 Text(
@@ -143,19 +143,6 @@ fun RegionsScreen(
                                 )
                             }
                         }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = activeRegion,
-                        style = t.titlePage,
-                        color = if (isDefault) c.accent else c.textPrimary
-                    )
-                    if (isDefault) {
-                        Text(
-                            text = if (isPolish) "Domyślny region radia" else "Default radio region",
-                            style = t.monoData,
-                            color = c.accent
-                        )
                     }
                 }
             }
@@ -332,7 +319,7 @@ fun RegionsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     isActive = isDefault,
                     accentOverride = if (isDefault) c.accent else c.border,
-                    onClick = { selectedRegion = region }
+                    onClick = { onSelectRegion(region) }
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),

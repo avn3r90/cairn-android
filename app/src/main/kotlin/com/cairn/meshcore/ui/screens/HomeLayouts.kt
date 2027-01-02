@@ -93,7 +93,7 @@ internal fun HomeHudLayout(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.Top
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -103,27 +103,30 @@ internal fun HomeHudLayout(
                     Spacer(Modifier.height(2.dp))
                     val freq = session.selfInfo?.let { "${"%.3f".format(it.freqMHz)} MHz" } ?: "---.--- MHz"
                     Text(text = freq, style = t.metricLarge, color = c.textPrimary)
-                    val radioLine = session.selfInfo?.let {
-                        "${it.txPowerDbm} dBm · SF${it.sf} · CR${it.cr}"
-                    } ?: s.noData
-                    val rfStats = session.radioStats?.let {
-                        " · RSSI ${it.lastRssiDbm} · SNR ${"%.1f".format(it.lastSnrDb)}"
-                    } ?: ""
-                    Text(
-                        text = radioLine + rfStats,
-                        style = t.monoData,
-                        color = c.accent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
                 MiniSpectrumBars(
-                    snrDb = session.radioStats?.lastSnrDb?.toFloat() ?: 6f,
-                    accent = c.accent,
-                    ok = c.ok,
-                    modifier = Modifier.width(56.dp).height(32.dp)
+                    recentContacts = contacts,
+                    fallbackColor = c.textDim,
+                    warnColor = c.warn,
+                    chatColor = c.tabChats,
+                    nodeColor = c.tabNodes,
+                    okColor = c.ok,
+                    modifier = Modifier.padding(top = 4.dp).width(92.dp).height(26.dp)
                 )
             }
+            val radioLine = session.selfInfo?.let {
+                "${it.txPowerDbm} dBm · SF${it.sf} · CR${it.cr}"
+            } ?: s.noData
+            val rfStats = session.radioStats?.let {
+                " · RSSI ${it.lastRssiDbm} · SNR ${"%.1f".format(it.lastSnrDb)}"
+            } ?: ""
+            Text(
+                text = radioLine + rfStats,
+                style = t.monoData,
+                color = c.accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             Spacer(Modifier.height(6.dp))
             Row(
                 modifier = Modifier
@@ -1026,22 +1029,54 @@ private fun StatusChipPill(
 
 @Composable
 private fun MiniSpectrumBars(
-    snrDb: Float,
-    accent: Color,
-    ok: Color,
+    recentContacts: List<ContactEntity>,
+    fallbackColor: Color,
+    warnColor: Color,
+    chatColor: Color,
+    nodeColor: Color,
+    okColor: Color,
     modifier: Modifier = Modifier
 ) {
+    val nowSec = System.currentTimeMillis() / 1000L
+    val barsData = remember(recentContacts) {
+        recentContacts
+            .sortedByDescending { GeoHelpers.resolveContactLastSeen(it, nowSec) }
+            .take(20)
+            .reversed()
+    }
     Canvas(modifier = modifier) {
-        val bars = 10
+        val bars = 20
         val barW = size.width / (bars * 1.6f)
         val gap = barW * 0.6f
-        val norm = ((snrDb + 15f) / 30f).coerceIn(0.25f, 1f)
-        val heights = listOf(0.35f, 0.55f, 0.42f, 0.85f, 0.68f, 0.95f, 0.72f, 0.50f, 0.62f, 0.38f)
         for (i in 0 until bars) {
-            val h = size.height * heights[i] * norm
+            val node = barsData.getOrNull(i)
+            val frac = if (node == null) {
+                0.28f
+            } else if (node.outPathLen == 0xFF) {
+                0.48f
+            } else {
+                when (node.outPathLen and 0x3F) {
+                    0 -> 1.0f
+                    1 -> 0.85f
+                    2 -> 0.70f
+                    3 -> 0.55f
+                    else -> 0.40f
+                }
+            }
+            val barColor = if (node == null) {
+                fallbackColor.copy(alpha = 0.35f)
+            } else {
+                when (ContactType.fromCode(node.typeCode)) {
+                    ContactType.REPEATER -> warnColor
+                    ContactType.ROOM -> chatColor
+                    ContactType.SENSOR -> okColor
+                    else -> nodeColor
+                }
+            }
+            val h = size.height * frac
             val x = i * (barW + gap)
             drawRoundRect(
-                color = if (i in 3..6) ok else accent,
+                color = barColor,
                 topLeft = androidx.compose.ui.geometry.Offset(x, size.height - h),
                 size = androidx.compose.ui.geometry.Size(barW, h),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW / 2f, barW / 2f)

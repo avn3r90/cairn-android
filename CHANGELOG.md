@@ -2,6 +2,20 @@
 
 Wszystkie istotne zmiany w projekcie **CoreField** (wcześniej `cairn-android`) są dokumentowane w tym pliku.
 
+## [0.0.61] - 2027-01-02
+### Dodano
+- **Własne powiadomienia po frazach** w *Ustawienia → Powiadomienia*: śledzenie fraz z obsługą symbolu wieloznacznego `*` (np. `avn3r90*`) w treści wiadomości i nazwie nadawcy.
+- **Motyw per Companion**: wybór motywu zapisywany jest dla każdego profilu companiona niezależnie i przywracany przy przełączeniu urządzenia.
+
+### Zmieniono
+- **Udostępniaj GPS w advertach** w *Ustawienia radia*: domyślnie wyłączone, przy włączeniu pyta o uprawnienia lokalizacji i aktywuje `advertLocPolicy = 1` przed wysyłką advertu.
+- **Odpytywanie telemetrii** (bateria i statystyki radia): zmieniono interwał z `15 s` na `30 s`.
+- **Trace**: rozpoznawanie nazw RPT z bazy kontaktów, wyświetlanie `SNR` dla każdego skoku, poprawne flagi dla prefiksów wielobajtowych, wskazówka o `2B/3B` w trybie `1B` oraz przycisk `✕` do zamknięcia paska.
+
+### Naprawiono
+- **Auto-reconnect BLE w tle**: po pierwszej szybkiej próbie kolejne próby korzystają z `autoConnect = true` (pasywny nasłuch sprzętowy BLE), a pętla reconnectu uruchamia się także po nieudanym starcie.
+- **Focus i przewijanie czatu**: poprawiono inicjalne przewijanie do nieprzeczytanej wiadomości lub na sam dół po załadowaniu wiadomości z Room, widoczność strzałki `↓` oraz otwieranie konkretnej wiadomości (`open_message_id`) po tapnięciu w powiadomienie.
+
 ## [0.0.60] - 2027-01-02
 ### Zmieniono
 - **Wskaźnik aktywności advertów (`MiniSpectrumBars`)** w karcie *RADIO LoRa* (układ HUD): pokazuje **20 ostatnich advertów** z kolorami według typu węzła (`REP`, `COMP`, `ROOM`, `SENS`) i wysokością słupka zależną od liczby skoków (`0h` najwyższy), wyrównany do górnej części karty.

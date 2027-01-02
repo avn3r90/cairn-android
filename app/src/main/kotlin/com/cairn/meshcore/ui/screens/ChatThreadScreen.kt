@@ -216,38 +216,44 @@ fun ChatThreadScreen(
     var initialScrollSettled by remember(conversation.key) { mutableStateOf(false) }
     var prevMessagesCount by remember(conversation.key) { mutableIntStateOf(visibleMessages.size) }
 
-    LaunchedEffect(conversation.key, targetMessageId) {
+    LaunchedEffect(conversation.key, targetMessageId, visibleMessages.isEmpty()) {
+        if (visibleMessages.isEmpty()) return@LaunchedEffect
         if (targetMessageId != null) {
             val idx = visibleMessages.indexOfFirst { it.id == targetMessageId }
             if (idx >= 0) {
                 listState.scrollToItem(idx)
+            } else {
+                listState.scrollToItem(visibleMessages.lastIndex)
             }
             initialScrollSettled = true
             onConsumedTargetMessage()
-        } else {
+            onMarkRead()
+        } else if (!initialScrollSettled) {
             val unreadIdx = visibleMessages.indexOfFirst { !it.isRead && !it.isOutgoing }
             if (unreadIdx >= 0) {
                 unreadMarkerMessageId = visibleMessages[unreadIdx].id
                 hasScrolledSinceMarker = false
                 listState.scrollToItem(unreadIdx)
-            } else if (visibleMessages.isNotEmpty()) {
+            } else {
                 listState.scrollToItem(visibleMessages.lastIndex)
             }
             initialScrollSettled = true
+            onMarkRead()
         }
-        onMarkRead()
     }
 
     LaunchedEffect(visibleMessages.size) {
-        onMarkRead()
         val grew = visibleMessages.size > prevMessagesCount
         prevMessagesCount = visibleMessages.size
-        if (initialScrollSettled && grew && visibleMessages.isNotEmpty()) {
-            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
-            val nearBottom = lastVisible >= visibleMessages.lastIndex - 3
-            val newestIsOutgoing = visibleMessages.last().isOutgoing
-            if (nearBottom || newestIsOutgoing) {
-                listState.scrollToItem(visibleMessages.lastIndex)
+        if (initialScrollSettled && visibleMessages.isNotEmpty()) {
+            onMarkRead()
+            if (grew) {
+                val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+                val nearBottom = lastVisible >= visibleMessages.lastIndex - 3
+                val newestIsOutgoing = visibleMessages.last().isOutgoing
+                if (nearBottom || newestIsOutgoing) {
+                    listState.scrollToItem(visibleMessages.lastIndex)
+                }
             }
         }
     }
@@ -274,10 +280,11 @@ fun ChatThreadScreen(
 
     var lastListHeight by remember { mutableIntStateOf(0) }
 
-    val showScrollDown by remember {
+    val showScrollDown by remember(visibleMessages.size) {
         derivedStateOf {
+            val total = listState.layoutInfo.totalItemsCount
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            visibleMessages.size > 10 && lastVisible <= visibleMessages.lastIndex - 10
+            total > 10 && lastVisible <= total - 10
         }
     }
 

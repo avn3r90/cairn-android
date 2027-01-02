@@ -1,5 +1,9 @@
 package com.cairn.meshcore.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,7 +40,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.cairn.meshcore.data.local.BatterySampleEntity
 import com.cairn.meshcore.data.session.RadioSessionState
 import com.cairn.meshcore.protocol.MeshCoreConstants
@@ -324,6 +330,16 @@ fun RadioSettingsScreen(
                         colors = SwitchDefaults.colors(checkedThumbColor = c.onAccent, checkedTrackColor = c.accent)
                     )
                 }
+                val gpsPermLauncher = rememberLauncherForActivityResult(
+                    ActivityResultContracts.RequestMultiplePermissions()
+                ) { perms ->
+                    val granted = perms[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+                        perms[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+                    if (granted) {
+                        onSetAdvertLocationAndInterval(true, advertIntervalMinutes, advertLocationFuzzMeters)
+                    }
+                }
+                val ctx = LocalContext.current
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -331,15 +347,15 @@ fun RadioSettingsScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
-                            text = if (isPolish) "Lokalizacja telefonu przy advertach" else "Use phone GPS for adverts",
+                            text = if (isPolish) "Udostępniaj GPS w advertach" else "Share phone GPS in adverts",
                             style = t.body,
                             color = c.textPrimary
                         )
                         Text(
                             text = if (isPolish) {
-                                "Aktualizuje pozycję w radiu przed wysłaniem advertu"
+                                "Aktualizuje pozycję z GPS telefonu przed advertem flood"
                             } else {
-                                "Updates radio position from phone GPS before advertising"
+                                "Updates radio position from phone GPS before flood advert"
                             },
                             style = t.bodySmall,
                             color = c.textDim
@@ -347,7 +363,30 @@ fun RadioSettingsScreen(
                     }
                     Switch(
                         checked = usePhoneLocationForAdvert,
-                        onCheckedChange = { onSetAdvertLocationAndInterval(it, advertIntervalMinutes, advertLocationFuzzMeters) },
+                        onCheckedChange = { enable ->
+                            if (!enable) {
+                                onSetAdvertLocationAndInterval(false, advertIntervalMinutes, advertLocationFuzzMeters)
+                            } else {
+                                val hasGps = ContextCompat.checkSelfPermission(
+                                    ctx,
+                                    Manifest.permission.ACCESS_FINE_LOCATION
+                                ) == PackageManager.PERMISSION_GRANTED ||
+                                    ContextCompat.checkSelfPermission(
+                                        ctx,
+                                        Manifest.permission.ACCESS_COARSE_LOCATION
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                if (hasGps) {
+                                    onSetAdvertLocationAndInterval(true, advertIntervalMinutes, advertLocationFuzzMeters)
+                                } else {
+                                    gpsPermLauncher.launch(
+                                        arrayOf(
+                                            Manifest.permission.ACCESS_FINE_LOCATION,
+                                            Manifest.permission.ACCESS_COARSE_LOCATION
+                                        )
+                                    )
+                                }
+                            }
+                        },
                         colors = SwitchDefaults.colors(checkedThumbColor = c.onAccent, checkedTrackColor = c.accent)
                     )
                 }

@@ -1557,10 +1557,13 @@ fun NotificationsSettingsScreen(
     onToggleNotifyReconnectMessages: (Boolean) -> Unit,
     onToggleNotifyAdverts: (Boolean) -> Unit,
     onToggleNotifyLowBattery: (Boolean) -> Unit,
-    onToggleNotifyUpdates: (Boolean) -> Unit
+    onToggleNotifyUpdates: (Boolean) -> Unit,
+    onSaveCustomNotifications: (Boolean, String) -> Unit = { _, _ -> }
 ) {
     val c = LocalCairnColors.current
     val t = LocalCairnTypography.current
+    var customEnabled by remember(prefs.notifyCustomKeywords) { mutableStateOf(prefs.notifyCustomKeywords) }
+    var customPatterns by remember(prefs.customNotifyPatternsRaw) { mutableStateOf(prefs.customNotifyPatternsRaw) }
 
     LazyColumn(
         modifier = Modifier
@@ -1642,6 +1645,79 @@ fun NotificationsSettingsScreen(
                 checked = prefs.notifyLowBattery,
                 onCheckedChange = onToggleNotifyLowBattery
             )
+        }
+
+        item {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (isPolish) "WŁASNE POWIADOMIENIA (FRAZY)" else "CUSTOM NOTIFICATIONS (PATTERNS)",
+                style = t.labelCaps,
+                color = c.accent,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+            )
+        }
+        item {
+            CairnCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Text(
+                            text = if (isPolish) "Śledź własne frazy" else "Track custom phrases",
+                            style = t.titleCard,
+                            color = c.textPrimary
+                        )
+                        Text(
+                            text = if (isPolish) {
+                                "Obsługuje * jako dowolny ciąg (np. avn3r90*)"
+                            } else {
+                                "Supports * wildcard (e.g. avn3r90*)"
+                            },
+                            style = t.bodySmall,
+                            color = c.textSecondary
+                        )
+                    }
+                    Switch(
+                        checked = customEnabled,
+                        onCheckedChange = { en ->
+                            customEnabled = en
+                            onSaveCustomNotifications(en, customPatterns)
+                        },
+                        colors = SwitchDefaults.colors(checkedThumbColor = c.onAccent, checkedTrackColor = c.accent)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = customPatterns,
+                    onValueChange = { customPatterns = it },
+                    label = {
+                        Text(
+                            if (isPolish) "Frazy do śledzenia (1 w linii, np. avn3r90*)" else "Tracked phrases (1 per line, e.g. avn3r90*)",
+                            style = t.bodySmall
+                        )
+                    },
+                    minLines = 2,
+                    maxLines = 5,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = c.accent,
+                        unfocusedBorderColor = c.border,
+                        focusedTextColor = c.textPrimary,
+                        unfocusedTextColor = c.textPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = { onSaveCustomNotifications(customEnabled, customPatterns.trim()) },
+                    colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+                    shape = RoundedCornerShape(CairnRadii.sm),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (isPolish) "Zapisz frazy" else "Save phrases", style = t.titleCard)
+                }
+            }
         }
 
         item {

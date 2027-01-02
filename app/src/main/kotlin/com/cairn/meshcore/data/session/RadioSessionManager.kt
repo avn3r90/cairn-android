@@ -430,7 +430,11 @@ class RadioSessionManager(
         }
     }
 
-    private suspend fun startConnection(factory: () -> RadioTransport, isReconnect: Boolean = false): Boolean {
+    private suspend fun startConnection(
+        factory: () -> RadioTransport,
+        isReconnect: Boolean = false,
+        usePassiveBleAutoConnect: Boolean = false
+    ): Boolean {
         pollJob?.cancel()
         frameCollectJob?.cancel()
         stateCollectJob?.cancel()
@@ -475,7 +479,11 @@ class RadioSessionManager(
         }
 
         return try {
-            transport.connect()
+            if (transport is com.cairn.meshcore.data.transport.BleRadioTransport) {
+                transport.connect(autoConnect = usePassiveBleAutoConnect)
+            } else {
+                transport.connect()
+            }
             val mtu = (transport as? com.cairn.meshcore.data.transport.BleRadioTransport)?.negotiatedMtu
             _state.update { it.copy(reconnectAttempt = 0, bleMtu = mtu) }
             val syncedCount = runInitialHandshake()
@@ -491,7 +499,9 @@ class RadioSessionManager(
                     notice = EphemeralNotice(t.message ?: "Connection failed", isError = true)
                 )
             }
-            if (!isReconnect && !manualDisconnect) scheduleReconnectIfEnabled()
+            if (!manualDisconnect && reconnectJob?.isActive != true) {
+                scheduleReconnectIfEnabled()
+            }
             false
         }
     }
@@ -506,12 +516,17 @@ class RadioSessionManager(
                     _state.update { it.copy(reconnectAttempt = 0) }
                     return@launch
                 }
-                val backoffMs = min(30_000L, 2_000L * (1 shl min(attempt - 1, 4)))
+                val backoffMs = if (attempt == 1) 2_000L else min(15_000L, 2_000L * (1 shl min(attempt - 1, 3)))
                 _state.update { it.copy(reconnectAttempt = attempt) }
                 delay(backoffMs)
                 if (manualDisconnect) break
                 val factory = transportFactory ?: break
-                val ok = startConnection(factory, isReconnect = true)
+                val usePassiveBle = attempt >= 2
+                val ok = startConnection(
+                    factory = factory,
+                    isReconnect = true,
+                    usePassiveBleAutoConnect = usePassiveBle
+                )
                 if (ok) {
                     _state.update { it.copy(reconnectAttempt = 0) }
                     break
@@ -667,7 +682,7 @@ class RadioSessionManager(
         pollJob?.cancel()
         pollJob = scope.launch {
             while (isActive) {
-                delay(15_000L)
+                delay(30_000L)
                 if (_state.value.isConnected) {
                     if (settings.preferences.first().autoSyncClock) {
                         sendCommandExpecting(MeshCoreCommandBuilder.setDeviceTime(System.currentTimeMillis() / 1000L)) {
@@ -1321,30 +1336,59 @@ class RadioSessionManager(
 
     suspend fun tracePath(contact: ContactEntity?) {
         val tag = (System.currentTimeMillis() and 0x7FFFFFFFL)
-        val pathBytes = if (contact != null && contact.outPathLen != 0xFF && contact.outPathHex.isNotEmpty()) {
-            contact.outPathHex.hexToBytes()
-        } else {
-            ByteArray(0)
+        val hasPath = contact != null && contact.outPathLen != 0xFF && contact.outPathHex.isNotEmpty()
+        val pathBytes = if (hasPath) contact!!.outPathHex.hexToBytes() else ByteArray(0)
+        val width = if (hasPath) ((contact!!.outPathLen and 0xC0) ushr 6) + 1 else 1
+        val flags = when (width) {
+            2 -> 1
+            4 -> 2
+            else -> 0
         }
         val res = sendCommandExpecting(
-            MeshCoreCommandBuilder.sendTracePath(tag = tag, authCode = 0L, flags = 0, path = pathBytes),
+            MeshCoreCommandBuilder.sendTracePath(tag = tag, authCode = 0L, flags = flags, path = pathBytes),
             timeoutMs = 10_000L
         ) {
             it is MeshCoreFrame.PushTraceData || it is MeshCoreFrame.Error
         }
         if (res is MeshCoreFrame.PushTraceData) {
-            val hopsStr = if (res.result.pathHashes.isEmpty()) {
-                "bezpośrednio"
-            } else {
-                res.result.pathHashes.joinToString(" → ") { "%02X".format(it) }
-            }
-            val snrsStr = res.result.hopSnrsDb.joinToString(", ") { "${"%.1f".format(it)} dB" }
-            val summary = "Trace (${res.result.pathLen} hop): $hopsStr [$snrsStr]"
+            val summary = buildTraceSummary(res.result)
             _state.update { it.copy(lastTraceSummary = summary) }
             showNotice(summary)
         } else {
             showNotice("Brak odpowiedzi na śledzenie trasy", isError = true)
         }
+    }
+
+    fun clearTraceSummary() {
+        _state.update { it.copy(lastTraceSummary = null) }
+    }
+
+    private suspend fun buildTraceSummary(result: com.cairn.meshcore.protocol.TraceResult): String {
+        val pid = activeProfileId()
+        val contacts = db.contactDao().observeAll(pid).first()
+        val bytesPerHop = (1 shl (result.flags and 0x03)).coerceIn(1, 4)
+        val hopHexes = result.pathHashes.toList().chunked(bytesPerHop).map { chunk ->
+            chunk.joinToString("") { "%02X".format(it) }
+        }
+        val hopsLine = if (hopHexes.isEmpty()) {
+            "direct"
+        } else {
+            hopHexes.mapIndexed { idx, hex ->
+                val matches = contacts.filter { it.publicKeyHex.startsWith(hex, ignoreCase = true) }
+                val label = when {
+                    matches.size == 1 -> "${matches.first().name} ($hex)"
+                    matches.size > 1 -> "$hex (kolizja ${matches.size}×)"
+                    else -> hex
+                }
+                val snr = result.hopSnrsDb.getOrNull(idx)?.let { " ${"%.1f".format(it)}dB" } ?: ""
+                "$label$snr"
+            }.joinToString(" → ")
+        }
+        val finalSnr = result.hopSnrsDb.lastOrNull()?.let { " · końcowy SNR ${"%.1f".format(it)} dB" } ?: ""
+        val tip = if (bytesPerHop == 1) {
+            "\nWskazówka: przy prefiksach 2B/3B (Ustawienia radia) rozpoznawanie RPT w Trace działa dokładniej."
+        } else ""
+        return "Trace (${hopHexes.size}h): $hopsLine$finalSnr$tip"
     }
 
     fun clearRepeaterAdminState() {
@@ -1617,6 +1661,23 @@ class RadioSessionManager(
                 if (locRes is MeshCoreFrame.Ok) {
                     _state.update { cur ->
                         cur.copy(selfInfo = cur.selfInfo?.copy(latitude = lat, longitude = lon))
+                    }
+                }
+            }
+            val curSelf = _state.value.selfInfo
+            if (curSelf != null && curSelf.advertLocPolicy == 0) {
+                val pRes = sendCommandExpecting(
+                    MeshCoreCommandBuilder.setOtherParams(
+                        manualAddContacts = curSelf.manualAddContacts,
+                        telemetryFlags = curSelf.telemetryPermissionsByte,
+                        advertLocPolicy = 1,
+                        multiAcks = curSelf.multiAcks
+                    ),
+                    timeoutMs = 3_000L
+                ) { it is MeshCoreFrame.Ok || it is MeshCoreFrame.Error }
+                if (pRes is MeshCoreFrame.Ok) {
+                    _state.update { cur ->
+                        cur.copy(selfInfo = cur.selfInfo?.copy(advertLocPolicy = 1))
                     }
                 }
             }
@@ -1921,8 +1982,13 @@ class RadioSessionManager(
                 if (!inSameChat) {
                     showNotice("Nowa wiadomość od $senderLabel")
                 }
+                val customMatch = if (prefs.notifyCustomKeywords) {
+                    matchesCustomNotificationPattern(body, senderLabel, prefs.customNotifyPatternsRaw)
+                } else null
                 if (prefs.notifyDm) {
-                    notifyIncomingMessage(senderLabel, body, conversationKey = prefixHex)
+                    notifyIncomingMessage(senderLabel, body, conversationKey = prefixHex, messageId = candidateMsg.id)
+                } else if (customMatch != null) {
+                    notifyIncomingMessage("Fraza ($customMatch) · $senderLabel", body, conversationKey = prefixHex, messageId = candidateMsg.id)
                 }
             }
             is MeshCoreFrame.ChannelMsgRecv -> {
@@ -2004,14 +2070,22 @@ class RadioSessionManager(
                     body.contains("@[$selfNick]", ignoreCase = true) ||
                         body.contains("@$selfNick", ignoreCase = true)
                     )
+                val customMatch = if (prefs.notifyCustomKeywords) {
+                    matchesCustomNotificationPattern(body, sender, prefs.customNotifyPatternsRaw)
+                } else null
                 val title = ch?.name ?: "#Kanał ${m.channelIndex}"
                 if (isMention && prefs.notifyMentions) {
                     if (!inSameChat) {
                         showNotice("Wzmianka od ${sender ?: "?"} ($title)")
                     }
-                    notifyIncomingMessage("Wzmianka · $title", "${sender ?: "?"}: $body", conversationKey = convKey)
+                    notifyIncomingMessage("Wzmianka · $title", "${sender ?: "?"}: $body", conversationKey = convKey, messageId = candidateMsg.id)
+                } else if (customMatch != null) {
+                    if (!inSameChat) {
+                        showNotice("Fraza \"$customMatch\" od ${sender ?: "?"} ($title)")
+                    }
+                    notifyIncomingMessage("Fraza ($customMatch) · $title", "${sender ?: "?"}: $body", conversationKey = convKey, messageId = candidateMsg.id)
                 } else if (prefs.notifyChannel && ch?.isMuted != true) {
-                    notifyIncomingMessage(title, "${sender ?: "?"}: $body", conversationKey = convKey)
+                    notifyIncomingMessage(title, "${sender ?: "?"}: $body", conversationKey = convKey, messageId = candidateMsg.id)
                 }
             }
             is MeshCoreFrame.BattAndStorage -> {
@@ -2227,12 +2301,8 @@ class RadioSessionManager(
                 }
             }
             is MeshCoreFrame.PushTraceData -> {
-                val hopsStr = if (frame.result.pathHashes.isEmpty()) {
-                    "bezpośrednio"
-                } else {
-                    frame.result.pathHashes.joinToString(" → ") { "%02X".format(it) }
-                }
-                _state.update { it.copy(lastTraceSummary = "Trace: $hopsStr") }
+                val summary = buildTraceSummary(frame.result)
+                _state.update { it.copy(lastTraceSummary = summary) }
             }
             is MeshCoreFrame.PushControlData -> {
                 val resp = MeshCoreFrameParser.parseNodeDiscoverResponse(frame)
@@ -2277,7 +2347,8 @@ class RadioSessionManager(
     private fun notifyIncomingMessage(
         title: String,
         body: String,
-        conversationKey: String? = null
+        conversationKey: String? = null,
+        messageId: String? = null
     ) {
         if (isAppInForeground && conversationKey != null && conversationKey == activeConversationKey) {
             runCatching {
@@ -2291,6 +2362,9 @@ class RadioSessionManager(
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
             if (conversationKey != null) {
                 putExtra("open_conversation_key", conversationKey)
+            }
+            if (messageId != null) {
+                putExtra("open_message_id", messageId)
             }
         }
         val tag = notificationTagFor(conversationKey)
@@ -2395,6 +2469,34 @@ class RadioSessionManager(
             if (lastAdvertMs <= 0L) return true
             if (nowMs < lastAdvertMs) return true
             return (nowMs - lastAdvertMs) >= cooldownMs
+        }
+
+        internal fun matchesCustomNotificationPattern(
+            text: String,
+            senderName: String?,
+            patternsRaw: String
+        ): String? {
+            if (patternsRaw.isBlank()) return null
+            val patterns = patternsRaw.lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            for (pattern in patterns) {
+                if (pattern.contains('*')) {
+                    val regexBody = pattern.split('*')
+                        .joinToString(".*") { Regex.escape(it) }
+                    val regex = Regex(regexBody, setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+                    if (regex.containsMatchIn(text) || (senderName != null && regex.containsMatchIn(senderName))) {
+                        return pattern
+                    }
+                } else {
+                    if (text.contains(pattern, ignoreCase = true) ||
+                        (senderName != null && senderName.contains(pattern, ignoreCase = true))
+                    ) {
+                        return pattern
+                    }
+                }
+            }
+            return null
         }
 
         private val LION_CURVE = listOf(

@@ -105,6 +105,7 @@ enum class SubRoute {
 
 class MainActivity : ComponentActivity() {
     private val pendingOpenConversationKey = MutableStateFlow<String?>(null)
+    private val pendingOpenMessageId = MutableStateFlow<String?>(null)
     private val pendingUpdateCheck = MutableStateFlow(false)
 
     override fun onNewIntent(intent: Intent) {
@@ -112,6 +113,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         intent.getStringExtra("open_conversation_key")?.let { key ->
             pendingOpenConversationKey.value = key
+            pendingOpenMessageId.value = intent.getStringExtra("open_message_id")
             (application as? CoreFieldApp)?.sessionManager?.cancelNotificationForConversation(key)
         }
         if (intent.getBooleanExtra(UpdateCheckWorker.EXTRA_OPEN_UPDATE_CHECK, false)) {
@@ -125,6 +127,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         intent?.getStringExtra("open_conversation_key")?.let { key ->
             pendingOpenConversationKey.value = key
+            pendingOpenMessageId.value = intent?.getStringExtra("open_message_id")
             (application as? CoreFieldApp)?.sessionManager?.cancelNotificationForConversation(key)
         }
         if (intent?.getBooleanExtra(UpdateCheckWorker.EXTRA_OPEN_UPDATE_CHECK, false) == true) {
@@ -198,6 +201,7 @@ class MainActivity : ComponentActivity() {
             }
 
             val openKey by pendingOpenConversationKey.collectAsStateWithLifecycle()
+            val openMsgId by pendingOpenMessageId.collectAsStateWithLifecycle()
             val forceUpdateCheck by pendingUpdateCheck.collectAsStateWithLifecycle()
 
             CairnTheme(
@@ -218,7 +222,11 @@ class MainActivity : ComponentActivity() {
                         packets = packets,
                         batteryHistory = batteryHistory,
                         openConversationKey = openKey,
-                        onConsumedOpenConversationKey = { pendingOpenConversationKey.value = null },
+                        openMessageId = openMsgId,
+                        onConsumedOpenConversationKey = {
+                            pendingOpenConversationKey.value = null
+                            pendingOpenMessageId.value = null
+                        },
                         forceUpdateCheck = forceUpdateCheck,
                         onConsumedUpdateCheck = { pendingUpdateCheck.value = false }
                     )
@@ -241,6 +249,7 @@ private fun CairnRootContent(
     packets: List<com.cairn.meshcore.data.local.PacketLogEntity>,
     batteryHistory: List<com.cairn.meshcore.data.local.BatterySampleEntity>,
     openConversationKey: String? = null,
+    openMessageId: String? = null,
     onConsumedOpenConversationKey: () -> Unit = {},
     forceUpdateCheck: Boolean = false,
     onConsumedUpdateCheck: () -> Unit = {}
@@ -447,6 +456,7 @@ private fun CairnRootContent(
             )
         }
         activeConversationKey = key
+        targetScrollMessageId = openMessageId
         subRoute = SubRoute.NONE
         selectedTab = CairnTab.CHATS
         onConsumedOpenConversationKey()
@@ -715,6 +725,11 @@ private fun CairnRootContent(
                         onToggleNotifyUpdates = { en ->
                             scope.launch {
                                 app.settingsDataStore.setAutoUpdateConfig(en, prefs.autoUpdateIntervalHours)
+                            }
+                        },
+                        onSaveCustomNotifications = { en, patternsRaw ->
+                            scope.launch {
+                                app.settingsDataStore.setCustomNotificationConfig(en, patternsRaw)
                             }
                         }
                     )
@@ -1125,6 +1140,7 @@ private fun CairnRootContent(
                             packets = packets,
                             selfInfo = session.selfInfo,
                             lastTraceSummary = session.lastTraceSummary,
+                            onClearTrace = { app.sessionManager.clearTraceSummary() },
                             isPolish = isPolish,
                             filterState = nodeFilterState,
                             onFilterStateChange = { nodeFilterState = it },

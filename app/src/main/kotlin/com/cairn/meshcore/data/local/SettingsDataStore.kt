@@ -57,6 +57,8 @@ data class AppPreferences(
     val notifyDm: Boolean = true,
     val notifyChannel: Boolean = true,
     val notifyMentions: Boolean = true,
+    val notifyCustomKeywords: Boolean = true,
+    val customNotifyPatternsRaw: String = "",
     val notifyAdverts: Boolean = false,
     val notifyReconnectMessages: Boolean = true,
     val batteryType: String = "LION",
@@ -140,6 +142,8 @@ class SettingsDataStore(private val context: Context) {
         val NOTIFY_DM = booleanPreferencesKey("notify_dm")
         val NOTIFY_CHANNEL = booleanPreferencesKey("notify_channel")
         val NOTIFY_MENTIONS = booleanPreferencesKey("notify_mentions")
+        val NOTIFY_CUSTOM_KEYWORDS = booleanPreferencesKey("notify_custom_keywords")
+        val CUSTOM_NOTIFY_PATTERNS = stringPreferencesKey("custom_notify_patterns_raw")
         val NOTIFY_ADVERTS = booleanPreferencesKey("notify_adverts")
         val NOTIFY_RECONNECT_MESSAGES = booleanPreferencesKey("notify_reconnect_messages")
         val BATTERY_TYPE = stringPreferencesKey("battery_type")
@@ -201,6 +205,8 @@ class SettingsDataStore(private val context: Context) {
             notifyDm = p[Keys.NOTIFY_DM] ?: true,
             notifyChannel = p[Keys.NOTIFY_CHANNEL] ?: true,
             notifyMentions = p[Keys.NOTIFY_MENTIONS] ?: true,
+            notifyCustomKeywords = p[Keys.NOTIFY_CUSTOM_KEYWORDS] ?: true,
+            customNotifyPatternsRaw = p[Keys.CUSTOM_NOTIFY_PATTERNS] ?: "",
             notifyAdverts = p[Keys.NOTIFY_ADVERTS] ?: false,
             notifyReconnectMessages = p[Keys.NOTIFY_RECONNECT_MESSAGES] ?: true,
             batteryType = p[Keys.BATTERY_TYPE] ?: "LION",
@@ -236,7 +242,11 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun setThemeId(themeId: String) {
-        context.dataStore.edit { it[Keys.THEME_ID] = themeId }
+        context.dataStore.edit {
+            it[Keys.THEME_ID] = themeId
+            val pid = it[Keys.ACTIVE_PROFILE_ID].orEmpty()
+            if (pid.isNotEmpty()) it[stringPreferencesKey("prof_${pid}_theme_id")] = themeId
+        }
     }
 
     suspend fun setHomeLayoutStyle(style: String) {
@@ -368,6 +378,13 @@ class SettingsDataStore(private val context: Context) {
         context.dataStore.edit { it[Keys.NOTIFY_MENTIONS] = enabled }
     }
 
+    suspend fun setCustomNotificationConfig(enabled: Boolean, patternsRaw: String) {
+        context.dataStore.edit {
+            it[Keys.NOTIFY_CUSTOM_KEYWORDS] = enabled
+            it[Keys.CUSTOM_NOTIFY_PATTERNS] = patternsRaw
+        }
+    }
+
     suspend fun setNotifyAdverts(enabled: Boolean) {
         context.dataStore.edit { it[Keys.NOTIFY_ADVERTS] = enabled }
     }
@@ -421,8 +438,13 @@ class SettingsDataStore(private val context: Context) {
                 p[Keys.AUTO_RETRY] = p[booleanPreferencesKey("prof_${profileId}_auto_retry")] ?: false
                 p[Keys.BATTERY_TYPE] = p[stringPreferencesKey("prof_${profileId}_batt_type")] ?: "LION"
                 p[Keys.BATTERY_CAPACITY] = p[intPreferencesKey("prof_${profileId}_batt_cap")] ?: 2000
+                p[Keys.THEME_ID] = p[stringPreferencesKey("prof_${profileId}_theme_id")]
+                    ?: p[Keys.THEME_ID]
+                    ?: "corefield_obsidian"
             } else {
                 p[seenKey] = true
+                val initialTheme = p[Keys.THEME_ID] ?: "corefield_obsidian"
+                p[stringPreferencesKey("prof_${profileId}_theme_id")] = initialTheme
                 p[intPreferencesKey("prof_${profileId}_path_hash")] = 0
                 p[stringPreferencesKey("prof_${profileId}_default_scope")] = ""
                 p[stringPreferencesKey("prof_${profileId}_regions")] = ""

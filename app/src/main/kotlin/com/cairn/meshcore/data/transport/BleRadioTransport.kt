@@ -136,8 +136,10 @@ class BleRadioTransport(
     var negotiatedMtu: Int? = null
         private set
 
+    override suspend fun connect() = connect(autoConnect = false)
+
     @SuppressLint("MissingPermission")
-    override suspend fun connect() {
+    suspend fun connect(autoConnect: Boolean) {
         val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         val adapter = btManager?.adapter
         if (adapter == null || !adapter.isEnabled) {
@@ -247,9 +249,10 @@ class BleRadioTransport(
             }
         }
 
-        gatt = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
+        gatt = device.connectGatt(context, autoConnect, gattCallback, BluetoothDevice.TRANSPORT_LE)
+        val timeoutMs = if (autoConnect) 60_000L else 15_000L
         try {
-            withTimeout(15_000) { signal.await() }
+            withTimeout(timeoutMs) { signal.await() }
         } catch (e: Throwable) {
             // Always release stale GATT handle on timeout/failure so Android doesn't exhaust GATT slots
             disconnect()

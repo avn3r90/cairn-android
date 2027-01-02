@@ -148,6 +148,7 @@ fun NodesScreen(
     packets: List<PacketLogEntity>,
     selfInfo: SelfInfo?,
     lastTraceSummary: String?,
+    onClearTrace: () -> Unit = {},
     isPolish: Boolean,
     filterState: NodeFilterState = NodeFilterState(),
     onFilterStateChange: (NodeFilterState) -> Unit = {},
@@ -287,12 +288,26 @@ fun NodesScreen(
                 color = c.surfaceAlt,
                 border = BorderStroke(1.dp, c.accent)
             ) {
-                Text(
-                    text = lastTraceSummary,
-                    style = t.monoData,
-                    color = c.accent,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Text(
+                        text = lastTraceSummary,
+                        style = t.monoData,
+                        color = c.accent,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
+                    Text(
+                        text = "✕",
+                        style = t.monoData,
+                        color = c.textSecondary,
+                        modifier = Modifier
+                            .clickable { onClearTrace() }
+                            .padding(horizontal = 4.dp)
+                    )
+                }
             }
         }
 

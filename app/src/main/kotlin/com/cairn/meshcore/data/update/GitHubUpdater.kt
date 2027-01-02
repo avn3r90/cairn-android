@@ -39,7 +39,7 @@ enum class InstallLaunchResult {
 
 object GitHubUpdater {
     const val GITHUB_OWNER = "avn3r90"
-    const val GITHUB_REPO = "cairn-android"
+    const val GITHUB_REPO = "corefield"
     const val LATEST_RELEASE_API_URL =
         "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases/latest"
 
